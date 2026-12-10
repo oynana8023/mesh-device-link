@@ -68,12 +68,30 @@ class _HomePageState extends State<HomePage> {
 
     final lan = LanDiscovery(deviceId: _deviceId, info: _localInfo);
 
+    final localCollector = AndroidSensorCollector();
+    final capability = DeviceCapability(
+      supportedMetrics: localCollector.supportedKeys(),
+      // 原生命令执行尚未落地：暂不声明可执行命令，避免暴露未实现入口。
+      supportedCommands: const [],
+      features: const [],
+    );
+    final channel = relay == null
+        ? null
+        : RelayChannel(
+            deviceId: _deviceId,
+            capability: capability,
+            sender: (peerId, kind, payload) =>
+                relay.sendSignal(to: peerId, kind: kind, payload: payload),
+          );
+
     _repo = MeshRepository(
       localDeviceId: _deviceId,
       platform: AppPlatformKind.mobile,
-      localCollector: AndroidSensorCollector(),
+      localCollector: localCollector,
       relay: relay,
       lan: lan,
+      channel: channel,
+      capability: capability,
       settings: settings,
       settingsStore: const SettingsStore(),
       platformBridge: const MethodChannel('com.devicemesh/control'),

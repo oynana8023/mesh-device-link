@@ -66,13 +66,31 @@ class _HomePageState extends State<HomePage> {
 
     final lan = LanDiscovery(deviceId: _deviceId, info: _localInfo);
 
+    final localCollector = DesktopSensorCollector();
+    final capability = DeviceCapability(
+      supportedMetrics: localCollector.supportedKeys(),
+      // Windows 原生侧车尚未落地：暂不声明可执行命令。
+      supportedCommands: const [],
+      features: const [],
+    );
+    final channel = relay == null
+        ? null
+        : RelayChannel(
+            deviceId: _deviceId,
+            capability: capability,
+            sender: (peerId, kind, payload) =>
+                relay.sendSignal(to: peerId, kind: kind, payload: payload),
+          );
+
     _repo = MeshRepository(
       localDeviceId: _deviceId,
       platform: AppPlatformKind.desktop,
       // 通道未注册原生侧车时，采集器兜底返回空态；真实读数待 Windows 原生实现。
-      localCollector: DesktopSensorCollector(),
+      localCollector: localCollector,
       relay: relay,
       lan: lan,
+      channel: channel,
+      capability: capability,
       settings: settings,
       settingsStore: const SettingsStore(),
     );

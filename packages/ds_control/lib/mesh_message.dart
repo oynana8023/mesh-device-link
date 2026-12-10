@@ -1,0 +1,88 @@
+import 'package:ds_protocol/ds_protocol.dart';
+
+import 'ds_control.dart';
+
+/// 中继 / 直连通道上的消息分类。
+///
+/// 除协议信封自带的 [PacketType] 外，进程、蓝牙、剪贴板、通知、媒体、
+/// 显示器、系统摘要等扩展载荷也经同一通道投递，用下列 kind 区分。
+class MeshMessageKind {
+  static const telemetry = 'telemetry';
+  static const command = 'command';
+  static const ack = 'ack';
+  static const pairing = 'pairing';
+  static const capability = 'capability';
+  static const processes = 'processes';
+  static const bluetooth = 'bluetooth';
+  static const clipboard = 'clipboard';
+  static const notification = 'notification';
+  static const media = 'media';
+  static const displays = 'displays';
+  static const summary = 'summary';
+
+  const MeshMessageKind._();
+}
+
+/// 构造命令载荷（控制端 → 被控端）。
+///
+/// 结构：`{ requestId, command, args }`；`requestId` 用于被控端回执匹配。
+Map<String, dynamic> buildCommandPayload(
+  DeviceCommand command,
+  Map<String, dynamic> args,
+  String requestId,
+) =>
+    {
+      'requestId': requestId,
+      'command': command.name,
+      'args': args,
+    };
+
+/// 解析命令载荷；命令未知或结构非法时返回 null。
+({DeviceCommand command, Map<String, dynamic> args, String requestId})?
+    parseCommandPayload(Map<String, dynamic> payload) {
+  final commandName = payload['command'];
+  final requestId = payload['requestId'];
+  if (commandName is! String || requestId is! String || requestId.isEmpty) {
+    return null;
+  }
+  DeviceCommand command;
+  try {
+    command = DeviceCommand.values.byName(commandName);
+  } catch (_) {
+    return null;
+  }
+  final rawArgs = payload['args'];
+  final args = rawArgs is Map<String, dynamic> ? rawArgs : <String, dynamic>{};
+  return (command: command, args: args, requestId: requestId);
+}
+
+/// 构造回执载荷（被控端 → 控制端）。
+///
+/// 结构：`{ requestId, receipt: { success, errorCode, message } }`。
+Map<String, dynamic> buildAckPayload(
+        String requestId, CommandReceipt receipt) =>
+    {
+      'requestId': requestId,
+      'receipt': {
+        'success': receipt.success,
+        'errorCode': receipt.errorCode,
+        'message': receipt.message,
+      },
+    };
+
+/// 解析回执载荷；结构非法时返回 null。
+(String requestId, CommandReceipt receipt)? parseAckPayload(
+  Map<String, dynamic> payload,
+) {
+  final requestId = payload['requestId'];
+  final rawReceipt = payload['receipt'];
+  if (requestId is! String || requestId.isEmpty || rawReceipt is! Map) {
+    return null;
+  }
+  final receipt = CommandReceipt(
+    success: rawReceipt['success'] == true,
+    errorCode: rawReceipt['errorCode'] as String?,
+    message: rawReceipt['message'] as String?,
+  );
+  return (requestId, receipt);
+}

@@ -1,0 +1,50 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_control/ds_control.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+void main() {
+  test('sendCommand 定向发送命令，ack 回传后返回成功回执', () async {
+    String? to;
+    String? kind;
+    Map<String, dynamic>? payload;
+    final channel = RelayChannel(
+      deviceId: 'self',
+      sender: (p, k, pl) async {
+        to = p;
+        kind = k;
+        payload = pl is Map<String, dynamic> ? pl : <String, dynamic>{};
+      },
+    );
+
+    final future = channel.sendCommand(DeviceCommand.ringPhone, {}, 'peer-1');
+    await Future.delayed(const Duration(milliseconds: 5));
+
+    expect(to, 'peer-1');
+    expect(kind, MeshMessageKind.command);
+    final parsed = parseCommandPayload(payload!);
+    expect(parsed, isNotNull);
+
+    channel.handleAck(parsed!.requestId, CommandReceipt.ok('已响铃'));
+    final receipt = await future;
+    expect(receipt.success, isTrue);
+    expect(receipt.message, '已响铃');
+    channel.dispose();
+  });
+
+  test('超时未收到回执返回 timeout 失败回执', () async {
+    final channel = RelayChannel(
+      deviceId: 'self',
+      commandTimeout: const Duration(milliseconds: 50),
+      sender: (p, k, pl) async {},
+    );
+
+    final receipt = await channel.sendCommand(
+      DeviceCommand.ringPhone,
+      {},
+      'peer-1',
+    );
+    expect(receipt.success, isFalse);
+    expect(receipt.errorCode, CommandError.timeout);
+    channel.dispose();
+  });
+}

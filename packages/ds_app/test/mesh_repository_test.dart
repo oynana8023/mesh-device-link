@@ -304,6 +304,63 @@ void main() {
     expect(repo.audits.length, before + 1);
     expect(repo.audits.last.action, 'pair.invite');
   });
+
+  test('收件箱遥测 / 进程 / 蓝牙消息解析入库', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.telemetry,
+      'payload': const TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [TelemetryMetric(key: 'battery.level', value: 80, unit: '%')],
+      ).toJson(),
+    });
+    expect(repo.metricsOf('p1').single.key, 'battery.level');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.processes,
+      'payload': {
+        'processes': [const ProcessEntry(name: '系统界面', pid: 1).toJson()],
+      },
+    });
+    expect(repo.processesOf('p1').single.name, '系统界面');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.bluetooth,
+      'payload': {
+        'bluetooth': [
+          const BluetoothDevice(
+                  name: '耳机',
+                  address: 'AA:BB',
+                  kind: BluetoothKind.headset,
+                  connected: true)
+              .toJson(),
+        ],
+      },
+    });
+    expect(repo.bluetoothOf('p1').single.name, '耳机');
+  });
+
+  test('被控端拒绝越权命令并记录审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': buildCommandPayload(DeviceCommand.ringPhone, {}, 'req-1'),
+    });
+
+    final denied = repo.audits.firstWhere((a) => a.action == 'ringPhone');
+    expect(denied.result, AuditResult.denied);
+  });
 }
 
 class _FakeCollector implements SensorCollector {

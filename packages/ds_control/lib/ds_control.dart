@@ -2,7 +2,9 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 export 'command_dispatcher.dart';
 export 'relay_client.dart';
+export 'relay_channel.dart';
 export 'lan_discovery.dart';
+export 'mesh_message.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {
@@ -61,10 +63,11 @@ abstract class ControlChannel {
   /// 连接状态流。
   Stream<ConnectionStatus> get status;
 
-  /// 下发命令；返回执行回执。
+  /// 下发命令到指定对端；返回执行回执。
   Future<CommandReceipt> sendCommand(
     DeviceCommand command,
     Map<String, dynamic> args,
+    String peerId,
   );
 
   /// 订阅对端遥测上报。

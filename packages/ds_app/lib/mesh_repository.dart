@@ -40,19 +40,21 @@ enum MeshLinkStatus {
 class MeshRepository extends ChangeNotifier {
   MeshRepository({
     required this.localDeviceId,
-    ControlChannel? channel,
+    RelayChannel? channel,
     SensorCollector? localCollector,
     RelayClient? relay,
     LanDiscovery? lan,
     MethodChannel? platformBridge,
     AppSettings? settings,
     SettingsStore? settingsStore,
+    DeviceCapability? capability,
     this.platform = AppPlatformKind.mobile,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
         _lan = lan,
         _platformBridge = platformBridge,
+        _localCapability = capability,
         _settingsStore = settingsStore,
         _settings = settings ?? const AppSettings();
 
@@ -62,8 +64,11 @@ class MeshRepository extends ChangeNotifier {
   /// 平台种类（桌面 / 手机），驱动响应式布局分流。
   final AppPlatformKind platform;
 
-  ControlChannel? _channel;
+  RelayChannel? _channel;
   final SensorCollector? _localCollector;
+
+  /// 本机对外声明的能力边界。
+  final DeviceCapability? _localCapability;
   final RelayClient? _relay;
   final LanDiscovery? _lan;
   final MethodChannel? _platformBridge;
@@ -169,7 +174,7 @@ class MeshRepository extends ChangeNotifier {
       _history[peerId]?.series(key) ?? HistorySeries(key: key);
 
   /// 注入 / 替换控制通道。
-  void attachChannel(ControlChannel channel) {
+  void attachChannel(RelayChannel channel) {
     _channel = channel;
     notifyListeners();
   }
@@ -459,10 +464,44 @@ class MeshRepository extends ChangeNotifier {
       ));
       replaceProcesses(localDeviceId, processes);
       replaceBluetooth(localDeviceId, bluetooth);
+      await _reportToPeers(metrics, processes, bluetooth);
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
       _setLink(MeshLinkStatus.error, '本机采集失败：$e');
+    }
+  }
+
+  /// 把本机遥测 / 进程 / 蓝牙快照上报给所有在线对端。
+  Future<void> _reportToPeers(
+    List<TelemetryMetric> metrics,
+    List<ProcessEntry> processes,
+    List<BluetoothDevice> devices,
+  ) async {
+    final channel = _channel;
+    if (channel == null || _peers.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final telemetry = TelemetryPacket(
+      deviceId: localDeviceId,
+      timestamp: now,
+      metrics: metrics,
+    );
+    final processPayload = {
+      'processes': processes.map((p) => p.toJson()).toList(),
+    };
+    final bluetoothPayload = {
+      'bluetooth': devices.map((b) => b.toJson()).toList(),
+    };
+    for (final peer in _peers) {
+      final pid = peer.device.deviceId;
+      await channel.sendTo(pid, MeshMessageKind.telemetry, telemetry.toJson());
+      await channel.sendTo(pid, MeshMessageKind.processes, processPayload);
+      await channel.sendTo(pid, MeshMessageKind.bluetooth, bluetoothPayload);
+      final capability = _localCapability;
+      if (capability != null) {
+        await channel.sendTo(
+            pid, MeshMessageKind.capability, capability.toJson());
+      }
     }
   }
 
@@ -515,8 +554,10 @@ class MeshRepository extends ChangeNotifier {
       for (final message in messages) {
         _handleInboxMessage(message);
       }
+      _channel?.setStatus(ConnectionStatus.relay);
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
+      _channel?.setStatus(ConnectionStatus.disconnected);
       _setLink(MeshLinkStatus.offline, '中继心跳 / 发现失败：$e');
     }
   }
@@ -574,23 +615,229 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
-  /// 处理收件箱消息：当前仅记录信令来源与类型，不编造业务数据。
+  /// 处理一条来自对端的通道消息（中继 / 直连通用入口）。
+  void handleInboxMessage(Map<String, dynamic> message) =>
+      _handleInboxMessage(message);
+
+  /// 处理收件箱消息：按 kind 分发到遥测 / 进程 / 蓝牙 / 命令回执 / 配对 / 能力。
   void _handleInboxMessage(Map<String, dynamic> message) {
     final from = message['from'] as String?;
     final kind = message['kind'] as String?;
-    if (from == null) return;
+    if (from == null || kind == null) return;
+    final rawPayload = message['payload'];
+    final payload =
+        rawPayload is Map<String, dynamic> ? rawPayload : <String, dynamic>{};
+
+    switch (kind) {
+      case MeshMessageKind.telemetry:
+        _handleTelemetry(from, payload);
+      case MeshMessageKind.processes:
+        _handleProcesses(from, payload);
+      case MeshMessageKind.bluetooth:
+        _handleBluetooth(from, payload);
+      case MeshMessageKind.command:
+        _handleIncomingCommand(from, payload);
+      case MeshMessageKind.ack:
+        _handleIncomingAck(payload);
+      case MeshMessageKind.pairing:
+        _handlePairing(from, payload);
+      case MeshMessageKind.capability:
+        _handleCapability(from, payload);
+      default:
+        addAudit(AuditEntry(
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          actorDeviceId: localDeviceId,
+          targetDeviceId: from,
+          action: 'signal:${kind == '' ? 'message' : kind}',
+          permission: null,
+          result: AuditResult.success,
+          errorCode: null,
+          channel: 'relay',
+          summary: '收到来自 $from 的未知信令',
+          requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+        ));
+    }
+  }
+
+  void _handleTelemetry(String from, Map<String, dynamic> payload) {
+    TelemetryPacket packet;
+    try {
+      packet = TelemetryPacket.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    _channel?.emitTelemetry(packet);
+    pushTelemetry(packet);
+  }
+
+  void _handleProcesses(String from, Map<String, dynamic> payload) {
+    final raw = payload['processes'];
+    if (raw is! List) return;
+    final processes = raw
+        .whereType<Map>()
+        .map((e) => ProcessEntry.fromJson(e.cast<String, dynamic>()))
+        .toList();
+    replaceProcesses(from, processes);
+  }
+
+  void _handleBluetooth(String from, Map<String, dynamic> payload) {
+    final raw = payload['bluetooth'];
+    if (raw is! List) return;
+    final devices = raw
+        .whereType<Map>()
+        .map((e) => BluetoothDevice.fromJson(e.cast<String, dynamic>()))
+        .toList();
+    replaceBluetooth(from, devices);
+  }
+
+  void _handleIncomingAck(Map<String, dynamic> payload) {
+    final parsed = parseAckPayload(payload);
+    if (parsed == null) return;
+    final (requestId, receipt) = parsed;
+    _channel?.handleAck(requestId, receipt);
+  }
+
+  Future<void> _handleIncomingCommand(
+    String from,
+    Map<String, dynamic> payload,
+  ) async {
+    final parsed = parseCommandPayload(payload);
+    if (parsed == null) return;
+    final (:command, :args, :requestId) = parsed;
+
+    // 被控端二次权限校验：本机授予该对端的权限须覆盖命令所需权限。
+    PeerSession? session;
+    for (final p in _peers) {
+      if (p.device.deviceId == from) {
+        session = p;
+        break;
+      }
+    }
+    final perms = session?.device.permissions ?? PermissionSet.defaults();
+    if (!perms.canRun(command)) {
+      final denied = CommandReceipt.failed(
+        CommandError.denied,
+        '未授予权限 ${commandPermission[command]?.name}',
+      );
+      _replyAck(from, requestId, denied);
+      _auditCommand(from, command, denied);
+      return;
+    }
+
+    final receipt = await _executeLocal(command, args);
+    _replyAck(from, requestId, receipt);
+    _auditCommand(from, command, receipt);
+  }
+
+  /// 本机执行命令：经原生桥接调系统 API；未落地的命令回执 unsupported。
+  Future<CommandReceipt> _executeLocal(
+    DeviceCommand command,
+    Map<String, dynamic> args,
+  ) async {
+    final bridge = _platformBridge;
+    if (bridge == null) {
+      return CommandReceipt.failed(
+        CommandError.unsupported,
+        '当前平台命令执行通道不可用',
+      );
+    }
+    try {
+      final result = await bridge.invokeMethod<Map<Object?, Object?>>(
+        'executeCommand',
+        {'command': command.name, 'args': args},
+      );
+      return _receiptFromNative(result);
+    } on MissingPluginException {
+      return CommandReceipt.failed(
+        CommandError.unsupported,
+        '原生命令执行通道未注册',
+      );
+    } on PlatformException catch (e) {
+      return CommandReceipt.failed(
+        CommandError.failed,
+        e.message ?? '命令执行失败',
+      );
+    }
+  }
+
+  CommandReceipt _receiptFromNative(Map<Object?, Object?>? result) {
+    if (result == null) {
+      return CommandReceipt.failed(
+        CommandError.unsupported,
+        '原生侧未实现该命令',
+      );
+    }
+    return CommandReceipt(
+      success: result['success'] == true,
+      errorCode: result['errorCode'] as String?,
+      message: result['message'] as String?,
+    );
+  }
+
+  void _replyAck(String peerId, String requestId, CommandReceipt receipt) {
+    final channel = _channel;
+    if (channel == null) return;
+    channel.sendTo(
+      peerId,
+      MeshMessageKind.ack,
+      buildAckPayload(requestId, receipt),
+    );
+  }
+
+  void _auditCommand(
+    String peerId,
+    DeviceCommand command,
+    CommandReceipt receipt,
+  ) {
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
-      actorDeviceId: localDeviceId,
-      targetDeviceId: from,
-      action: 'signal:${kind ?? 'message'}',
-      permission: null,
-      result: AuditResult.success,
-      errorCode: null,
+      actorDeviceId: peerId,
+      targetDeviceId: localDeviceId,
+      action: command.name,
+      permission: commandPermission[command]?.name,
+      result: _auditResult(receipt),
+      errorCode: receipt.errorCode,
       channel: 'relay',
-      summary: '收到来自 $from 的 ${kind ?? '信令'}',
-      requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+      summary: receipt.message,
+      requestId: 'local-${DateTime.now().microsecondsSinceEpoch}',
     ));
+  }
+
+  /// 回执 → 审计结果：成功记 success；权限拒绝记 denied；其余失败记 failed。
+  AuditResult _auditResult(CommandReceipt receipt) {
+    if (receipt.success) return AuditResult.success;
+    if (receipt.errorCode == CommandError.denied) return AuditResult.denied;
+    return AuditResult.failed;
+  }
+
+  void _handlePairing(String from, Map<String, dynamic> payload) {
+    PairingRequest request;
+    try {
+      request = PairingRequest.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    submitPairingInvite(request);
+  }
+
+  void _handleCapability(String from, Map<String, dynamic> payload) {
+    DeviceCapability capability;
+    try {
+      capability = DeviceCapability.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    final index = _peers.indexWhere((p) => p.device.deviceId == from);
+    if (index < 0) return;
+    final old = _peers[index];
+    _peers[index] = PeerSession(
+      device: old.device,
+      capability: capability,
+      status: old.status,
+      peripheral: old.peripheral,
+      lastHeartbeatAt: old.lastHeartbeatAt,
+    );
+    notifyListeners();
   }
 
   void _setLink(MeshLinkStatus status, String? error) {
@@ -632,7 +879,7 @@ class MeshRepository extends ChangeNotifier {
       }
       try {
         return await channel
-            .sendCommand(command, args)
+            .sendCommand(command, args, peerId)
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
         return CommandReceipt.failed(
