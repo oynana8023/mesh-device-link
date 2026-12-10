@@ -2,6 +2,7 @@ package com.devicemesh.mobile
 
 import android.app.ActivityManager
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,9 +18,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.media.AudioManager
+import android.media.MediaMetadata
 import android.media.RingtoneManager
 import android.media.session.MediaController
-import android.media.session.MediaMetadata
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.view.KeyEvent
@@ -186,9 +187,11 @@ class MainActivity : FlutterActivity() {
 
   /// 通知使用权是否已授予本应用（系统设置 → 通知使用权）。
   private fun notificationAccessEnabled(): Boolean {
+    // 常量键对应 Settings.Secure.ENABLED_NOTIFICATION_LISTENERS；
+    // 直接用稳定字符串键，避免各 SDK 版本常量解析差异。
     val listeners = Settings.Secure.getString(
       contentResolver,
-      Settings.Secure.ENABLED_NOTIFICATION_LISTENERS,
+      "enabled_notification_listeners",
     ) ?: return false
     return listeners.split(':').any { it == packageName }
   }
@@ -252,18 +255,23 @@ class MainActivity : FlutterActivity() {
   /// 读取当前活跃媒体会话的播放状态与元数据；无会话时返回空映射。
   private fun readMediaState(): Map<String, Any?> {
     val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-    val controller = manager?.activeSessions?.firstOrNull()?.controller
+    val component = ComponentName(this, MeshNotificationListenerService::class.java)
+    val controller = manager
+      ?.getActiveSessions(component)
+      ?.firstOrNull()
       ?: return emptyMap()
     val playback = controller.playbackState
     val metadata = controller.metadata
+    val queue = controller.queue
+    val canNavigate = queue != null && queue.size > 1
     return mapOf(
       "playing" to (playback?.state == PlaybackState.STATE_PLAYING),
       "title" to metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
       "artist" to metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
       "positionMs" to playback?.position,
       "durationMs" to metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION),
-      "hasNext" to controller.isQueueNavigateable,
-      "hasPrevious" to controller.isQueueNavigateable,
+      "hasNext" to canNavigate,
+      "hasPrevious" to canNavigate,
       "muted" to false,
     )
   }
@@ -316,10 +324,7 @@ class MainActivity : FlutterActivity() {
   /// 本进程 PSS 内存（MB）；读取失败返回 0，不估算填充。
   private fun currentProcessPssMb(): Double {
     return try {
-      val pss = LongArray(1)
-      val swap = LongArray(1)
-      Debug.getPss(pss, swap)
-      pss[0] / (1024.0 * 1024.0)
+      Debug.getPss() / (1024.0 * 1024.0)
     } catch (_: Exception) {
       0.0
     }

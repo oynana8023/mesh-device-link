@@ -29,5 +29,5 @@ class MeshNotificationListenerService : NotificationListenerService() {
 
     /// 当前活跃通知；服务未连接时返回空列表。
     fun activeNotifications(): List<StatusBarNotification> =
-        instance?.activeNotifications ?: emptyList()
+        instance?.activeNotifications?.toList() ?: emptyList()
 }
