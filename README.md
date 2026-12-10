@@ -34,9 +34,9 @@ device-mesh/
 |---|---|---|
 | Flutter | 3.50.2 · `$HOME/flutter` | stable 渠道 |
 | Dart | 3.14.2 | 跟随 Flutter |
-| JDK | 17 · `/usr/lib/jvm/java-17-openjdk-amd64` | Android 构建要求 17+ |
-| Android SDK | `$HOME/android-sdk` | platform-tools、build-tools 34、platforms 33/34/35 |
-| Node | 22（relay 骨架用） | 服务端 V1 再落地 |
+| JDK | 17 · `$HOME/jdk17` | Android 构建要求 17+ |
+| Android SDK | `$HOME/android-sdk` | platform-tools、build-tools 34/35/36、platforms 33/34/35/36 |
+| Node | 22 · `apps/relay` | 零依赖信令 / 中继服务 V1 实现 |
 
 > 环境变量已写入 `~/.bashrc`；新开终端自动生效。若系统目录被重置导致 JDK 丢失，需重装 `openjdk-17-jdk-headless`。
 
@@ -72,8 +72,16 @@ cd apps/desktop && flutter build windows --release
 ### 3. 运行测试
 
 ```bash
+# 共享包协议 / 采集 / 控制 / UI / 应用仓
+flutter test packages/ds_protocol packages/ds_sensor packages/ds_control \
+  packages/ds_ui packages/ds_app
+
+# 双端壳
 cd apps/mobile && flutter test
 cd apps/desktop && flutter test
+
+# 中继服务端（Node 内置 node:test，零依赖）
+cd apps/relay && npm test
 ```
 
 ## 文档导航
