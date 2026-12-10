@@ -1,5 +1,6 @@
 # Melos 工作区配置：统一管理 apps/* 与 packages/* 多包
 name: device_mesh
+repository: https://github.com/oynana8023/mesh-device-link
 
 packages:
   - apps/*
