@@ -40,7 +40,7 @@ enum MeshLinkStatus {
 class MeshRepository extends ChangeNotifier {
   MeshRepository({
     required this.localDeviceId,
-    RelayChannel? channel,
+    ControlChannel? channel,
     SensorCollector? localCollector,
     RelayClient? relay,
     LanDiscovery? lan,
@@ -70,7 +70,7 @@ class MeshRepository extends ChangeNotifier {
   /// 平台种类（桌面 / 手机），驱动响应式布局分流。
   final AppPlatformKind platform;
 
-  RelayChannel? _channel;
+  ControlChannel? _channel;
   final SensorCollector? _localCollector;
 
   /// 本机对外声明的能力边界。
@@ -218,7 +218,7 @@ class MeshRepository extends ChangeNotifier {
       _history[peerId]?.series(key) ?? HistorySeries(key: key);
 
   /// 注入 / 替换控制通道。
-  void attachChannel(RelayChannel channel) {
+  void attachChannel(ControlChannel channel) {
     _channel = channel;
     _notify();
   }

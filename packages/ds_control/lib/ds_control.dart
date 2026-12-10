@@ -79,4 +79,25 @@ abstract class ControlChannel {
 
   /// 订阅外设会话状态（摄像头 / 麦克风 / 喇叭 / 收音机复用）。
   Stream<PeripheralSession> get peripheralSessions => const Stream.empty();
+
+  /// 向指定对端发送一条任意消息（遥测 / 进程 / 蓝牙 / 配对 / 回执等）。
+  Future<void> sendTo(String peerId, String kind, Object? payload);
+
+  /// 本机对外声明的能力边界。
+  DeviceCapability get capability => const DeviceCapability();
+
+  /// 当前连接状态。
+  ConnectionStatus get statusValue => ConnectionStatus.disconnected;
+
+  /// 注入被控端回执；按 `requestId` 唤醒对应在途命令。
+  void handleAck(String requestId, CommandReceipt receipt) {}
+
+  /// 透出一条收到的对端遥测。
+  void emitTelemetry(TelemetryPacket packet) {}
+
+  /// 更新连接状态并通知状态流。
+  void setStatus(ConnectionStatus status) {}
+
+  /// 释放流与在途命令。
+  void dispose() {}
 }
