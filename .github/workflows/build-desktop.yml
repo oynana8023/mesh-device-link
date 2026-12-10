@@ -29,13 +29,12 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath 'C:\' -Force
           Add-Content $env:GITHUB_PATH 'C:\flutter\bin'
 
-      - name: 安装 Melos 并引导工作区
+      # 不经 melos：直接在 desktop 工程拉取 path 依赖，规避 Windows 上
+      # pub-cache bin 未入 PATH 的问题（runner 会临时覆盖 HOME）。
+      - name: 拉取工程依赖
+        working-directory: apps/desktop
         shell: bash
-        run: |
-          # Windows 上 pub-cache bin 默认不在 PATH，先显式加入
-          export PATH="$HOME/AppData/Local/Pub/Cache/bin:$PATH"
-          dart pub global activate melos
-          melos bootstrap
+        run: flutter pub get
 
       - name: 构建 Windows Release
         working-directory: apps/desktop
