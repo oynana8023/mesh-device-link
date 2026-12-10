@@ -52,4 +52,45 @@ void main() {
     expect(find.textContaining('测试机'), findsOneWidget);
     expect(find.textContaining('device-internal-id'), findsNothing);
   });
+
+  testWidgets('DisplayTile 展示主屏标记、分辨率与亮度', (tester) async {
+    await tester.pumpWidget(
+      wrap(const DisplayTile(
+        display: DisplayInfo(
+          id: 'd1',
+          name: '显示器 1',
+          widthPx: 1920,
+          heightPx: 1080,
+          primary: true,
+          brightnessPercent: 80,
+        ),
+      )),
+    );
+
+    expect(find.text('主屏'), findsOneWidget);
+    expect(find.text('1920 × 1080'), findsOneWidget);
+    expect(find.textContaining('80%'), findsOneWidget);
+  });
+
+  testWidgets('AuditTile 展示对端标签与结果，不外露内部 ID', (tester) async {
+    const entry = AuditEntry(
+      timestamp: 1700000000000,
+      actorDeviceId: 'actor-internal',
+      targetDeviceId: 'target-internal',
+      action: 'ringPhone',
+      result: AuditResult.success,
+      channel: 'relay',
+    );
+    await tester.pumpWidget(wrap(const AuditTile(
+      entry: entry,
+      actorLabel: '本机',
+      targetLabel: '测试机',
+    )));
+
+    expect(find.textContaining('测试机'), findsOneWidget);
+    expect(find.textContaining('响铃寻机'), findsOneWidget);
+    expect(find.textContaining('成功'), findsOneWidget);
+    expect(find.textContaining('target-internal'), findsNothing);
+    expect(find.textContaining('actor-internal'), findsNothing);
+  });
 }

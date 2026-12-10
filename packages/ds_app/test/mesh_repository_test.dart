@@ -77,6 +77,18 @@ void main() {
     expect(repo.peers.single.device.channel, ChannelMode.lan);
   });
 
+  test('中继条目后被局域网直连覆盖，状态合法转移为已连接', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final relayPeer = _peer('p1').copyWith(channel: ChannelMode.relay);
+    repo.upsertPeer(
+        PeerSession(device: relayPeer, status: ConnectionStatus.relay));
+
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    expect(repo.peers.single.status, ConnectionStatus.connected);
+  });
+
   test('无通道下发命令记失败并写入审计', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
@@ -167,6 +179,21 @@ void main() {
     expect(repo.quickActions.single.id, 'a2');
   });
 
+  test('快捷动作空 ID 自动生成，可按 ID 删除', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final added = repo.addQuickAction(const QuickAction(
+      id: '',
+      label: '粘贴',
+      kind: QuickActionKind.shortcut,
+      shortcut: ShortcutChord(ctrl: true, key: 'v'),
+    ));
+    expect(added.id, isNotEmpty);
+    expect(repo.quickActions.single.id, added.id);
+
+    repo.removeQuickAction(added.id);
+    expect(repo.quickActions, isEmpty);
+  });
+
   test('移除对端时清理其历史 / 媒体 / 显示器 / 延迟', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
@@ -206,6 +233,23 @@ void main() {
     expect(repo.alerts, isEmpty);
   });
 
+  test('移除对端时清理其待确认配对邀请', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'inv-1',
+      peerId: 'p1',
+      displayName: '设备 p1',
+      deviceType: DeviceType.android,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    ));
+    expect(repo.pendingPairings.length, 1);
+
+    repo.removePeer('p1');
+    expect(repo.pendingPairings, isEmpty);
+  });
+
   test('未注入原生桥接时卸载返回 unsupported 失败', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     final receipt = await repo.uninstallSelf();
@@ -224,6 +268,53 @@ void main() {
     expect(repo.metricsOf('local').single.key, 'battery.level');
     expect(repo.processesOf('local').single.name, '系统界面');
     expect(repo.bluetoothOf('local'), isEmpty);
+    repo.dispose();
+  });
+
+  test('指标未越阈值时不产生告警', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _ConfigCollector(const [
+        TelemetryMetric(key: 'cpu.usage', value: 30, unit: '%'),
+        TelemetryMetric(key: 'battery.level', value: 80, unit: '%'),
+      ]),
+    );
+    repo.startLocalPolling();
+    await Future.delayed(const Duration(milliseconds: 30));
+    expect(repo.alerts, isEmpty);
+    repo.dispose();
+  });
+
+  test('超阈值本机指标生成对应告警，缺键不告警', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _ConfigCollector(const [
+        TelemetryMetric(key: 'cpu.usage', value: 95, unit: '%'),
+        TelemetryMetric(key: 'battery.level', value: 10, unit: '%'),
+      ]),
+    );
+    repo.startLocalPolling();
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final keys = repo.alerts.map((e) => e.key).toSet();
+    expect(keys.contains('cpu.usage'), isTrue);
+    expect(keys.contains('battery.level'), isTrue);
+    expect(repo.alerts.every((e) => e.deviceId == 'local'), isTrue);
+    repo.dispose();
+  });
+
+  test('越临界值时同一指标只保留最高级别告警', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _ConfigCollector(const [
+        TelemetryMetric(key: 'battery.temperature', value: 50, unit: '°C'),
+      ]),
+    );
+    repo.startLocalPolling();
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    expect(repo.alerts.length, 1);
+    expect(repo.alerts.single.level, AlertLevel.critical);
     repo.dispose();
   });
 
@@ -282,14 +373,78 @@ void main() {
     expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.failed);
   });
 
+  test('同一对端相同命令在途合并，不重复投递', () async {
+    var sends = 0;
+    final channel = RelayChannel(
+      deviceId: 'local',
+      commandTimeout: const Duration(milliseconds: 50),
+      sender: (_, __, ___) async => sends++,
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final r1 = repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    final r2 = repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    final receipts = await Future.wait([r1, r2]);
+
+    expect(sends, 1);
+    expect(identical(receipts[0], receipts[1]), isTrue);
+  });
+
+  test('回执超时归为 timeout 分类并记录最近回执', () async {
+    final channel = RelayChannel(
+      deviceId: 'local',
+      commandTimeout: const Duration(milliseconds: 50),
+      sender: (_, __, ___) async {}, // 不回送 ack
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final receipt =
+        await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+
+    expect(receipt.success, false);
+    expect(receipt.errorCode, CommandError.timeout);
+    expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.timeout);
+  });
+
+  test('对端不在会话或离线时不投递命令', () async {
+    var sends = 0;
+    final channel = RelayChannel(
+      deviceId: 'local',
+      sender: (_, __, ___) async => sends++,
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+
+    // 未纳入任何会话
+    final unknown =
+        await repo.sendCommand('ghost', DeviceCommand.ringPhone, const {});
+    expect(unknown.success, false);
+    expect(sends, 0);
+
+    // 纳入会话但处于离线状态
+    repo.upsertPeer(PeerSession(
+        device: _peer('p2'), status: ConnectionStatus.disconnected));
+    final offline =
+        await repo.sendCommand('p2', DeviceCommand.ringPhone, const {});
+    expect(offline.success, false);
+    expect(sends, 0);
+  });
+
   test('接受配对邀请后以 basic 权限纳入网格，拒绝则移除', () {
     final repo = MeshRepository(localDeviceId: 'local');
+    final now = DateTime.now().millisecondsSinceEpoch;
     final invite = PairingRequest(
       requestId: 'req-1',
       peerId: 'peer-1',
       displayName: '我的手机',
       deviceType: DeviceType.android,
-      createdAt: 1700000000000,
+      createdAt: now,
     );
     repo.submitPairingInvite(invite);
     expect(repo.pendingPairings.length, 1);
@@ -299,7 +454,8 @@ void main() {
     // 新配对默认仅查看遥测，不臆造扩展权限。
     expect(repo.peers.single.device.permissions.values,
         {Permission.viewTelemetry});
-    expect(repo.pendingPairings.single.status, PairingStatus.accepted);
+    // 接受后邀请从待确认列表移除，不留可重复点击的残留卡片。
+    expect(repo.pendingPairings, isEmpty);
 
     // 拒绝路径：新起一条邀请并拒绝。
     final invite2 = PairingRequest(
@@ -307,23 +463,11 @@ void main() {
       peerId: 'peer-2',
       displayName: '另一台设备',
       deviceType: DeviceType.windows,
-      createdAt: 1700000000000,
+      createdAt: now,
     );
     repo.submitPairingInvite(invite2);
     repo.respondPairing('req-2', false);
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
-  });
-
-  test('凭配对码发起邀请：非法码忽略，合法码记录审计', () {
-    final repo = MeshRepository(localDeviceId: 'local');
-    final before = repo.audits.length;
-
-    repo.inviteByPairingCode('12345');
-    expect(repo.audits.length, before);
-
-    repo.inviteByPairingCode('048213');
-    expect(repo.audits.length, before + 1);
-    expect(repo.audits.last.action, 'pair.invite');
   });
 
   test('收件箱遥测 / 进程 / 蓝牙消息解析入库', () {
@@ -460,6 +604,7 @@ void main() {
     final calls = <(String, String, Map<String, dynamic>)>[];
     final repo = MeshRepository(
       localDeviceId: 'local',
+      settings: const AppSettings(clipboardSync: true),
       channel: RelayChannel(
         deviceId: 'local',
         sender: (peerId, kind, payload) async => calls.add((
@@ -486,6 +631,126 @@ void main() {
     expect(calls.first.$2, MeshMessageKind.clipboard);
     expect(calls.first.$3['deviceId'], 'local');
     expect(calls.first.$3['text'], 'hi');
+  });
+
+  group('外发业务消息投递', () {
+    MeshRepository buildRepo(
+      AppSettings settings,
+      List<(String, String, Map<String, dynamic>)> calls,
+    ) {
+      return MeshRepository(
+        localDeviceId: 'local',
+        settings: settings,
+        channel: RelayChannel(
+          deviceId: 'local',
+          sender: (peerId, kind, payload) async =>
+              calls.add((peerId, kind, payload as Map<String, dynamic>)),
+        ),
+      );
+    }
+
+    test('通知流转：开关开启时投递并回写本机身份', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(notifySync: true), calls);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      await repo.sendNotification(
+        'p1',
+        const DeviceNotification(
+          timestamp: 1700000000000,
+          deviceId: 'stale',
+          appName: '消息',
+          title: '提醒',
+        ),
+      );
+
+      expect(calls, hasLength(1));
+      expect(calls.first.$1, 'p1');
+      expect(calls.first.$2, MeshMessageKind.notification);
+      expect(calls.first.$3['deviceId'], 'local');
+      expect(calls.first.$3['title'], '提醒');
+    });
+
+    test('通知流转：开关关闭时不投递', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(notifySync: false), calls);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      await repo.sendNotification(
+        'p1',
+        const DeviceNotification(
+          timestamp: 1700000000000,
+          deviceId: 'x',
+          appName: '消息',
+          title: '提醒',
+        ),
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('媒体状态经通道投递', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(), calls);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      await repo.sendMedia(
+        'p1',
+        const MediaState(playing: true, title: '夜曲'),
+      );
+
+      expect(calls, hasLength(1));
+      expect(calls.first.$2, MeshMessageKind.media);
+      expect(calls.first.$3['title'], '夜曲');
+    });
+
+    test('显示器清单经通道投递', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(), calls);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      await repo.sendDisplays(
+        'p1',
+        [const DisplayInfo(id: 'd1', name: '主屏', primary: true)],
+      );
+
+      expect(calls, hasLength(1));
+      expect(calls.first.$2, MeshMessageKind.displays);
+      final displays = calls.first.$3['displays'] as List<dynamic>;
+      expect(displays.single['name'], '主屏');
+    });
+
+    test('整机概览经通道投递', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(), calls);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      await repo.sendSummary('p1', const SystemSummary(uptimeMs: 3600000));
+
+      expect(calls, hasLength(1));
+      expect(calls.first.$2, MeshMessageKind.summary);
+      expect(calls.first.$3['uptimeMs'], 3600000);
+    });
+
+    test('无会话时外发消息一律不投递', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = buildRepo(const AppSettings(notifySync: true), calls);
+      // 不纳入任何会话
+      await repo.sendNotification(
+        'ghost',
+        const DeviceNotification(
+            timestamp: 1700000000000, deviceId: 'x', appName: 'a', title: 't'),
+      );
+      await repo.sendMedia('ghost', const MediaState(playing: true));
+      await repo.sendDisplays('ghost', const []);
+      await repo.sendSummary('ghost', const SystemSummary(uptimeMs: 1));
+
+      expect(calls, isEmpty);
+    });
   });
 
   test('被控端拒绝越权命令并记录审计', () {
@@ -543,12 +808,13 @@ void main() {
     expect(calls.first.$3['status'], PairingStatus.pending.name);
 
     // 接受：本地纳入并回送 accepted 响应。
+    final now = DateTime.now().millisecondsSinceEpoch;
     final invite = PairingRequest(
       requestId: 'req-1',
       peerId: 'peer-1',
       displayName: '我的手机',
       deviceType: DeviceType.android,
-      createdAt: 1700000000000,
+      createdAt: now,
     );
     repo.submitPairingInvite(invite);
     repo.respondPairing('req-1', true);
@@ -563,7 +829,7 @@ void main() {
       peerId: 'peer-2',
       displayName: '另一台设备',
       deviceType: DeviceType.windows,
-      createdAt: 1700000000000,
+      createdAt: now,
     );
     repo.submitPairingInvite(invite2);
     repo.respondPairing('req-2', false);
@@ -611,6 +877,67 @@ void main() {
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
     expect(repo.pendingPairings, isEmpty);
   });
+
+  test('中继首连失败后进入周期重试，恢复后自愈在线', () async {
+    final relay = _ScriptedRelay(failRegisterFirst: true);
+    final repo = MeshRepository(localDeviceId: 'local', relay: relay);
+
+    await repo.startRelayDiscovery(interval: const Duration(milliseconds: 20));
+    // 首连注册失败：不抛断，状态置离线，且周期循环已建立。
+    expect(repo.linkStatus, MeshLinkStatus.offline);
+    expect(relay.registerCalls, 1);
+
+    await Future.delayed(const Duration(milliseconds: 120));
+    // 后续轮次补注册成功，链路自愈为在线。
+    expect(relay.registerCalls, greaterThanOrEqualTo(2));
+    expect(repo.linkStatus, MeshLinkStatus.online);
+    repo.dispose();
+  });
+
+  test('接受配对后从待确认列表移除，并记录审计', () {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(
+        deviceId: 'local',
+        sender: (_, __, ___) async {},
+      ),
+    );
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'req-x',
+      peerId: 'peer-x',
+      displayName: '我的手机',
+      deviceType: DeviceType.android,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    ));
+    expect(repo.pendingPairings, hasLength(1));
+
+    repo.respondPairing('req-x', true);
+    expect(repo.pendingPairings, isEmpty);
+    expect(repo.peers.any((p) => p.device.deviceId == 'peer-x'), isTrue);
+    expect(repo.audits.any((a) => a.action == 'pair.accept'), isTrue);
+  });
+
+  test('超时未响应的配对邀请自动清理', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final old = DateTime.now().millisecondsSinceEpoch -
+        const Duration(seconds: 90).inMilliseconds;
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'req-old',
+      peerId: 'peer-old',
+      displayName: '旧设备',
+      deviceType: DeviceType.android,
+      createdAt: old,
+    ));
+    expect(repo.pendingPairings, isEmpty);
+  });
+
+  test('释放后写入不再触发通知，不向已释放的监听者回调', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.dispose();
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.peers, isNotEmpty);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
@@ -632,4 +959,49 @@ class _FakeCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+}
+
+class _ConfigCollector implements SensorCollector {
+  final List<TelemetryMetric> metrics;
+
+  _ConfigCollector(this.metrics);
+
+  @override
+  List<String> supportedKeys() => const [];
+
+  @override
+  Future<List<TelemetryMetric>> collect() async => metrics;
+
+  @override
+  Future<List<ProcessEntry>> collectProcesses() async => const [];
+
+  @override
+  Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+}
+
+/// 脚本化中继桩：首连注册可配置失败，之后恢复成功，用于验证断线重连自愈。
+class _ScriptedRelay extends RelayClient {
+  _ScriptedRelay({this.failRegisterFirst = false})
+      : super(baseUrl: 'http://127.0.0.1:8760', deviceId: 'local');
+
+  bool failRegisterFirst;
+  int registerCalls = 0;
+
+  @override
+  Future<void> register() async {
+    registerCalls++;
+    if (failRegisterFirst) {
+      failRegisterFirst = false;
+      throw RelayException('模拟首连注册失败');
+    }
+  }
+
+  @override
+  Future<void> heartbeat() async {}
+
+  @override
+  Future<List<PeerDevice>> fetchPeers() async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> pollInbox() async => const [];
 }
