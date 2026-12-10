@@ -959,6 +959,15 @@ class _FakeCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
 }
 
 class _ConfigCollector implements SensorCollector {
@@ -977,6 +986,15 @@ class _ConfigCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
 }
 
 /// 脚本化中继桩：首连注册可配置失败，之后恢复成功，用于验证断线重连自愈。

@@ -88,4 +88,13 @@ class DesktopSensorCollector implements SensorCollector {
     // Windows 原生侧尚未枚举已连接蓝牙；不编造蓝牙条目，返回空列表。
     return const [];
   }
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
 }

@@ -1,6 +1,7 @@
 package com.devicemesh.mobile
 
 import android.app.ActivityManager
+import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Debug
 import android.os.Environment
 import android.os.StatFs
 import android.os.VibrationEffect
@@ -16,11 +18,18 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.media.session.MediaController
+import android.media.session.MediaMetadata
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.view.KeyEvent
 import android.hardware.camera2.CameraManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.ClipboardManager
+import android.content.pm.PackageManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,10 +40,6 @@ import java.io.File
 /// Dart 侧经 [CHANNEL] 调用方法；方法名与协议命令一一对应。
 /// 标注“真机验收”的能力需在对应机型上核对权限、后台限制与厂商 ROM 差异。
 class MainActivity : FlutterActivity() {
-
-  companion object {
-    const val CHANNEL = "com.devicemesh/control"
-  }
 
   private lateinit var channel: MethodChannel
 
@@ -51,6 +56,21 @@ class MainActivity : FlutterActivity() {
   private var lastTxBytes: Long = 0
   private var lastNetAt: Long = 0
 
+  /// 运行时权限请求回调挂起项；系统弹窗结果经 [onRequestPermissionsResult] 回传。
+  private var pendingPermissionResult: MethodChannel.Result? = null
+
+  companion object {
+    const val CHANNEL = "com.devicemesh/control"
+    private const val PERMISSION_REQUEST_CODE = 1001
+
+    /// 需要运行时弹窗授权的危险权限；VIBRATE 为安装期权限，无需申请。
+    private val runtimePermissions = arrayOf(
+      android.Manifest.permission.CAMERA,
+      android.Manifest.permission.BLUETOOTH_CONNECT,
+      android.Manifest.permission.BLUETOOTH_SCAN,
+    )
+  }
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -62,6 +82,25 @@ class MainActivity : FlutterActivity() {
 
         // 采集：已连接蓝牙设备枚举
         "getBluetooth" -> result.success(bluetoothDevices())
+
+        // 权限：拉起系统运行时授权弹窗并回传结果；查询当前授权状态
+        "requestRuntimePermissions" -> requestRuntimePermissions(result)
+        "getPermissionStatus" -> result.success(permissionStatus())
+
+        // 通知：读取活跃通知 / 查询通知使用权 / 跳转系统通知设置
+        "getActiveNotifications" -> result.success(activeNotifications())
+        "isNotificationAccessEnabled" ->
+            result.success(mapOf("enabled" to notificationAccessEnabled()))
+        "openNotificationSettings" -> {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            result.success(true)
+        }
+
+        // 剪贴板：读取当前主剪贴板（Android 12+ 后台读取受限）
+        "getClipboard" -> result.success(readClipboard())
+
+        // 媒体：读取当前活跃媒体会话状态
+        "getMediaState" -> result.success(readMediaState())
 
         // 被控：统一命令分发（音量 / 亮度 / 闪光灯 / 响铃 / 媒体键等）
         "executeCommand" -> {
@@ -115,6 +154,120 @@ class MainActivity : FlutterActivity() {
     super.onDestroy()
   }
 
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != PERMISSION_REQUEST_CODE) return
+    val status = permissions.zip(grantResults.toList()).associate { (permission, grant) ->
+      permission to (grant == PackageManager.PERMISSION_GRANTED)
+    }
+    pendingPermissionResult?.success(status)
+    pendingPermissionResult = null
+  }
+
+  /// 拉起系统运行时授权弹窗；结果经 [onRequestPermissionsResult] 异步回传。
+  private fun requestRuntimePermissions(result: MethodChannel.Result) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+      result.success(permissionStatus())
+      return
+    }
+    pendingPermissionResult = result
+    requestPermissions(runtimePermissions, PERMISSION_REQUEST_CODE)
+  }
+
+  /// 各危险权限当前是否已授予。
+  private fun permissionStatus(): Map<String, Any?> =
+      runtimePermissions.associateWith {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+      }
+
+  /// 通知使用权是否已授予本应用（系统设置 → 通知使用权）。
+  private fun notificationAccessEnabled(): Boolean {
+    val listeners = Settings.Secure.getString(
+      contentResolver,
+      Settings.Secure.ENABLED_NOTIFICATION_LISTENERS,
+    ) ?: return false
+    return listeners.split(':').any { it == packageName }
+  }
+
+  /// 读取当前活跃通知；未授权或服务未连接时返回空列表，不伪造条目。
+  private fun activeNotifications(): List<Map<String, Any?>> {
+    if (!notificationAccessEnabled()) return emptyList()
+    val service = MeshNotificationListenerService.instance ?: return emptyList()
+    return service.activeNotifications().mapNotNull { sbn ->
+      val extras = sbn.notification?.extras ?: return@mapNotNull null
+      val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+      val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+      val appName = resolveAppName(sbn.packageName)
+      mapOf(
+        "timestamp" to sbn.postTime,
+        "appName" to appName,
+        "title" to title,
+        "body" to body,
+        "kind" to notificationKind(title, body),
+      )
+    }
+  }
+
+  /// 按包名解析应用显示名；解析失败回退包名。
+  private fun resolveAppName(packageName: String): String {
+    return try {
+      val pm = packageManager
+      val info = pm.getApplicationInfo(packageName, 0)
+      pm.getApplicationLabel(info).toString()
+    } catch (_: Exception) {
+      packageName
+    }
+  }
+
+  private fun notificationKind(title: String, body: String): String {
+    val text = "$title $body"
+    return when {
+      text.contains("来电") || text.contains("呼叫") -> "call"
+      text.contains("短信") || text.contains("消息") -> "message"
+      text.contains("警告") || text.contains("错误") || text.contains("告警") -> "alert"
+      text.contains("播放") || text.contains("音乐") -> "media"
+      else -> "other"
+    }
+  }
+
+  /// 读取主剪贴板文本 / 链接引用；读取受限或为空时返回空映射，不编造内容。
+  private fun readClipboard(): Map<String, Any?> {
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    val clip = clipboard?.primaryClip ?: return emptyMap()
+    if (clip.itemCount == 0) return emptyMap()
+    val item = clip.getItemAt(0)
+    val text = item.text?.toString()
+    val uri = item.uri?.toString()
+    return mapOf(
+      "timestamp" to System.currentTimeMillis(),
+      "text" to text,
+      "uri" to uri,
+    )
+  }
+
+  /// 读取当前活跃媒体会话的播放状态与元数据；无会话时返回空映射。
+  private fun readMediaState(): Map<String, Any?> {
+    val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+    val controller = manager?.activeSessions?.firstOrNull()?.controller
+      ?: return emptyMap()
+    val playback = controller.playbackState
+    val metadata = controller.metadata
+    return mapOf(
+      "playing" to (playback?.state == PlaybackState.STATE_PLAYING),
+      "title" to metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
+      "artist" to metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+      "positionMs" to playback?.position,
+      "durationMs" to metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION),
+      "hasNext" to controller.isQueueNavigateable,
+      "hasPrevious" to controller.isQueueNavigateable,
+      "muted" to false,
+    )
+  }
+
   /// 读取 /proc/stat 首行，返回 (总 jiffies, idle+jiffies)；不可读返回 null。
   private fun readCpuSnapshot(): Pair<Long, Long>? {
     return try {
@@ -157,6 +310,18 @@ class MainActivity : FlutterActivity() {
       freqKhz / 1000.0
     } catch (_: Exception) {
       null
+    }
+  }
+
+  /// 本进程 PSS 内存（MB）；读取失败返回 0，不估算填充。
+  private fun currentProcessPssMb(): Double {
+    return try {
+      val pss = LongArray(1)
+      val swap = LongArray(1)
+      Debug.getPss(pss, swap)
+      pss[0] / (1024.0 * 1024.0)
+    } catch (_: Exception) {
+      0.0
     }
   }
 
@@ -237,13 +402,15 @@ class MainActivity : FlutterActivity() {
     am.getMemoryInfo(memoryInfo)
 
     val rawProcesses = am.runningAppProcesses ?: emptyList()
-    // 进程 PSS 内存 / CPU 占用待真机确认字段后接入；当前不编造读数，置 0。
+    // 仅本进程 PSS 经 Debug.getPss 读取真实值；其余进程无系统逐进程 PSS 接口，
+    // 置 0 不估算填充。
+    val selfPssMb = currentProcessPssMb()
     val processes = rawProcesses.map { info ->
       mapOf(
         "name" to info.processName,
         "pid" to info.pid,
         "foreground" to (info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
-        "memoryMb" to 0.0,
+        "memoryMb" to if (info.pid == android.os.Process.myPid()) selfPssMb else 0.0,
       )
     }
 

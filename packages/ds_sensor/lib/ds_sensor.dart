@@ -19,6 +19,15 @@ abstract class SensorCollector {
 
   /// 已连接蓝牙 / 外设列表。默认空，平台按需覆写。
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  /// 最近活跃通知（只读）。默认空，平台按需覆写。
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  /// 当前主剪贴板条目；无内容或读取受限返回 null。默认 null。
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  /// 当前活跃媒体会话状态；无会话返回 null。默认 null。
+  Future<MediaState?> collectMediaState() async => null;
 }
 
 /// 空采集器：无系统权限 / 占位环境下返回空快照，不编造读数。
@@ -36,4 +45,13 @@ class EmptySensorCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
 }

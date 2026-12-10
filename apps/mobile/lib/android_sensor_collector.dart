@@ -207,6 +207,80 @@ class AndroidSensorCollector implements SensorCollector {
         .toList();
   }
 
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async {
+    List<dynamic> raw;
+    try {
+      raw =
+          await _channel.invokeListMethod<dynamic>('getActiveNotifications') ??
+              const [];
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
+    }
+    return raw
+        .whereType<Map>()
+        .map((p) => DeviceNotification(
+              timestamp: asNumOr(p['timestamp'], 0).toInt(),
+              deviceId: '',
+              appName: asStringOrNull(p['appName']) ?? '',
+              title: asStringOrNull(p['title']) ?? '',
+              body: asStringOrNull(p['body']) ?? '',
+              kind: _notificationKind(asStringOrNull(p['kind'])),
+            ))
+        .toList();
+  }
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async {
+    Map<String, dynamic>? raw;
+    try {
+      raw = await _channel.invokeMapMethod<String, dynamic>('getClipboard');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    if (raw == null) return null;
+    final text = asStringOrNull(raw['text']);
+    final uri = asStringOrNull(raw['uri']);
+    if (text == null && uri == null) return null;
+    return ClipboardEntry(
+      timestamp: asNumOr(raw['timestamp'], 0).toInt(),
+      deviceId: '',
+      kind: _clipboardKind(text, uri),
+      text: text,
+      imageRef: uri,
+      preview: text ?? uri,
+    );
+  }
+
+  @override
+  Future<MediaState?> collectMediaState() async {
+    Map<String, dynamic>? raw;
+    try {
+      raw = await _channel.invokeMapMethod<String, dynamic>('getMediaState');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    if (raw == null) return null;
+    return MediaState(
+      playing: asBoolOr(raw['playing'], false),
+      title: asStringOrNull(raw['title']),
+      artist: asStringOrNull(raw['artist']),
+      hasNext: asBoolOr(raw['hasNext'], false),
+      hasPrevious: asBoolOr(raw['hasPrevious'], false),
+      positionMs:
+          raw['positionMs'] is num ? (raw['positionMs'] as num).toInt() : null,
+      durationMs:
+          raw['durationMs'] is num ? (raw['durationMs'] as num).toInt() : null,
+      muted: asBoolOr(raw['muted'], false),
+    );
+  }
+
   BluetoothKind _kindFromString(String? raw) {
     switch (raw) {
       case 'headset':
@@ -220,5 +294,30 @@ class AndroidSensorCollector implements SensorCollector {
       default:
         return BluetoothKind.unknown;
     }
+  }
+
+  NotificationKind _notificationKind(String? raw) {
+    switch (raw) {
+      case 'message':
+        return NotificationKind.message;
+      case 'call':
+        return NotificationKind.call;
+      case 'alert':
+        return NotificationKind.alert;
+      case 'media':
+        return NotificationKind.media;
+      default:
+        return NotificationKind.other;
+    }
+  }
+
+  ClipboardKind _clipboardKind(String? text, String? uri) {
+    if (uri != null && uri.isNotEmpty) return ClipboardKind.image;
+    if (text != null &&
+        (text.startsWith('http://') || text.startsWith('https://'))) {
+      return ClipboardKind.link;
+    }
+    if (text != null) return ClipboardKind.text;
+    return ClipboardKind.unknown;
   }
 }
