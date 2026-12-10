@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
+import 'desktop_sensor_collector.dart';
 
 /// DeviceMesh Windows 客户端入口。
 ///
-/// Windows 原生侧车尚未实现，本机读数分区保持空态；同网设备经局域网
-/// 广播自动发现，跨网互联可在设置页配置中继 / 信令服务地址。
+/// 本机读数经 MethodChannel 对接 Windows 原生侧车；原生侧尚未实现的指标
+/// 由采集器返回空态，不编造。同网设备经局域网广播自动发现，跨网互联可在
+/// 设置页配置中继 / 信令服务地址。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await const SettingsStore().load();
@@ -67,8 +69,8 @@ class _HomePageState extends State<HomePage> {
     _repo = MeshRepository(
       localDeviceId: _deviceId,
       platform: AppPlatformKind.desktop,
-      // Windows 侧车未实现：不注入采集器，本机分区为真实空态。
-      localCollector: null,
+      // 通道未注册原生侧车时，采集器兜底返回空态；真实读数待 Windows 原生实现。
+      localCollector: DesktopSensorCollector(),
       relay: relay,
       lan: lan,
       settings: settings,

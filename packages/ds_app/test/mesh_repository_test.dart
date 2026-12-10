@@ -260,6 +260,50 @@ void main() {
     expect(repo.hasInFlight('p1'), isFalse);
     expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.failed);
   });
+
+  test('接受配对邀请后以 basic 权限纳入网格，拒绝则移除', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final invite = PairingRequest(
+      requestId: 'req-1',
+      peerId: 'peer-1',
+      displayName: '我的手机',
+      deviceType: DeviceType.android,
+      createdAt: 1700000000000,
+    );
+    repo.submitPairingInvite(invite);
+    expect(repo.pendingPairings.length, 1);
+
+    repo.respondPairing('req-1', true);
+    expect(repo.peers.single.device.deviceId, 'peer-1');
+    // 新配对默认仅查看遥测，不臆造扩展权限。
+    expect(repo.peers.single.device.permissions.values,
+        {Permission.viewTelemetry});
+    expect(repo.pendingPairings.single.status, PairingStatus.accepted);
+
+    // 拒绝路径：新起一条邀请并拒绝。
+    final invite2 = PairingRequest(
+      requestId: 'req-2',
+      peerId: 'peer-2',
+      displayName: '另一台设备',
+      deviceType: DeviceType.windows,
+      createdAt: 1700000000000,
+    );
+    repo.submitPairingInvite(invite2);
+    repo.respondPairing('req-2', false);
+    expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
+  });
+
+  test('凭配对码发起邀请：非法码忽略，合法码记录审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final before = repo.audits.length;
+
+    repo.inviteByPairingCode('12345');
+    expect(repo.audits.length, before);
+
+    repo.inviteByPairingCode('048213');
+    expect(repo.audits.length, before + 1);
+    expect(repo.audits.last.action, 'pair.invite');
+  });
 }
 
 class _FakeCollector implements SensorCollector {

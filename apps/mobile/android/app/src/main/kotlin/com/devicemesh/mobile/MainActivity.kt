@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -22,9 +23,14 @@ class MainActivity : FlutterActivity() {
 
   private lateinit var channel: MethodChannel
 
+  /// 局域网广播 / 组播接收锁：Android 默认会限制组播包投递，
+  /// 持有锁后才能稳定收到同网段 UDP 宣告包。
+  private var multicastLock: WifiManager.MulticastLock? = null
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+    acquireMulticastLock()
     channel.setMethodCallHandler { call, result ->
       when (call.method) {
         // 采集：电池 / 内存 / 进程概览
@@ -113,6 +119,36 @@ class MainActivity : FlutterActivity() {
         else -> result.notImplemented()
       }
     }
+  }
+
+  /// 申请组播锁：非引用计数模式，重复持锁不会叠加；onDestroy 统一释放。
+  private fun acquireMulticastLock() {
+    if (multicastLock?.isHeld == true) return
+    val wifi = getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+    multicastLock = wifi.createMulticastLock("devicemesh-lan-discovery").apply {
+      setReferenceCounted(false)
+      acquire()
+    }
+  }
+
+  private fun releaseMulticastLock() {
+    multicastLock?.let { if (it.isHeld) it.release() }
+    multicastLock = null
+  }
+
+  override fun onResume() {
+    super.onResume()
+    acquireMulticastLock()
+  }
+
+  override fun onPause() {
+    releaseMulticastLock()
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    releaseMulticastLock()
+    super.onDestroy()
   }
 
   /// 采集本机遥测快照（读不到的字段返回 null，不编造读数）。

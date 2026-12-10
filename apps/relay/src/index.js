@@ -22,6 +22,20 @@ const HEARTBEAT_TTL_MS = 30 * 1000;
 const LONG_POLL_MS = 25 * 1000;
 const CLEANUP_INTERVAL_MS = 15 * 1000;
 
+/** 可选共享密钥：设置后除 /health 外均需 `Authorization: Bearer <token>`。 */
+const RELAY_TOKEN = process.env.RELAY_TOKEN || '';
+/** 单请求体上限（字节），超出即丢弃连接。 */
+const MAX_BODY_BYTES = 256 * 1024;
+/** 单设备收件箱保留条数上限，超出丢弃最旧，防止内存膨胀。 */
+const MAX_INBOX = 200;
+
+/** 鉴权校验；未配置密钥时放行。 */
+function isAuthorized(req) {
+  if (!RELAY_TOKEN) return true;
+  const header = req.headers.authorization || '';
+  return header === `Bearer ${RELAY_TOKEN}`;
+}
+
 /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
 const peers = new Map();
 
@@ -60,7 +74,7 @@ function readBody(req) {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 1e6) req.destroy();
+      if (raw.length > MAX_BODY_BYTES) req.destroy();
     });
     req.on('end', () => {
       if (!raw) return resolve({});
@@ -79,6 +93,7 @@ function deliver(deviceId, message) {
   const peer = peers.get(deviceId);
   if (!peer) return false;
   peer.inbox.push(message);
+  while (peer.inbox.length > MAX_INBOX) peer.inbox.shift();
   for (const waiter of peer.waiters) {
     peer.waiters.delete(waiter);
     waiter();
@@ -111,6 +126,10 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'OPTIONS') {
     return sendJson(res, 204, {});
+  }
+
+  if (!isAuthorized(req)) {
+    return sendJson(res, 401, { error: 'unauthorized' });
   }
 
   try {

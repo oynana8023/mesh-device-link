@@ -18,6 +18,7 @@ export 'history_sample.dart';
 export 'media_state.dart';
 export 'notification_entry.dart';
 export 'pairing.dart';
+export 'pairing_code.dart';
 export 'packet.dart';
 export 'peripheral.dart';
 export 'permission.dart';

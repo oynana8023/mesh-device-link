@@ -377,4 +377,21 @@ void main() {
           DeviceCommand.values.map((e) => e.name), isNot(contains('shutdown')));
     });
   });
+
+  group('配对码', () {
+    test('生成结果为 6 位数字', () {
+      for (var i = 0; i < 20; i++) {
+        final code = PairingCode.generate();
+        expect(RegExp(r'^\d{6}$').hasMatch(code), true);
+      }
+    });
+
+    test('格式校验：6 位数字通过，其余拒绝', () {
+      expect(PairingCode.isValid('048213'), true);
+      expect(PairingCode.isValid('12345'), false);
+      expect(PairingCode.isValid('1234567'), false);
+      expect(PairingCode.isValid('abc123'), false);
+      expect(PairingCode.isValid(' 048213 '), true);
+    });
+  });
 }

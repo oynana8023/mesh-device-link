@@ -81,6 +81,11 @@ class MeshRepository extends ChangeNotifier {
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
+  /// 待本机确认的配对邀请。
+  final List<PairingRequest> _pendingPairings = [];
+  List<PairingRequest> get pendingPairings =>
+      List.unmodifiable(_pendingPairings);
+
   /// 当前选中查看 / 控制的对端设备 ID；为空时概览退化为本机空态。
   String? _selectedPeerId;
   String? get selectedPeerId => _selectedPeerId;
@@ -223,6 +228,65 @@ class MeshRepository extends ChangeNotifier {
     _lastReceipt.remove(peerId);
     if (_selectedPeerId == peerId) _selectedPeerId = null;
     notifyListeners();
+  }
+
+  /// 登记一条收到的配对邀请；重复邀请按 requestId 覆盖。
+  void submitPairingInvite(PairingRequest request) {
+    final idx =
+        _pendingPairings.indexWhere((r) => r.requestId == request.requestId);
+    if (idx >= 0) {
+      _pendingPairings[idx] = request;
+    } else {
+      _pendingPairings.add(request);
+    }
+    notifyListeners();
+  }
+
+  /// 响应待确认邀请：接受则以 basic 权限纳入网格；拒绝则移除该邀请。
+  void respondPairing(String requestId, bool accepted) {
+    final idx = _pendingPairings.indexWhere((r) => r.requestId == requestId);
+    if (idx < 0) return;
+    final req = _pendingPairings[idx];
+    if (accepted) {
+      final device = PeerDevice(
+        deviceId: req.peerId,
+        info: DeviceInfo(
+          deviceId: req.peerId,
+          displayName: req.displayName,
+          type: req.deviceType,
+          systemVersion: '',
+        ),
+        online: true,
+        permissions: PermissionSet.fromLevel(PermissionLevel.basic),
+        channel: ChannelMode.unknown,
+      );
+      upsertPeer(
+          PeerSession(device: device, status: ConnectionStatus.connected));
+      _pendingPairings[idx] = req.copyWith(status: PairingStatus.accepted);
+    } else {
+      _pendingPairings.removeAt(idx);
+    }
+    notifyListeners();
+  }
+
+  /// 输入对端配对码发起邀请。
+  ///
+  /// 信令经中继 / 直连通道投递的握手环节随通道接入；当前先登记审计，
+  /// 不臆造对端设备条目。
+  void inviteByPairingCode(String code) {
+    if (!PairingCode.isValid(code)) return;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'pair.invite',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'pairing',
+      summary: '凭配对码发起设备邀请',
+      requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
+    ));
   }
 
   /// 授予对端某权限位。

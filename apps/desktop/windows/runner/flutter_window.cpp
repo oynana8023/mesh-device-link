@@ -25,6 +25,13 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  // TODO(Windows 原生侧车): 在此通过 flutter::MethodChannel 注册
+  // "com.devicemesh/control"，响应 Dart 侧 `getTelemetry` / 进程枚举调用，
+  // 用 Win32 / PDH / WMI 读取真实 CPU、内存、磁盘、进程与蓝牙状态；
+  // 读不到的指标不要回传伪造值。当前云端 Linux 无法编译验证 Win32 代码，
+  // 该原生实现需在 Windows 环境落地并验收。
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

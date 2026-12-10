@@ -36,6 +36,29 @@ cd apps/relay
 node src/index.js          # 默认端口 8760，可用 PORT 环境变量覆盖
 ```
 
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | `8760` | 监听端口 |
+| `RELAY_TOKEN` | 空 | 可选共享密钥；设置后除 `/health` 外均需携带 `Authorization: Bearer <token>` |
+
+## Docker 部署
+
+```bash
+cd apps/relay
+
+# 构建镜像
+docker build -t device-mesh-relay .
+
+# 运行（可选注入密钥）
+docker run -d --name device-mesh-relay -p 8760:8760 \
+  -e RELAY_TOKEN=your-shared-secret \
+  device-mesh-relay
+```
+
+> 公网部署请前置 TLS 反代（HTTPS / WSS），并仅对内网或可信客户端开放；当前未内置账号体系，`RELAY_TOKEN` 为共享密钥，不等同于逐用户身份认证。
+
 ## 安全要求
 
 - 中继只转发加密载荷，无法解密内容。

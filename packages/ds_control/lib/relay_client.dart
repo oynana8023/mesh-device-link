@@ -58,6 +58,7 @@ class RelayClient {
     required this.baseUrl,
     required this.deviceId,
     this.info = const <String, dynamic>{},
+    this.token,
     Duration requestTimeout = const Duration(seconds: 8),
   }) : _requestTimeout = requestTimeout;
 
@@ -70,8 +71,19 @@ class RelayClient {
   /// 本机对外展示信息（名称 / 类型 / 版本等）。
   final Map<String, dynamic> info;
 
+  /// 可选共享密钥；非空时随请求带 `Authorization: Bearer` 头。
+  final String? token;
+
   final Duration _requestTimeout;
   HttpClient? _client;
+
+  /// 注入鉴权头（配置了 token 时）。
+  void _applyAuth(HttpClientRequest request) {
+    final t = token;
+    if (t != null && t.isNotEmpty) {
+      request.headers.set('Authorization', 'Bearer $t');
+    }
+  }
 
   HttpClient _ensureClient() => _client ??= HttpClient();
 
@@ -91,6 +103,7 @@ class RelayClient {
     try {
       request = await _ensureClient().postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;
+      _applyAuth(request);
       request.write(jsonEncode(body));
       response = await request.close().timeout(_requestTimeout);
       return await _readBody(response);
@@ -112,6 +125,7 @@ class RelayClient {
     try {
       final request =
           await _ensureClient().getUrl(uri).timeout(timeout ?? _requestTimeout);
+      _applyAuth(request);
       response = await request.close().timeout(timeout ?? _requestTimeout);
       return await _readBody(response);
     } on TimeoutException {

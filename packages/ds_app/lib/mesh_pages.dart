@@ -364,67 +364,145 @@ class DevicesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final peers = repository.peers;
-    if (peers.isEmpty) {
-      return const _CenterEmpty(
-        icon: Icons.devices,
-        title: '还没有已配对设备',
-        hint: '点击右上角扫码或输入配对码，把其他设备加入网格',
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: peers.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final session = peers[index];
-        final peer = session.device;
-        final selected = repository.selectedPeerId == peer.deviceId;
-        return GlassPanel(
-          onTap: () => repository.selectPeer(peer.deviceId),
-          accent: selected ? DSTheme.primary : null,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    peer.online ? Icons.devices : Icons.devices_outlined,
-                    color:
-                        peer.online ? DSTheme.success : DSTheme.textSecondary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(peer.info.displayName,
-                            style: Theme.of(context).textTheme.titleMedium),
-                        Text(peer.deviceId,
-                            style: Theme.of(context).textTheme.labelSmall),
-                      ],
-                    ),
-                  ),
-                  if (selected)
-                    Icon(Icons.check_circle, color: DSTheme.primary, size: 20),
-                  ConnectionBadge(
-                    online: session.online,
-                    channel: peer.channel,
-                    latencyMs: repository.latencyOf(peer.deviceId),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              PermissionPanel(
-                granted: peer.permissions,
-                onApplyLevel: (level) =>
-                    repository.applyPermissionLevel(peer.deviceId, level),
-              ),
-            ],
+    final pending = repository.pendingPairings;
+    return Column(
+      children: [
+        SectionHeader(
+          title: '设备',
+          trailing: IconButton(
+            tooltip: '配对 / 手动加入',
+            onPressed: () => _openPairing(context),
+            icon: const Icon(Icons.person_add),
           ),
-        );
-      },
+        ),
+        if (pending.isNotEmpty)
+          ...pending.map((req) => _PendingPairingCard(
+                request: req,
+                onAccept: () => repository.respondPairing(req.requestId, true),
+                onDecline: () =>
+                    repository.respondPairing(req.requestId, false),
+              )),
+        if (peers.isEmpty)
+          const Expanded(
+            child: _CenterEmpty(
+              icon: Icons.devices,
+              title: '还没有已配对设备',
+              hint: '点右上角按钮，用配对码把其他设备加入网格',
+            ),
+          )
+        else
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: peers.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final session = peers[index];
+                final peer = session.device;
+                final selected = repository.selectedPeerId == peer.deviceId;
+                return GlassPanel(
+                  onTap: () => repository.selectPeer(peer.deviceId),
+                  accent: selected ? DSTheme.primary : null,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            peer.online
+                                ? Icons.devices
+                                : Icons.devices_outlined,
+                            color: peer.online
+                                ? DSTheme.success
+                                : DSTheme.textSecondary,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(peer.info.displayName,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                Text(peer.deviceId,
+                                    style:
+                                        Theme.of(context).textTheme.labelSmall),
+                              ],
+                            ),
+                          ),
+                          if (selected)
+                            Icon(Icons.check_circle,
+                                color: DSTheme.primary, size: 20),
+                          ConnectionBadge(
+                            online: session.online,
+                            channel: peer.channel,
+                            latencyMs: repository.latencyOf(peer.deviceId),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      PermissionPanel(
+                        granted: peer.permissions,
+                        onApplyLevel: (level) => repository
+                            .applyPermissionLevel(peer.deviceId, level),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _openPairing(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => PairingDialog(repository: repository),
+    );
+  }
+}
+
+/// 待确认配对邀请卡片：接受以 basic 权限纳入，拒绝则移除。
+class _PendingPairingCard extends StatelessWidget {
+  final PairingRequest request;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+
+  const _PendingPairingCard({
+    required this.request,
+    required this.onAccept,
+    required this.onDecline,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPanel(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          const Icon(Icons.person_add, color: DSTheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('${request.displayName} 请求加入网格',
+                    style: Theme.of(context).textTheme.titleMedium),
+                Text('配对后默认仅允许查看遥测',
+                    style: Theme.of(context).textTheme.labelSmall),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onDecline, child: const Text('拒绝')),
+          ElevatedButton(onPressed: onAccept, child: const Text('接受')),
+        ],
+      ),
     );
   }
 }
@@ -725,6 +803,80 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class PairingDialog extends StatefulWidget {
+  final MeshRepository repository;
+
+  const PairingDialog({required this.repository});
+
+  @override
+  State<PairingDialog> createState() => _PairingDialogState();
+}
+
+class _PairingDialogState extends State<PairingDialog> {
+  late final String _myCode;
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _myCode = PairingCode.generate();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final code = _controller.text.trim();
+    if (!PairingCode.isValid(code)) {
+      setState(() => _error = '请输入 6 位数字配对码');
+      return;
+    }
+    widget.repository.inviteByPairingCode(code);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('配对设备'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('本机配对码', style: theme.textTheme.labelSmall),
+          const SizedBox(height: 4),
+          Text(_myCode, style: theme.textTheme.headlineMedium),
+          const SizedBox(height: 12),
+          const Text('在另一台设备上输入此码，或输入对端配对码发起邀请：'),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            maxLength: PairingCode.length,
+            decoration: InputDecoration(
+              hintText: '6 位数字',
+              errorText: _error,
+              isDense: true,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        ElevatedButton(onPressed: _submit, child: const Text('发起邀请')),
+      ],
     );
   }
 }
