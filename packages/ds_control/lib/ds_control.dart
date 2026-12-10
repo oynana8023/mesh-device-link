@@ -7,6 +7,8 @@ export 'lan_discovery.dart';
 export 'mesh_message.dart';
 export 'connection_state_machine.dart';
 export 'peer_session.dart';
+export 'p2p_frame.dart';
+export 'p2p_direct_channel.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {
