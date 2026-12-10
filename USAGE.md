@@ -19,9 +19,9 @@
 
 | 产物 | 文件 | 用途 |
 |---|---|---|
-| Windows 桌面包 | `device-mesh-windows-0.1.0.zip` | 解压即用的绿色目录 |
-| Android 安装包 | `device-mesh-mobile-0.1.0.apk` | 装到手机 |
-| 源码 | `device-mesh-skeleton.zip` / 仓库 `main` 分支 | 改配置、重新出包 |
+| Windows 桌面包 | `device-mesh-windows-0.2.0.zip` | 解压即用的绿色目录 |
+| Android 安装包 | `device-mesh-mobile-0.2.0.apk` | 装到手机 |
+| 源码 | `device-mesh-skeleton-0.2.0.zip` / 仓库 `main` 分支 | 改配置、重新出包 |
 
 仓库地址：https://github.com/oynana8023/mesh-device-link
 
