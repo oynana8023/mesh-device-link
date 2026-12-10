@@ -39,7 +39,8 @@ class LanDiscovery {
     this.port = 37021,
     this.announceInterval = const Duration(seconds: 3),
     this.onlineTtl = const Duration(seconds: 10),
-  });
+    bool announceEnabled = true,
+  }) : _announceEnabled = announceEnabled;
 
   /// 本机稳定设备 ID。
   final String deviceId;
@@ -55,6 +56,14 @@ class LanDiscovery {
 
   /// 对端心跳新鲜度 TTL：超过未再收到宣告即视为离线。
   final Duration onlineTtl;
+
+  /// 是否向同网段宣告本机；关闭后仍监听其他设备，但不被发现。
+  bool _announceEnabled;
+
+  /// 动态切换是否对外宣告本机（对应设置页"局域网可发现"）。
+  set announceEnabled(bool value) => _announceEnabled = value;
+
+  bool get announceEnabled => _announceEnabled;
 
   RawDatagramSocket? _socket;
   Timer? _announceTimer;
@@ -85,7 +94,7 @@ class LanDiscovery {
 
   void _sendAnnounce() {
     final socket = _socket;
-    if (socket == null) return;
+    if (socket == null || !_announceEnabled) return;
     final payload = jsonEncode({
       'type': 'announce',
       'deviceId': deviceId,

@@ -163,7 +163,8 @@ class RelayClient {
 
   /// 拉取在线设备列表（排除本机）。
   Future<List<PeerDevice>> fetchPeers() async {
-    final res = await _getJson('/peers?deviceId=$deviceId');
+    final res =
+        await _getJson('/peers?deviceId=${Uri.encodeComponent(deviceId)}');
     final list = res['peers'];
     if (list is! List) return const [];
     return list
@@ -190,7 +191,7 @@ class RelayClient {
   /// 长轮询超时放宽到 28 秒，避免在服务端 25 秒窗口内被本地中断。
   Future<List<Map<String, dynamic>>> pollInbox() async {
     final res = await _getJson(
-      '/signal?deviceId=$deviceId',
+      '/signal?deviceId=${Uri.encodeComponent(deviceId)}',
       timeout: const Duration(seconds: 28),
     );
     final messages = res['messages'];

@@ -26,15 +26,13 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
   MeshRepository get _repo => widget.repository;
   String? get _peerId => _repo.selectedPeerId;
 
-  /// 链路在线且对端可达时才允许触控下发；与控制列禁用态保持一致。
-  bool get _canControl =>
-      _repo.linkStatus == MeshLinkStatus.online &&
-      _peerId != null &&
-      (_repo.selectedPeer?.online ?? false);
+  /// 某命令对当前对端是否可下发（通道在线 + 权限覆盖 + 能力声明包含）。
+  bool canRun(DeviceCommand command) =>
+      _repo.commandAvailable(_peerId, command);
 
   Future<void> _send(DeviceCommand command, Map<String, dynamic> args) async {
     final peerId = _peerId;
-    if (peerId == null || !_canControl) return;
+    if (peerId == null || !canRun(command)) return;
     await _repo.sendCommand(peerId, command, args);
   }
 
@@ -69,10 +67,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
     final info = context.responsive(_repo.platform);
     final peer = _repo.selectedPeer;
     final media = _peerId == null ? null : _repo.mediaOf(_peerId!);
-    final link = _repo.linkStatus;
-    final canControl = link == MeshLinkStatus.online &&
-        _peerId != null &&
-        (peer?.online ?? false);
+    final canControl = canRun(DeviceCommand.pointerMove);
     final busy = _peerId != null && _repo.hasInFlight(_peerId!);
     return Scaffold(
       appBar: AppBar(
@@ -114,7 +109,6 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                         repository: _repo,
                         peerId: _peerId,
                         media: media,
-                        canControl: canControl,
                         busy: busy,
                       ),
                     ),
@@ -132,7 +126,6 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                         repository: _repo,
                         peerId: _peerId,
                         media: media,
-                        canControl: canControl,
                         busy: busy,
                       ),
                     ),
@@ -220,21 +213,22 @@ class _TouchpadArea extends StatelessWidget {
 
 /// 右侧控制列：媒体条 + 快捷键 / 自定义动作。
 ///
-/// 链路非在线时回调置空以禁用控件；对端有在途命令时媒体主按钮显示控制中进度。
+/// 对端能力 / 权限未覆盖的命令置灰；对端有在途命令时媒体主按钮显示控制中进度。
 class _ControlColumn extends StatelessWidget {
   final MeshRepository repository;
   final String? peerId;
   final MediaState? media;
-  final bool canControl;
   final bool busy;
 
   const _ControlColumn({
     required this.repository,
     required this.peerId,
     required this.media,
-    required this.canControl,
     required this.busy,
   });
+
+  bool canRun(DeviceCommand command) =>
+      repository.commandAvailable(peerId, command);
 
   Future<void> _send(
     BuildContext context,
@@ -242,7 +236,7 @@ class _ControlColumn extends StatelessWidget {
     Map<String, dynamic> args,
   ) async {
     final pid = peerId;
-    if (pid == null) return;
+    if (pid == null || !canRun(command)) return;
     final receipt = await repository.sendCommand(pid, command, args);
     if (!context.mounted) return;
     final message = receiptMessage(receipt);
@@ -262,27 +256,27 @@ class _ControlColumn extends StatelessWidget {
           MediaControlBar(
             state: media,
             busy: busy,
-            onPrev: canControl
+            onPrev: canRun(DeviceCommand.mediaPrevious)
                 ? () => _send(context, DeviceCommand.mediaPrevious, const {})
                 : null,
-            onPlayPause: canControl
+            onPlayPause: canRun(DeviceCommand.mediaPlayPause)
                 ? () => _send(context, DeviceCommand.mediaPlayPause, const {})
                 : null,
-            onNext: canControl
+            onNext: canRun(DeviceCommand.mediaNext)
                 ? () => _send(context, DeviceCommand.mediaNext, const {})
                 : null,
-            onMute: canControl
+            onMute: canRun(DeviceCommand.mediaMuteToggle)
                 ? () => _send(context, DeviceCommand.mediaMuteToggle, const {})
                 : null,
           ),
           const SizedBox(height: 12),
           QuickActionPanel(
             actions: repository.quickActions,
-            onShortcut: canControl
+            onShortcut: canRun(DeviceCommand.sendShortcut)
                 ? (chord) => _send(context, DeviceCommand.sendShortcut,
                     {'chord': chord.toJson()})
                 : null,
-            onQuickAction: canControl
+            onQuickAction: canRun(DeviceCommand.runQuickAction)
                 ? (action) => _send(context, DeviceCommand.runQuickAction,
                     {'actionId': action.id, 'target': action.target})
                 : null,

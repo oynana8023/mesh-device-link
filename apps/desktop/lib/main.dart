@@ -11,14 +11,27 @@ import 'desktop_sensor_collector.dart';
 /// 设置页配置中继 / 信令服务地址。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final settings = await const SettingsStore().load();
-  runApp(DeviceMeshApp(settings: settings));
+  final settingsStore = const SettingsStore();
+  final settings = await settingsStore.load();
+  final deviceId = await settingsStore.loadDeviceId();
+  runApp(DeviceMeshApp(
+    settings: settings,
+    settingsStore: settingsStore,
+    deviceId: deviceId,
+  ));
 }
 
 class DeviceMeshApp extends StatelessWidget {
   final AppSettings settings;
+  final SettingsStore settingsStore;
+  final String deviceId;
 
-  const DeviceMeshApp({super.key, required this.settings});
+  const DeviceMeshApp({
+    super.key,
+    required this.settings,
+    required this.settingsStore,
+    required this.deviceId,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -27,15 +40,26 @@ class DeviceMeshApp extends StatelessWidget {
       theme: DSTheme.light(),
       darkTheme: DSTheme.dark(),
       themeMode: ThemeMode.system,
-      home: HomePage(settings: settings),
+      home: HomePage(
+        settings: settings,
+        settingsStore: settingsStore,
+        deviceId: deviceId,
+      ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
   final AppSettings settings;
+  final SettingsStore settingsStore;
+  final String deviceId;
 
-  const HomePage({super.key, required this.settings});
+  const HomePage({
+    super.key,
+    required this.settings,
+    required this.settingsStore,
+    required this.deviceId,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -44,9 +68,9 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final MeshRepository _repo;
 
-  static const String _deviceId = 'pc-local';
+  late final String _deviceId = widget.deviceId;
 
-  static const Map<String, dynamic> _localInfo = {
+  late final Map<String, dynamic> _localInfo = {
     'displayName': 'Windows 电脑',
     'type': 'windows',
   };
@@ -62,14 +86,19 @@ class _HomePageState extends State<HomePage> {
             baseUrl: settings.relayBaseUrl,
             deviceId: _deviceId,
             info: _localInfo,
+            token: settings.relayToken.isEmpty ? null : settings.relayToken,
           );
 
-    final lan = LanDiscovery(deviceId: _deviceId, info: _localInfo);
+    final lan = LanDiscovery(
+      deviceId: _deviceId,
+      info: _localInfo,
+      announceEnabled: settings.discoverable,
+    );
 
     final localCollector = DesktopSensorCollector();
+    // Windows 原生侧车尚未落地：暂不声明可执行命令。
     final capability = DeviceCapability(
       supportedMetrics: localCollector.supportedKeys(),
-      // Windows 原生侧车尚未落地：暂不声明可执行命令。
       supportedCommands: const [],
       features: const [],
     );
@@ -94,10 +123,11 @@ class _HomePageState extends State<HomePage> {
       localDisplayName: 'Windows 电脑',
       localType: DeviceType.windows,
       settings: settings,
-      settingsStore: const SettingsStore(),
+      settingsStore: widget.settingsStore,
     );
 
     // 同网段自动发现，无需手动填写 IP。
+    _repo.startLocalPolling();
     _repo.startLanDiscovery();
     if (relay != null) {
       _repo.startRelayDiscovery();

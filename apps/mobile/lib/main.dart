@@ -13,14 +13,27 @@ import 'android_sensor_collector.dart';
 /// 时仅走局域网发现与本机真实状态，不回填演示数据。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final settings = await const SettingsStore().load();
-  runApp(DeviceMeshApp(settings: settings));
+  final settingsStore = const SettingsStore();
+  final settings = await settingsStore.load();
+  final deviceId = await settingsStore.loadDeviceId();
+  runApp(DeviceMeshApp(
+    settings: settings,
+    settingsStore: settingsStore,
+    deviceId: deviceId,
+  ));
 }
 
 class DeviceMeshApp extends StatelessWidget {
   final AppSettings settings;
+  final SettingsStore settingsStore;
+  final String deviceId;
 
-  const DeviceMeshApp({super.key, required this.settings});
+  const DeviceMeshApp({
+    super.key,
+    required this.settings,
+    required this.settingsStore,
+    required this.deviceId,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -29,15 +42,26 @@ class DeviceMeshApp extends StatelessWidget {
       theme: DSTheme.light(),
       darkTheme: DSTheme.dark(),
       themeMode: ThemeMode.system,
-      home: HomePage(settings: settings),
+      home: HomePage(
+        settings: settings,
+        settingsStore: settingsStore,
+        deviceId: deviceId,
+      ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
   final AppSettings settings;
+  final SettingsStore settingsStore;
+  final String deviceId;
 
-  const HomePage({super.key, required this.settings});
+  const HomePage({
+    super.key,
+    required this.settings,
+    required this.settingsStore,
+    required this.deviceId,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -46,9 +70,9 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final MeshRepository _repo;
 
-  static const String _deviceId = 'phone-local';
+  late final String _deviceId = widget.deviceId;
 
-  static const Map<String, dynamic> _localInfo = {
+  late final Map<String, dynamic> _localInfo = {
     'displayName': 'Android 手机',
     'type': 'android',
   };
@@ -64,16 +88,31 @@ class _HomePageState extends State<HomePage> {
             baseUrl: settings.relayBaseUrl,
             deviceId: _deviceId,
             info: _localInfo,
+            token: settings.relayToken.isEmpty ? null : settings.relayToken,
           );
 
-    final lan = LanDiscovery(deviceId: _deviceId, info: _localInfo);
+    final lan = LanDiscovery(
+      deviceId: _deviceId,
+      info: _localInfo,
+      announceEnabled: settings.discoverable,
+    );
 
     final localCollector = AndroidSensorCollector();
+    // 仅声明原生侧已真实落地的命令，未落地命令不进入对端可用入口。
     final capability = DeviceCapability(
       supportedMetrics: localCollector.supportedKeys(),
-      // 原生命令执行尚未落地：暂不声明可执行命令，避免暴露未实现入口。
-      supportedCommands: const [],
-      features: const [],
+      supportedCommands: const [
+        DeviceCommand.volumeSet,
+        DeviceCommand.displayBrightnessSet,
+        DeviceCommand.flashlightToggle,
+        DeviceCommand.ringPhone,
+        DeviceCommand.mediaNext,
+        DeviceCommand.mediaPrevious,
+        DeviceCommand.mediaPlayPause,
+        DeviceCommand.mediaStop,
+        DeviceCommand.mediaMuteToggle,
+      ],
+      features: const ['telemetry', 'bluetooth'],
     );
     final channel = relay == null
         ? null
@@ -95,7 +134,7 @@ class _HomePageState extends State<HomePage> {
       localDisplayName: 'Android 手机',
       localType: DeviceType.android,
       settings: settings,
-      settingsStore: const SettingsStore(),
+      settingsStore: widget.settingsStore,
       platformBridge: const MethodChannel('com.devicemesh/control'),
     );
 

@@ -2,10 +2,11 @@
 library ds_ui;
 
 export 'alert_tile.dart';
+export 'audit_tile.dart';
 export 'app_theme.dart';
 export 'clipboard_tile.dart';
 export 'dashboard_data.dart';
-export 'dashboard_view.dart';
+export 'display_tile.dart';
 export 'ds_toggle.dart';
 export 'file_browse_tile.dart';
 export 'glass_panel.dart';

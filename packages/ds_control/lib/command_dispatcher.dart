@@ -30,12 +30,16 @@ class CommandDispatcher {
   /// 对端设备 ID（审计发起方）。
   final String peerDeviceId;
 
+  /// 审计记录的渠道标签（如 relay / lan）。
+  final String channelLabel;
+
   CommandDispatcher({
     required this.permissions,
     required this.executor,
     required this.localDeviceId,
     required this.peerDeviceId,
     this.onAudit,
+    this.channelLabel = 'unknown',
   });
 
   /// 下发并调度一条命令。[requestId] 用于幂等与审计追溯。
@@ -170,7 +174,7 @@ class CommandDispatcher {
         permission: commandPermission[command]?.name,
         result: result,
         errorCode: errorCode,
-        channel: 'unknown',
+        channel: channelLabel,
         summary: message,
         requestId: requestId,
       ),

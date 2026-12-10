@@ -56,6 +56,15 @@ String _transferStatusLabel(TransferStatus status) => switch (status) {
       TransferStatus.canceled => '已取消',
     };
 
+/// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
+String _auditDeviceLabel(MeshRepository repo, String deviceId) {
+  if (deviceId.isEmpty) return '未知设备';
+  if (deviceId == repo.localDeviceId) return '本机';
+  final name = repo.displayNameOf(deviceId);
+  if (name != null && name.isNotEmpty) return name;
+  return deviceId.length <= 8 ? deviceId : '${deviceId.substring(0, 8)}…';
+}
+
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
       value: _formatValue(m.value),
@@ -104,12 +113,13 @@ class OverviewPage extends StatelessWidget {
                   batteryPercent: b.batteryPercent,
                 ))
             .toList();
+    final displays = peer == null
+        ? <DisplayInfo>[]
+        : repository.displaysOf(peer.device.deviceId);
     final summary = peerId == null ? null : repository.summaryOf(peerId);
     final media = peerId == null ? null : repository.mediaOf(peerId);
-    final link = repository.linkStatus;
-    final canControl = link == MeshLinkStatus.online &&
-        peerId != null &&
-        (peer?.online ?? false);
+    bool canRun(DeviceCommand command) =>
+        repository.commandAvailable(peerId, command);
     final busy = peerId != null && repository.hasInFlight(peerId);
 
     final sideBySide = info.twoColumnContent;
@@ -164,30 +174,42 @@ class OverviewPage extends StatelessWidget {
       MediaControlBar(
         state: media,
         busy: busy,
-        onPrev: canControl
+        onPrev: canRun(DeviceCommand.mediaPrevious)
             ? () => _dispatch(
                 context, repository, peerId, DeviceCommand.mediaPrevious)
             : null,
-        onPlayPause: canControl
+        onPlayPause: canRun(DeviceCommand.mediaPlayPause)
             ? () => _dispatch(
                 context, repository, peerId, DeviceCommand.mediaPlayPause)
             : null,
-        onNext: canControl
+        onNext: canRun(DeviceCommand.mediaNext)
             ? () =>
                 _dispatch(context, repository, peerId, DeviceCommand.mediaNext)
             : null,
-        onMute: canControl
+        onMute: canRun(DeviceCommand.mediaMuteToggle)
             ? () => _dispatch(
                 context, repository, peerId, DeviceCommand.mediaMuteToggle)
             : null,
       ),
-      const SectionHeader(title: '快捷动作'),
-      GlassPanel(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => TouchpadScreen(repository: repository),
+      SectionHeader(
+        title: '快捷动作',
+        trailing: IconButton(
+          tooltip: '管理自定义动作',
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => QuickActionEditorDialog(repository: repository),
           ),
+          icon: const Icon(Icons.tune, size: 20),
         ),
+      ),
+      GlassPanel(
+        onTap: canRun(DeviceCommand.pointerMove)
+            ? () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => TouchpadScreen(repository: repository),
+                  ),
+                )
+            : null,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         borderRadius: 16,
         child: Row(
@@ -205,11 +227,11 @@ class OverviewPage extends StatelessWidget {
       const SizedBox(height: 12),
       QuickActionPanel(
         actions: repository.quickActions,
-        onShortcut: canControl
+        onShortcut: canRun(DeviceCommand.sendShortcut)
             ? (chord) => _dispatch(context, repository, peerId,
                 DeviceCommand.sendShortcut, {'chord': chord.toJson()})
             : null,
-        onQuickAction: canControl
+        onQuickAction: canRun(DeviceCommand.runQuickAction)
             ? (action) => _dispatch(
                 context,
                 repository,
@@ -243,6 +265,14 @@ class OverviewPage extends StatelessWidget {
         ...bluetooth.map((b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _BluetoothRow(device: b),
+            )),
+      const SectionHeader(title: '显示器'),
+      if (displays.isEmpty)
+        const _EmptyHint(text: '暂无显示器信息')
+      else
+        ...displays.map((d) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: DisplayTile(display: d),
             )),
     ];
 
@@ -315,10 +345,9 @@ class _TrendSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pid = peerId;
-    if (pid == null) {
-      return const _EmptyHint(text: '暂无历史趋势');
-    }
+    // 选中对端时展示对端趋势；未选中则回退到本机历史，避免本机采集
+    // 的指标曲线在概览完全不可见。
+    final pid = peerId ?? repository.localDeviceId;
     final series = _watchKeys
         .map((key) => repository.seriesOf(pid, key))
         .where((s) => s.points.isNotEmpty)
@@ -410,7 +439,7 @@ class DevicesPage extends StatelessWidget {
             child: _CenterEmpty(
               icon: Icons.devices,
               title: '还没有已配对设备',
-              hint: '点右上角按钮，用配对码把其他设备加入网格',
+              hint: '点右上角按钮，从在线设备中选择一台发起邀请',
             ),
           )
         else
@@ -423,6 +452,9 @@ class DevicesPage extends StatelessWidget {
                 final session = peers[index];
                 final peer = session.device;
                 final selected = repository.selectedPeerId == peer.deviceId;
+                final hasCaps =
+                    (session.capability?.peripheralRoles.isNotEmpty ?? false) ||
+                        (session.capability?.features.isNotEmpty ?? false);
                 return GlassPanel(
                   onTap: () => repository.selectPeer(peer.deviceId),
                   accent: selected ? DSTheme.primary : null,
@@ -467,8 +499,20 @@ class DevicesPage extends StatelessWidget {
                             channel: peer.channel,
                             latencyMs: repository.latencyOf(peer.deviceId),
                           ),
+                          IconButton(
+                            tooltip: '解除配对',
+                            icon: const Icon(Icons.link_off, size: 18),
+                            onPressed: () => _confirmRemovePeer(
+                                context, peer.deviceId, peer.info.displayName),
+                          ),
                         ],
                       ),
+                      if (hasCaps) ...[
+                        const SizedBox(height: 12),
+                        _CapabilityChips(capability: session.capability),
+                      ],
+                      _PeerReceiptLine(
+                          receipt: repository.lastReceiptOf(peer.deviceId)),
                       const SizedBox(height: 12),
                       PermissionPanel(
                         granted: peer.permissions,
@@ -490,6 +534,28 @@ class DevicesPage extends StatelessWidget {
       context: context,
       builder: (_) => PairingDialog(repository: repository),
     );
+  }
+
+  Future<void> _confirmRemovePeer(
+      BuildContext context, String peerId, String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('解除配对'),
+        content: Text('确定要移除设备「$name」吗？移除后需重新配对才能连接。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed ?? false) repository.removePeer(peerId);
   }
 }
 
@@ -527,6 +593,99 @@ class _PendingPairingCard extends StatelessWidget {
           ),
           TextButton(onPressed: onDecline, child: const Text('拒绝')),
           ElevatedButton(onPressed: onAccept, child: const Text('接受')),
+        ],
+      ),
+    );
+  }
+}
+
+String _featureLabel(String feature) => switch (feature) {
+      'telemetry' => '遥测',
+      'processes' => '进程',
+      'bluetooth' => '蓝牙',
+      'clipboard' => '剪贴板',
+      'notify' => '通知',
+      'media' => '媒体',
+      'displays' => '显示器',
+      'fileBrowse' => '文件浏览',
+      _ => feature,
+    };
+
+/// 对端能力只读标签：外设角色 + 特性标记，不提供开关。
+class _CapabilityChips extends StatelessWidget {
+  final DeviceCapability? capability;
+
+  const _CapabilityChips({required this.capability});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final roles = capability?.peripheralRoles ?? const [];
+    final features = capability?.features ?? const [];
+    if (roles.isEmpty && features.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final chips = <String>[
+      for (final role in roles) peripheralRoleLabel(role),
+      for (final feature in features) _featureLabel(feature),
+    ];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final label in chips)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: DSTheme.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(label,
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: DSTheme.primary)),
+          ),
+      ],
+    );
+  }
+}
+
+/// 对端最近一次命令回执状态行；无回执时不占位。
+class _PeerReceiptLine extends StatelessWidget {
+  final CommandReceipt? receipt;
+
+  const _PeerReceiptLine({required this.receipt});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = receipt;
+    if (r == null) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final color = r.success ? DSTheme.success : DSTheme.danger;
+    final text = r.success
+        ? (r.message?.isNotEmpty == true ? r.message! : '最近操作成功')
+        : (receiptMessage(r) ?? '操作失败');
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          Icon(
+            r.success ? Icons.check_circle_outline : Icons.error_outline,
+            color: color,
+            size: 16,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: color),
+            ),
+          ),
         ],
       ),
     );
@@ -666,16 +825,16 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = repository.settings;
+    final audits = repository.audits;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         const SectionHeader(title: '通用'),
         SettingsTile(
           title: '开机自动启动',
-          subtitle: '是否随系统启动由你决定；卸载时一并清理',
+          subtitle: '暂未接入系统，配置暂不生效',
           value: settings.autoStart,
-          onChanged: (v) =>
-              repository.updateSettings(settings.copyWith(autoStart: v)),
+          onChanged: null,
         ),
         const SizedBox(height: 12),
         SettingsTile(
@@ -712,8 +871,12 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         RelayUrlField(
           initialValue: settings.relayBaseUrl,
+          tokenInitial: settings.relayToken,
           onSubmitted: (url) => repository.updateSettings(
             settings.copyWith(relayBaseUrl: url.trim()),
+          ),
+          onTokenChanged: (token) => repository.updateSettings(
+            settings.copyWith(relayToken: token.trim()),
           ),
         ),
         const SectionHeader(title: '维护'),
@@ -748,6 +911,19 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        const SectionHeader(title: '操作记录'),
+        if (audits.isEmpty)
+          const _EmptyHint(text: '暂无跨设备操作记录')
+        else
+          ...audits.map((e) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AuditTile(
+                  entry: e,
+                  actorLabel: _auditDeviceLabel(repository, e.actorDeviceId),
+                  targetLabel: _auditDeviceLabel(repository, e.targetDeviceId),
+                ),
+              )),
       ],
     );
   }
@@ -788,11 +964,15 @@ class SettingsPage extends StatelessWidget {
 class RelayUrlField extends StatefulWidget {
   final String initialValue;
   final ValueChanged<String> onSubmitted;
+  final String tokenInitial;
+  final ValueChanged<String> onTokenChanged;
 
   const RelayUrlField({
     super.key,
     required this.initialValue,
     required this.onSubmitted,
+    required this.tokenInitial,
+    required this.onTokenChanged,
   });
 
   @override
@@ -801,16 +981,19 @@ class RelayUrlField extends StatefulWidget {
 
 class _RelayUrlFieldState extends State<RelayUrlField> {
   late final TextEditingController _controller;
+  late final TextEditingController _tokenController;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialValue);
+    _tokenController = TextEditingController(text: widget.tokenInitial);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _tokenController.dispose();
     super.dispose();
   }
 
@@ -836,6 +1019,19 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
             ),
             onSubmitted: widget.onSubmitted,
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _tokenController,
+            obscureText: true,
+            keyboardType: TextInputType.visiblePassword,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: '中继鉴权 Token（可选）',
+              hintText: '服务端启用密钥时填写',
+              isDense: true,
+            ),
+            onSubmitted: widget.onTokenChanged,
+          ),
         ],
       ),
     );
@@ -852,32 +1048,7 @@ class PairingDialog extends StatefulWidget {
 }
 
 class _PairingDialogState extends State<PairingDialog> {
-  late final String _myCode;
-  final _controller = TextEditingController();
   final _invited = <String>{};
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _myCode = PairingCode.generate();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final code = _controller.text.trim();
-    if (!PairingCode.isValid(code)) {
-      setState(() => _error = '请输入 6 位数字配对码');
-      return;
-    }
-    widget.repository.inviteByPairingCode(code);
-    Navigator.of(context).pop();
-  }
 
   Future<void> _invite(String peerId) async {
     await widget.repository.sendPairingInvite(peerId);
@@ -894,10 +1065,6 @@ class _PairingDialogState extends State<PairingDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('本机配对码', style: theme.textTheme.labelSmall),
-          const SizedBox(height: 4),
-          Text(_myCode, style: theme.textTheme.headlineMedium),
-          const SizedBox(height: 12),
           const Text('从在线设备中选择一台发起邀请，等待对端确认：'),
           const SizedBox(height: 8),
           if (peers.isEmpty)
@@ -936,28 +1103,13 @@ class _PairingDialogState extends State<PairingDialog> {
                 ),
               );
             }),
-          const SizedBox(height: 12),
-          const Text('或输入对端配对码：'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _controller,
-            keyboardType: TextInputType.number,
-            maxLength: PairingCode.length,
-            decoration: InputDecoration(
-              hintText: '6 位数字',
-              errorText: _error,
-              isDense: true,
-              counter: const SizedBox.shrink(),
-            ),
-          ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: const Text('关闭'),
         ),
-        ElevatedButton(onPressed: _submit, child: const Text('发起邀请')),
       ],
     );
   }
@@ -1096,6 +1248,264 @@ class _EmptyHint extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+String _quickActionKindLabel(QuickActionKind kind) => switch (kind) {
+      QuickActionKind.shortcut => '组合快捷键',
+      QuickActionKind.launchApp => '启动应用',
+      QuickActionKind.openUrl => '打开网址',
+      QuickActionKind.runCommand => '运行命令',
+    };
+
+/// 自定义快捷动作管理：列出现有动作（可删除）并提供新增表单。
+///
+/// 动作仅保存在本机；是否真正执行取决于对端能力与权限，未落地命令在面板入口处已置灰。
+class QuickActionEditorDialog extends StatefulWidget {
+  final MeshRepository repository;
+
+  const QuickActionEditorDialog({required this.repository});
+
+  @override
+  State<QuickActionEditorDialog> createState() =>
+      _QuickActionEditorDialogState();
+}
+
+class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
+  final _label = TextEditingController();
+  final _target = TextEditingController();
+  final _key = TextEditingController();
+  QuickActionKind _kind = QuickActionKind.shortcut;
+  bool _ctrl = false;
+  bool _alt = false;
+  bool _shift = false;
+  bool _meta = false;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _target.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  bool _canSave() {
+    if (_label.text.trim().isEmpty) return false;
+    if (_kind == QuickActionKind.shortcut) {
+      return _key.text.trim().isNotEmpty;
+    }
+    return _target.text.trim().isNotEmpty;
+  }
+
+  void _save() {
+    final label = _label.text.trim();
+    if (label.isEmpty || !_canSave()) return;
+
+    ShortcutChord? chord;
+    String? target;
+    if (_kind == QuickActionKind.shortcut) {
+      chord = ShortcutChord(
+        ctrl: _ctrl,
+        alt: _alt,
+        shift: _shift,
+        meta: _meta,
+        key: _key.text.trim(),
+      );
+    } else {
+      target = _target.text.trim();
+    }
+
+    widget.repository.addQuickAction(QuickAction(
+      id: '',
+      label: label,
+      kind: _kind,
+      shortcut: chord,
+      target: target,
+    ));
+
+    _label.clear();
+    _target.clear();
+    _key.clear();
+    setState(() {
+      _ctrl = _alt = _shift = _meta = false;
+      _kind = QuickActionKind.shortcut;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final actions = widget.repository.quickActions;
+
+    return AlertDialog(
+      title: const Text('管理快捷动作'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (actions.isEmpty)
+                const _EmptyHint(text: '暂无自定义动作，在下方添加')
+              else
+                ...actions.map((a) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GlassPanel(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(a.label,
+                                      style: theme.textTheme.titleMedium,
+                                      overflow: TextOverflow.ellipsis),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    a.shortcut?.label ?? a.target ?? '',
+                                    style: theme.textTheme.labelSmall,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(_quickActionKindLabel(a.kind),
+                                style: theme.textTheme.labelSmall),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: '删除',
+                              onPressed: () {
+                                widget.repository.removeQuickAction(a.id);
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.delete_outline,
+                                  color: DSTheme.danger, size: 20),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _label,
+                decoration: const InputDecoration(
+                  labelText: '名称',
+                  hintText: '如：打开音乐应用',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<QuickActionKind>(
+                initialValue: _kind,
+                decoration: const InputDecoration(
+                  labelText: '类型',
+                  isDense: true,
+                ),
+                items: [
+                  for (final k in QuickActionKind.values)
+                    DropdownMenuItem(
+                      value: k,
+                      child: Text(_quickActionKindLabel(k)),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _kind = v ?? _kind),
+              ),
+              if (_kind == QuickActionKind.shortcut) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _key,
+                  decoration: const InputDecoration(
+                    labelText: '主键',
+                    hintText: '如 c、tab、d、enter',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    _ModifierCheck(
+                      label: 'Ctrl',
+                      value: _ctrl,
+                      onChanged: (v) => setState(() => _ctrl = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Alt',
+                      value: _alt,
+                      onChanged: (v) => setState(() => _alt = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Shift',
+                      value: _shift,
+                      onChanged: (v) => setState(() => _shift = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Meta',
+                      value: _meta,
+                      onChanged: (v) => setState(() => _meta = v),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _target,
+                  decoration: InputDecoration(
+                    labelText: switch (_kind) {
+                      QuickActionKind.launchApp => '应用 / 路径',
+                      QuickActionKind.openUrl => '网址',
+                      QuickActionKind.runCommand => '命令 / 脚本',
+                      QuickActionKind.shortcut => '目标',
+                    },
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+        ElevatedButton(
+          onPressed: _canSave() ? _save : null,
+          child: const Text('添加'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ModifierCheck extends StatelessWidget {
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _ModifierCheck({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Checkbox(
+          value: value,
+          onChanged: (v) => onChanged(v ?? false),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ],
     );
   }
 }

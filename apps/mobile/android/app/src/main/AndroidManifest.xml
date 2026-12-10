@@ -3,12 +3,13 @@
     <!-- 局域网自动发现（UDP 广播）与中继 / 信令通道 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- 外设复用：摄像头 / 麦克风 -->
+    <!-- 闪光灯（手电筒）控制 -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 蓝牙探测与连接（Android 12+） -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- 响铃找手机：振动提醒 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 后台通道与保活回连（尊重系统省电策略，不顽固保活） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

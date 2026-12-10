@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart';
 import 'package:ds_control/ds_control.dart';
-import 'package:ds_control/peer_session.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
@@ -60,7 +60,9 @@ class MeshRepository extends ChangeNotifier {
         _localDisplayName = localDisplayName,
         _localType = localType,
         _settingsStore = settingsStore,
-        _settings = settings ?? const AppSettings();
+        _settings = settings ?? const AppSettings() {
+    _bootstrapQuickActions();
+  }
 
   /// 本机设备 ID。
   final String localDeviceId;
@@ -117,7 +119,7 @@ class MeshRepository extends ChangeNotifier {
   void selectPeer(String peerId) {
     if (!_peers.any((p) => p.device.deviceId == peerId)) return;
     _selectedPeerId = peerId;
-    notifyListeners();
+    _notify();
   }
 
   final Map<String, List<TelemetryMetric>> _metrics = {};
@@ -142,6 +144,24 @@ class MeshRepository extends ChangeNotifier {
   Timer? _relayTimer;
   Timer? _lanTimer;
 
+  /// 是否已释放；异步回调到达后不再触发通知。
+  bool _disposed = false;
+
+  /// 通知监听者；已释放后不再回调，避免对已 dispose 的 ChangeNotifier 触发通知。
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// 周期任务防重入：上一轮未返回时跳过本轮，避免长轮询 / 采集并发堆积。
+  bool _localBusy = false;
+  bool _relayBusy = false;
+
+  /// 中继是否已成功完成注册；未注册时每轮先尝试 register，失败下轮重试。
+  bool _relayRegistered = false;
+
+  /// 中继连续失败轮次；成功一轮后清零，供上层呈现重试进度。
+  int _relayFailures = 0;
+
   /// 在途命令去重表：同一对端 + 命令 + 参数的请求合并，防止重复提交。
   final Map<String, Future<CommandReceipt>> _inFlight = {};
 
@@ -151,9 +171,23 @@ class MeshRepository extends ChangeNotifier {
   /// 每个对端最近一次命令回执，供 UI 呈现失败 / 超时 / 无响应提示。
   final Map<String, CommandReceipt> _lastReceipt = {};
 
+  /// 同规则上次触发时间戳（冷却去重，避免周期采集刷屏）。
+  final Map<String, int> _lastAlertAt = {};
+
   /// 该对端是否有在途命令。
   bool hasInFlight(String peerId) =>
       _inFlightByPeer[peerId]?.isNotEmpty ?? false;
+
+  /// 某命令对当前选中对端是否可下发：有控制通道、对端在线、权限覆盖、
+  /// 且对端能力声明中包含该命令。任一不满足即禁用，避免暴露未落地入口。
+  bool commandAvailable(String? peerId, DeviceCommand command) {
+    if (peerId == null || !hasControlChannel) return false;
+    final peer = _sessionOf(peerId);
+    if (peer == null || !peer.online) return false;
+    if (!peer.device.permissions.canRun(command)) return false;
+    final capability = peer.capability;
+    return capability != null && capability.supportsCommand(command);
+  }
 
   /// 取该对端最近一次命令回执；无记录为 null。
   CommandReceipt? lastReceiptOf(String peerId) => _lastReceipt[peerId];
@@ -186,13 +220,20 @@ class MeshRepository extends ChangeNotifier {
   /// 注入 / 替换控制通道。
   void attachChannel(RelayChannel channel) {
     _channel = channel;
-    notifyListeners();
+    _notify();
   }
+
+  /// 是否存在可用控制通道（中继 / 直连）。
+  ///
+  /// 无通道时局域网设备仅处于"被发现"状态，不可下发命令 / 收发业务消息，
+  /// 控制入口应据此禁用，避免把仅发现的设备当作可控制。
+  bool get hasControlChannel => _channel != null;
 
   void updateSettings(AppSettings settings) {
     _settings = settings;
+    _lan?.announceEnabled = settings.discoverable;
     _settingsStore?.save(settings);
-    notifyListeners();
+    _notify();
   }
 
   /// 新增或更新对端会话。
@@ -211,10 +252,13 @@ class MeshRepository extends ChangeNotifier {
       }
       final merged =
           session.device.copyWith(permissions: old.device.permissions);
+      // 会话状态转移受状态机约束：非法跳变保持原状态，避免界面出现矛盾态。
+      final mergedStatus =
+          ConnectionStateMachine.transition(old.status, session.status);
       _peers[index] = PeerSession(
         device: merged,
         capability: session.capability,
-        status: session.status,
+        status: mergedStatus,
         peripheral: session.peripheral,
         lastHeartbeatAt: session.lastHeartbeatAt,
       );
@@ -225,7 +269,7 @@ class MeshRepository extends ChangeNotifier {
     if (_selectedPeerId == null) {
       _selectedPeerId = session.device.deviceId;
     }
-    notifyListeners();
+    _notify();
   }
 
   void removePeer(String peerId) {
@@ -244,8 +288,12 @@ class MeshRepository extends ChangeNotifier {
     _clipboard.removeWhere((e) => e.deviceId == peerId);
     _notifications.removeWhere((e) => e.deviceId == peerId);
     _alerts.removeWhere((e) => e.deviceId == peerId);
+    // 一并清理该设备的告警冷却记录，避免解绑后旧冷却抑制重新配对后的首条告警。
+    _lastAlertAt.removeWhere((k, _) => k.startsWith('$peerId:'));
+    // 清理仍指向该设备的待确认配对邀请，避免解绑后残留可响应条目。
+    _pendingPairings.removeWhere((r) => r.peerId == peerId);
     if (_selectedPeerId == peerId) _selectedPeerId = null;
-    notifyListeners();
+    _notify();
   }
 
   /// 登记一条收到的配对邀请；重复邀请按 requestId 覆盖。
@@ -257,20 +305,20 @@ class MeshRepository extends ChangeNotifier {
     } else {
       _pendingPairings.add(request);
     }
-    notifyListeners();
+    _pruneExpiredPairings(DateTime.now().millisecondsSinceEpoch);
+    _notify();
   }
 
   /// 响应待确认邀请：接受则以 basic 权限纳入网格；拒绝则移除该邀请，
-  /// 并把接受 / 拒绝结果经通道回送给邀请方。
+  /// 并把接受 / 拒绝结果经通道回送给邀请方。处理后邀请从待确认列表移除，
+  /// 避免已接受条目残留为可重复点击的卡片。
   void respondPairing(String requestId, bool accepted) {
     final idx = _pendingPairings.indexWhere((r) => r.requestId == requestId);
     if (idx < 0) return;
     final req = _pendingPairings[idx];
+    _pendingPairings.removeAt(idx);
     if (accepted) {
       _adoptPeer(req);
-      _pendingPairings[idx] = req.copyWith(status: PairingStatus.accepted);
-    } else {
-      _pendingPairings.removeAt(idx);
     }
     final channel = _channel;
     if (channel != null) {
@@ -281,7 +329,21 @@ class MeshRepository extends ChangeNotifier {
         req.copyWith(status: status).toJson(),
       );
     }
-    notifyListeners();
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: req.peerId,
+      action: accepted ? 'pair.accept' : 'pair.decline',
+      permission: null,
+      result: accepted ? AuditResult.success : AuditResult.denied,
+      errorCode: null,
+      channel: 'pairing',
+      summary: accepted
+          ? '接受 ${req.displayName} 加入网格'
+          : '拒绝 ${req.displayName} 的配对邀请',
+      requestId: req.requestId,
+    ));
+    _notify();
   }
 
   /// 以 basic 权限把邀请对端纳入网格。
@@ -333,25 +395,6 @@ class MeshRepository extends ChangeNotifier {
     ));
   }
 
-  /// 输入对端配对码发起邀请。
-  ///
-  /// 配对码到对端身份的映射随扫码 / 码表接入；当前先登记审计，不臆造对端条目。
-  void inviteByPairingCode(String code) {
-    if (!PairingCode.isValid(code)) return;
-    addAudit(AuditEntry(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      actorDeviceId: localDeviceId,
-      targetDeviceId: localDeviceId,
-      action: 'pair.invite',
-      permission: null,
-      result: AuditResult.success,
-      errorCode: null,
-      channel: 'pairing',
-      summary: '凭配对码发起设备邀请',
-      requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
-    ));
-  }
-
   /// 授予对端某权限位。
   void grantPermission(String peerId, Permission permission) {
     _mutatePeerPermissions(peerId, (set) => set.grant(permission));
@@ -380,7 +423,7 @@ class MeshRepository extends ChangeNotifier {
       peripheral: old.peripheral,
       lastHeartbeatAt: old.lastHeartbeatAt,
     );
-    notifyListeners();
+    _notify();
   }
 
   void _mutatePeerPermissions(
@@ -400,7 +443,7 @@ class MeshRepository extends ChangeNotifier {
       peripheral: old.peripheral,
       lastHeartbeatAt: old.lastHeartbeatAt,
     );
-    notifyListeners();
+    _notify();
   }
 
   /// 推送一条遥测快照（同时写入短时历史缓冲）。
@@ -409,42 +452,43 @@ class MeshRepository extends ChangeNotifier {
     final buffer =
         _history.putIfAbsent(packet.deviceId, () => TelemetryHistoryBuffer());
     buffer.addMetrics(packet.metrics, packet.timestamp);
-    notifyListeners();
+    _notify();
   }
 
   /// 推送一条对端剪贴板条目。
   void addClipboard(ClipboardEntry entry) {
     _clipboard.insert(0, entry);
     _capList(_clipboard, _maxInboxEntries);
-    notifyListeners();
+    _notify();
   }
 
   /// 推送一条对端通知。
   void addNotification(DeviceNotification notification) {
     _notifications.insert(0, notification);
     _capList(_notifications, _maxInboxEntries);
-    notifyListeners();
+    _notify();
   }
 
   void replaceDisplays(String peerId, List<DisplayInfo> displays) {
     _displays[peerId] = displays;
-    notifyListeners();
+    _notify();
   }
 
   void replaceMedia(String peerId, MediaState state) {
     _media[peerId] = state;
-    notifyListeners();
+    _notify();
   }
 
   void replaceSummary(String peerId, SystemSummary summary) {
     _summary[peerId] = summary;
-    notifyListeners();
+    _notify();
   }
 
   /// 把本机剪贴板条目推送给指定对端。
   Future<void> sendClipboard(String peerId, ClipboardEntry entry) async {
     final channel = _channel;
     if (channel == null || _sessionOf(peerId) == null) return;
+    if (!_settings.clipboardSync) return;
     final outgoing = entry.copyWith(deviceId: localDeviceId);
     await channel.sendTo(peerId, MeshMessageKind.clipboard, outgoing.toJson());
   }
@@ -454,6 +498,7 @@ class MeshRepository extends ChangeNotifier {
       String peerId, DeviceNotification notification) async {
     final channel = _channel;
     if (channel == null || _sessionOf(peerId) == null) return;
+    if (!_settings.notifySync) return;
     final outgoing = notification.copyWith(deviceId: localDeviceId);
     await channel.sendTo(
         peerId, MeshMessageKind.notification, outgoing.toJson());
@@ -486,45 +531,191 @@ class MeshRepository extends ChangeNotifier {
     _quickActions
       ..clear()
       ..addAll(actions);
-    notifyListeners();
+    _notify();
+    _persistQuickActions();
   }
 
-  /// 追加一条自定义快捷动作。
-  void addQuickAction(QuickAction action) {
-    _quickActions.add(action);
-    notifyListeners();
+  /// 追加一条自定义快捷动作，返回入库后的动作（含稳定 ID）。
+  QuickAction addQuickAction(QuickAction action) {
+    final stored =
+        action.id.isEmpty ? action.copyWith(id: _newActionId()) : action;
+    _quickActions.add(stored);
+    _notify();
+    _persistQuickActions();
+    return stored;
+  }
+
+  /// 按 ID 移除一条自定义快捷动作。
+  void removeQuickAction(String id) {
+    if (id.isEmpty) return;
+    _quickActions.removeWhere((a) => a.id == id);
+    _notify();
+    _persistQuickActions();
+  }
+
+  /// 启动时从本地存储恢复快捷动作；读取失败保持空态。
+  void _bootstrapQuickActions() {
+    final store = _settingsStore;
+    if (store == null) return;
+    store.loadQuickActions().then((actions) {
+      if (_disposed || _quickActions.isNotEmpty) return;
+      _quickActions
+        ..clear()
+        ..addAll(actions);
+      _notify();
+    });
+  }
+
+  /// 变更后静默写回本地存储；无注入存储时仅保留内存态。
+  void _persistQuickActions() {
+    final store = _settingsStore;
+    if (store == null) return;
+    store.saveQuickActions(List.unmodifiable(_quickActions));
+  }
+
+  /// 生成一条不依赖外部 uuid 包的短动作 ID。
+  String _newActionId() {
+    final rng = Random.secure();
+    final hex = List.generate(
+        6, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    return 'qa-${DateTime.now().microsecondsSinceEpoch}-$hex';
   }
 
   /// 记录到某对端的最新往返延迟（毫秒）；未知为 null。
   void setLatency(String peerId, int latencyMs) {
     _latencyMs[peerId] = latencyMs;
-    notifyListeners();
+    _notify();
   }
 
   void replaceProcesses(String peerId, List<ProcessEntry> processes) {
     _processes[peerId] = processes;
-    notifyListeners();
+    _notify();
   }
 
   void replaceBluetooth(String peerId, List<BluetoothDevice> devices) {
     _bluetooth[peerId] = devices;
-    notifyListeners();
+    _notify();
   }
 
   void addAlert(AlertEvent event) {
     _alerts.insert(0, event);
     _capList(_alerts, _maxInboxEntries);
-    notifyListeners();
+    _notify();
   }
 
   void addAudit(AuditEntry entry) {
     _audits.insert(0, entry);
-    notifyListeners();
+    _notify();
   }
+
+  /// 本机默认告警规则：只对读数口径明确的占用 / 温度 / 电量键判断；
+  /// 内存等单位口径不统一的指标不设规则，避免误报。读数缺失则不告警。
+  static const List<_AlertRuleSpec> _defaultAlertRules = [
+    _AlertRuleSpec(
+      level: AlertLevel.warning,
+      rule: AlertRule(
+        key: 'cpu.usage',
+        comparator: AlertComparator.gte,
+        threshold: 90,
+        message: 'CPU 占用偏高',
+      ),
+    ),
+    _AlertRuleSpec(
+      level: AlertLevel.warning,
+      rule: AlertRule(
+        key: 'cpu.temperature',
+        comparator: AlertComparator.gte,
+        threshold: 85,
+        message: 'CPU 温度偏高',
+      ),
+    ),
+    _AlertRuleSpec(
+      level: AlertLevel.warning,
+      rule: AlertRule(
+        key: 'battery.temperature',
+        comparator: AlertComparator.gte,
+        threshold: 45,
+        message: '电池温度偏高',
+      ),
+    ),
+    _AlertRuleSpec(
+      level: AlertLevel.critical,
+      rule: AlertRule(
+        key: 'battery.temperature',
+        comparator: AlertComparator.gte,
+        threshold: 50,
+        message: '电池温度过高',
+      ),
+    ),
+    _AlertRuleSpec(
+      level: AlertLevel.warning,
+      rule: AlertRule(
+        key: 'battery.level',
+        comparator: AlertComparator.lte,
+        threshold: 15,
+        message: '电量偏低',
+        cooldownMs: 10 * 60 * 1000,
+      ),
+    ),
+  ];
+
+  /// 依据本机快照评估告警；同规则在冷却窗口内不重复入库。
+  /// 同一指标越临界值时只保留最高级别，避免 warning / critical 重复提醒。
+  void _evaluateAlerts(
+      String deviceId, List<TelemetryMetric> metrics, int now) {
+    if (metrics.isEmpty) return;
+    final byKey = {for (final m in metrics) m.key: m};
+    final hits = <String, _AlertRuleSpec>{};
+    for (final spec in _defaultAlertRules) {
+      final metric = byKey[spec.rule.key];
+      if (metric == null || !spec.rule.matches(metric.value)) continue;
+      final prev = hits[spec.rule.key];
+      if (prev == null || _levelRank(spec.level) > _levelRank(prev.level)) {
+        hits[spec.rule.key] = spec;
+      }
+    }
+    for (final spec in hits.values) {
+      final metric = byKey[spec.rule.key]!;
+      final cooldownKey = '$deviceId:${spec.rule.key}:${spec.rule.threshold}';
+      final last = _lastAlertAt[cooldownKey] ?? 0;
+      if (now - last < spec.rule.cooldownMs) continue;
+      _lastAlertAt[cooldownKey] = now;
+      addAlert(AlertEvent(
+        timestamp: now,
+        deviceId: deviceId,
+        key: spec.rule.key,
+        level: spec.level,
+        message: spec.rule.message,
+        value: metric.value,
+      ));
+    }
+  }
+
+  static int _levelRank(AlertLevel level) => switch (level) {
+        AlertLevel.critical => 2,
+        AlertLevel.warning => 1,
+        AlertLevel.info => 0,
+      };
 
   /// 内存内业务清单的最大保留条数；超出后淘汰最旧条目。
   /// 审计记录属合规留痕，不在此容量限制内。
   static const int _maxInboxEntries = 200;
+
+  /// 待确认配对邀请的最长等待时间；超时未响应则自动清理，避免长期挂起。
+  static const Duration _pairingTtl = Duration(seconds: 60);
+
+  /// 清理超过 TTL 仍处于 pending 状态的配对邀请。
+  void _pruneExpiredPairings(int now) {
+    final expired = _pendingPairings
+        .where((r) =>
+            r.status == PairingStatus.pending &&
+            now - r.createdAt > _pairingTtl.inMilliseconds)
+        .map((r) => r.requestId)
+        .toSet();
+    if (expired.isEmpty) return;
+    _pendingPairings.removeWhere((r) => expired.contains(r.requestId));
+    _notify();
+  }
 
   void _capList<T>(List<T> list, int max) {
     while (list.length > max) list.removeLast();
@@ -532,7 +723,7 @@ class MeshRepository extends ChangeNotifier {
 
   void loadDir(String peerId, DirListing listing) {
     _dirs[peerId] = listing;
-    notifyListeners();
+    _notify();
   }
 
   void upsertTransfer(FileTransferTask task) {
@@ -542,7 +733,7 @@ class MeshRepository extends ChangeNotifier {
     } else {
       _transfers.add(task);
     }
-    notifyListeners();
+    _notify();
   }
 
   // ---------------------------------------------------------------------------
@@ -560,7 +751,8 @@ class MeshRepository extends ChangeNotifier {
 
   Future<void> _collectLocal() async {
     final collector = _localCollector;
-    if (collector == null) return;
+    if (collector == null || _localBusy) return;
+    _localBusy = true;
     try {
       final metrics = await collector.collect();
       final processes = await collector.collectProcesses();
@@ -573,15 +765,20 @@ class MeshRepository extends ChangeNotifier {
       ));
       replaceProcesses(localDeviceId, processes);
       replaceBluetooth(localDeviceId, bluetooth);
+      _evaluateAlerts(localDeviceId, metrics, now);
       await _reportToPeers(metrics, processes, bluetooth);
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
       _setLink(MeshLinkStatus.error, '本机采集失败：$e');
+    } finally {
+      _localBusy = false;
     }
   }
 
   /// 把本机遥测 / 进程 / 蓝牙快照上报给所有在线对端。
+  ///
+  /// 关闭"遥测共享"后不再上报本机读数；能力声明仍上报，便于对端展示可用入口。
   Future<void> _reportToPeers(
     List<TelemetryMetric> metrics,
     List<ProcessEntry> processes,
@@ -589,6 +786,7 @@ class MeshRepository extends ChangeNotifier {
   ) async {
     final channel = _channel;
     if (channel == null || _peers.isEmpty) return;
+    final shareTelemetry = _settings.telemetryShare;
     final now = DateTime.now().millisecondsSinceEpoch;
     final telemetry = TelemetryPacket(
       deviceId: localDeviceId,
@@ -603,9 +801,12 @@ class MeshRepository extends ChangeNotifier {
     };
     for (final peer in _peers) {
       final pid = peer.device.deviceId;
-      await channel.sendTo(pid, MeshMessageKind.telemetry, telemetry.toJson());
-      await channel.sendTo(pid, MeshMessageKind.processes, processPayload);
-      await channel.sendTo(pid, MeshMessageKind.bluetooth, bluetoothPayload);
+      if (shareTelemetry) {
+        await channel.sendTo(
+            pid, MeshMessageKind.telemetry, telemetry.toJson());
+        await channel.sendTo(pid, MeshMessageKind.processes, processPayload);
+        await channel.sendTo(pid, MeshMessageKind.bluetooth, bluetoothPayload);
+      }
       final capability = _localCapability;
       if (capability != null) {
         await channel.sendTo(
@@ -620,26 +821,30 @@ class MeshRepository extends ChangeNotifier {
 
   /// 经中继注册本机并启动周期心跳 / 在线列表 / 收件箱轮询。
   /// 未注入中继客户端时直接返回，不产生假对端。
+  ///
+  /// 首连注册失败不阻塞周期循环：Timer 照常启动，后续每轮先补注册，
+  /// 网络恢复后自愈为在线，避免永久停在连接失败态。
   Future<void> startRelayDiscovery({
     Duration interval = const Duration(seconds: 10),
   }) async {
     final relay = _relay;
     if (relay == null) return;
     _setLink(MeshLinkStatus.connecting, null);
-    try {
-      await relay.register();
-      await _relayTick();
-      _relayTimer?.cancel();
-      _relayTimer = Timer.periodic(interval, (_) => _relayTick());
-    } catch (e) {
-      _setLink(MeshLinkStatus.error, '中继连接失败：$e');
-    }
+    _relayTimer?.cancel();
+    await _relayTick();
+    _relayTimer = Timer.periodic(interval, (_) => _relayTick());
   }
 
   Future<void> _relayTick() async {
     final relay = _relay;
-    if (relay == null) return;
+    if (relay == null || _relayBusy) return;
+    _relayBusy = true;
     try {
+      // 尚未成功注册时先补注册；服务端重启 / 会话过期后亦可在此自愈。
+      if (!_relayRegistered) {
+        await relay.register();
+        _relayRegistered = true;
+      }
       await relay.heartbeat();
       final peers = await relay.fetchPeers();
       final discoveredIds = peers.map((p) => p.deviceId).toSet();
@@ -663,11 +868,16 @@ class MeshRepository extends ChangeNotifier {
       for (final message in messages) {
         _handleInboxMessage(message);
       }
+      _pruneExpiredPairings(DateTime.now().millisecondsSinceEpoch);
+      _relayFailures = 0;
       _channel?.setStatus(ConnectionStatus.relay);
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
+      _relayFailures++;
       _channel?.setStatus(ConnectionStatus.disconnected);
-      _setLink(MeshLinkStatus.offline, '中继心跳 / 发现失败：$e');
+      _setLink(MeshLinkStatus.offline, '中继链路异常（已连续失败 $_relayFailures 次）：$e');
+    } finally {
+      _relayBusy = false;
     }
   }
 
@@ -722,6 +932,7 @@ class MeshRepository extends ChangeNotifier {
         removePeer(existing.device.deviceId);
       }
     }
+    _pruneExpiredPairings(DateTime.now().millisecondsSinceEpoch);
   }
 
   /// 处理一条来自对端的通道消息（中继 / 直连通用入口）。
@@ -779,6 +990,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleTelemetry(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.telemetry)) {
+      return;
+    }
     TelemetryPacket packet;
     try {
       packet = TelemetryPacket.fromJson(payload);
@@ -790,6 +1005,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleProcesses(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.processes)) {
+      return;
+    }
     final raw = payload['processes'];
     if (raw is! List) return;
     final processes = raw
@@ -800,6 +1019,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleBluetooth(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.bluetooth)) {
+      return;
+    }
     final raw = payload['bluetooth'];
     if (raw is! List) return;
     final devices = raw
@@ -822,6 +1045,13 @@ class MeshRepository extends ChangeNotifier {
   /// 按设备 ID 查展示名；未在册返回 null（由界面回落内部标识兜底）。
   String? displayNameOf(String deviceId) =>
       _sessionOf(deviceId)?.device.info.displayName;
+
+  /// 校验查看类消息所需权限；不足则记 denied 审计并返回 false，消息不入库。
+  bool _requireViewPermission(String from, Permission permission, String kind) {
+    if (_permissionsOf(from).contains(permission)) return true;
+    _recordDeniedInbox(from, permission.name, kind);
+    return false;
+  }
 
   void _handleClipboard(String from, Map<String, dynamic> payload) {
     if (!_permissionsOf(from).contains(Permission.clipboardSync)) {
@@ -853,6 +1083,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleMedia(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.media)) {
+      return;
+    }
     MediaState state;
     try {
       state = MediaState.fromJson(payload);
@@ -863,6 +1097,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleDisplays(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.displays)) {
+      return;
+    }
     final raw = payload['displays'];
     if (raw is! List) return;
     final displays = raw
@@ -873,6 +1111,10 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleSummary(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.summary)) {
+      return;
+    }
     SystemSummary summary;
     try {
       summary = SystemSummary.fromJson(payload);
@@ -913,21 +1155,17 @@ class MeshRepository extends ChangeNotifier {
     if (parsed == null) return;
     final (:command, :args, :requestId) = parsed;
 
-    // 被控端二次权限校验：本机授予该对端的权限须覆盖命令所需权限。
-    final perms = _permissionsOf(from);
-    if (!perms.canRun(command)) {
-      final denied = CommandReceipt.failed(
-        CommandError.denied,
-        '未授予权限 ${commandPermission[command]?.name}',
-      );
-      _replyAck(from, requestId, denied);
-      _auditCommand(from, command, denied);
-      return;
-    }
-
-    final receipt = await _executeLocal(command, args);
+    // 权限校验 / 参数校验 / 执行 / 审计统一走 CommandDispatcher，避免双份口径。
+    final dispatcher = CommandDispatcher(
+      permissions: _permissionsOf(from),
+      executor: _executeLocal,
+      localDeviceId: localDeviceId,
+      peerDeviceId: from,
+      channelLabel: 'relay',
+      onAudit: addAudit,
+    );
+    final receipt = await dispatcher.dispatch(command, args, requestId);
     _replyAck(from, requestId, receipt);
-    _auditCommand(from, command, receipt);
   }
 
   /// 本机执行命令：经原生桥接调系统 API；未落地的命令回执 unsupported。
@@ -985,25 +1223,6 @@ class MeshRepository extends ChangeNotifier {
     );
   }
 
-  void _auditCommand(
-    String peerId,
-    DeviceCommand command,
-    CommandReceipt receipt,
-  ) {
-    addAudit(AuditEntry(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      actorDeviceId: peerId,
-      targetDeviceId: localDeviceId,
-      action: command.name,
-      permission: commandPermission[command]?.name,
-      result: _auditResult(receipt),
-      errorCode: receipt.errorCode,
-      channel: 'relay',
-      summary: receipt.message,
-      requestId: 'local-${DateTime.now().microsecondsSinceEpoch}',
-    ));
-  }
-
   /// 回执 → 审计结果：成功记 success；权限拒绝记 denied；其余失败记 failed。
   AuditResult _auditResult(CommandReceipt receipt) {
     if (receipt.success) return AuditResult.success;
@@ -1025,11 +1244,11 @@ class MeshRepository extends ChangeNotifier {
         // 对端接受了本机邀请：以 basic 权限纳入网格。
         _adoptPeer(request);
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
-        notifyListeners();
+        _notify();
       case PairingStatus.declined:
         // 对端拒绝：清理本机对应邀请记录。
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
-        notifyListeners();
+        _notify();
       default:
         break;
     }
@@ -1052,13 +1271,13 @@ class MeshRepository extends ChangeNotifier {
       peripheral: old.peripheral,
       lastHeartbeatAt: old.lastHeartbeatAt,
     );
-    notifyListeners();
+    _notify();
   }
 
   void _setLink(MeshLinkStatus status, String? error) {
     _linkStatus = status;
     _linkError = error;
-    notifyListeners();
+    _notify();
   }
 
   // ---------------------------------------------------------------------------
@@ -1076,6 +1295,14 @@ class MeshRepository extends ChangeNotifier {
     DeviceCommand command,
     Map<String, dynamic> args,
   ) async {
+    final session = _sessionOf(peerId);
+    if (session == null || !session.online) {
+      // 对端不在会话或已离线：不投递，避免把命令发给不可达目标。
+      return CommandReceipt.failed(
+        CommandError.failed,
+        '对端不可达，命令 ${command.name} 未下发',
+      );
+    }
     final requestId = 'req-${DateTime.now().microsecondsSinceEpoch}';
     final dedupKey = '${peerId}|${command.name}|${jsonEncode(args)}';
 
@@ -1132,7 +1359,7 @@ class MeshRepository extends ChangeNotifier {
       summary: receipt.message,
       requestId: requestId,
     ));
-    notifyListeners();
+    _notify();
     return receipt;
   }
 
@@ -1186,6 +1413,7 @@ class MeshRepository extends ChangeNotifier {
 
   /// 释放周期定时器与中继连接。
   void dispose() {
+    _disposed = true;
     _localTimer?.cancel();
     _relayTimer?.cancel();
     _lanTimer?.cancel();
@@ -1196,6 +1424,17 @@ class MeshRepository extends ChangeNotifier {
     _inFlight.clear();
     _inFlightByPeer.clear();
     _lastReceipt.clear();
+    _lastAlertAt.clear();
+    _relayRegistered = false;
+    _relayFailures = 0;
     super.dispose();
   }
+}
+
+/// 告警规则与其级别（规则模型本身不含级别，在此配套）。
+class _AlertRuleSpec {
+  final AlertRule rule;
+  final AlertLevel level;
+
+  const _AlertRuleSpec({required this.rule, required this.level});
 }

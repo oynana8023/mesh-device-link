@@ -223,6 +223,8 @@ class PermissionSet {
             .map((e) => decodeEnumOrNull(Permission.values, e))
             .whereType<Permission>()
             .toSet();
+    // 脏数据 / 空集与默认口径对齐：回落仅查看遥测，避免空权限集合穿透到 UI。
+    if (list.isEmpty) return PermissionSet.defaults();
     return PermissionSet._(list);
   }
 

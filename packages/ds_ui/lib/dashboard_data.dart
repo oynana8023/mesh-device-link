@@ -44,21 +44,6 @@ class ProcessData {
   });
 }
 
-/// 对端设备展示数据。
-class PeerData {
-  final String name;
-  final String deviceId;
-  final bool online;
-  final String? channel;
-
-  const PeerData({
-    required this.name,
-    required this.deviceId,
-    this.online = false,
-    this.channel,
-  });
-}
-
 /// 已连接蓝牙 / 外设展示数据。
 class BluetoothData {
   final String name;

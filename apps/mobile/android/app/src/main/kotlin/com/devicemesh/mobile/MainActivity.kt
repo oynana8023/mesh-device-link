@@ -8,8 +8,12 @@ import android.net.TrafficStats
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.view.KeyEvent
@@ -64,76 +68,6 @@ class MainActivity : FlutterActivity() {
           val command = call.argument<String>("command")
           val args = call.argument<Map<String, Any?>>("args") ?: emptyMap()
           result.success(executeCommand(command, args))
-        }
-
-        // 控制：音量 / 亮度
-        "setVolume" -> {
-          val volume = call.argument<Number>("volume")?.toInt()
-          // TODO(真机验收): AudioManager.setStreamVolume(STREAM_MUSIC, volume, 0)
-          result.success(volume != null)
-        }
-        "setBrightness" -> {
-          val brightness = call.argument<Number>("brightness")?.toInt()
-          // TODO(真机验收): window.attributes = brightness 0..255
-          result.success(brightness != null)
-        }
-
-        // 被控：闪光灯 / 找手机 / 拍照
-        "setFlashlight" -> {
-          val on = call.argument<Boolean>("on") ?: false
-          // TODO(真机验收): Camera2CameraControl.setTorchMode(on)
-          result.success(on)
-        }
-        "ringPhone" -> {
-          // TODO(真机验收): 触发响铃 + 振动，后台触发受系统限制
-          result.success(true)
-        }
-        "capturePhoto" -> {
-          // TODO(真机验收): CameraX ImageCapture 拍照，回传图片路径
-          result.success(null)
-        }
-
-        // 外设复用：作为摄像头 / 麦克风 / 喇叭 / 收音机提供给对端
-        "peripheralStart", "peripheralStop" -> {
-          val role = call.argument<String>("role")
-          // TODO(真机验收): 建立对应媒体采集/播放会话，经通道回传
-          result.success(role != null)
-        }
-
-        // 媒体控制：播放/暂停/切歌/静音
-        "mediaKey" -> {
-          val action = call.argument<String>("action")
-          // TODO(真机验收): 向系统 MediaSession 发送媒体按键
-          result.success(action != null)
-        }
-
-        // 会话控制：锁屏 / 注销（架构禁用远程关机）
-        "lockSystem" -> {
-          // TODO(真机验收): 设备策略锁屏；注销需二次确认
-          result.success(true)
-        }
-        "logoffSystem" -> {
-          // TODO(真机验收): 注销当前用户，需被控端二次确认
-          result.success(false)
-        }
-
-        // 输入与快捷动作：组合键 / 自定义动作 / 定时动作
-        "sendShortcut" -> {
-          val chord = call.argument<Map<String, Any?>>("chord")
-          // TODO(真机验收): 注入组合键（Ctrl/Alt/Shift/Meta + 主键）
-          result.success(chord != null)
-        }
-        "runQuickAction" -> {
-          val target = call.argument<String>("target")
-          // TODO(真机验收): 启动应用 / 打开网址 / 执行白名单脚本
-          result.success(target != null)
-        }
-
-        // 多显示器切换
-        "switchDisplay" -> {
-          val displayId = call.argument<String>("displayId")
-          // TODO(真机验收): 枚举显示器并切换主屏
-          result.success(displayId != null)
         }
 
         // 卸载：调起系统卸载流程（移除应用本体与本机配置）
@@ -412,7 +346,7 @@ class MainActivity : FlutterActivity() {
     }
   }
 
-  /// 播放默认铃音便于寻找手机；振动需 VIBRATE 权限，待权限补充后接入。
+  /// 播放默认铃音并短振便于寻找手机；缺少 VIBRATE 权限时仅响铃。
   private fun ringPhone(): Map<String, Any?> {
     return try {
       val ringtone = RingtoneManager.getRingtone(
@@ -420,9 +354,26 @@ class MainActivity : FlutterActivity() {
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
       )
       ringtone?.play()
+      vibrate()
       ok("已响铃")
     } catch (_: Exception) {
       failed("failed", "响铃失败")
+    }
+  }
+
+  /// 短振一次 300ms；振动器不可用或无权限时静默跳过。
+  private fun vibrate() {
+    try {
+      val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        manager?.defaultVibrator
+      } else {
+        @Suppress("DEPRECATION")
+        getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+      }
+      vibrator?.vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
+    } catch (_: Exception) {
+      // 振动不可用不阻断响铃。
     }
   }
 }

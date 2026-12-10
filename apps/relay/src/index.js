@@ -10,6 +10,9 @@
  * 生产可替换为 WebSocket / MQTT，消息契约保持不变。
  *
  * 启动：node src/index.js  （端口可用环境变量 PORT 覆盖，默认 8760）
+ *
+ * 可测性：createServer() 每次返回持有独立在线表的实例，测试可在随机端口起隔离实例；
+ * 默认导出的实例仅在被直接运行时监听端口。
  */
 
 'use strict';
@@ -28,33 +31,28 @@ const RELAY_TOKEN = process.env.RELAY_TOKEN || '';
 const MAX_BODY_BYTES = 256 * 1024;
 /** 单设备收件箱保留条数上限，超出丢弃最旧，防止内存膨胀。 */
 const MAX_INBOX = 200;
+/** 设备 ID / 收发方标识最大长度，防止 Map key 异常膨胀。 */
+const MAX_ID_LENGTH = 128;
+
+/** 校验设备标识：非空字符串且长度受限。 */
+function validId(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    value.trim().length <= MAX_ID_LENGTH
+  );
+}
+
+/** 规范化设备 info：仅接受普通对象，其余类型回落空对象。 */
+function normalizeInfo(info) {
+  return info && typeof info === 'object' && !Array.isArray(info) ? info : {};
+}
 
 /** 鉴权校验；未配置密钥时放行。 */
 function isAuthorized(req) {
   if (!RELAY_TOKEN) return true;
   const header = req.headers.authorization || '';
   return header === `Bearer ${RELAY_TOKEN}`;
-}
-
-/** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
-const peers = new Map();
-
-function touchPeer(deviceId, info) {
-  const existing = peers.get(deviceId);
-  peers.set(deviceId, {
-    info: info || existing?.info || {},
-    lastSeen: Date.now(),
-    inbox: existing?.inbox || [],
-    waiters: existing?.waiters || new Set(),
-  });
-  return peers.get(deviceId);
-}
-
-function dropExpired() {
-  const now = Date.now();
-  for (const [id, peer] of peers) {
-    if (now - peer.lastSeen > HEARTBEAT_TTL_MS) peers.delete(id);
-  }
 }
 
 function sendJson(res, code, obj) {
@@ -88,122 +86,188 @@ function readBody(req) {
   });
 }
 
-/** 把消息投入目标设备收件箱，并唤醒挂起的长轮询。 */
-function deliver(deviceId, message) {
-  const peer = peers.get(deviceId);
-  if (!peer) return false;
-  peer.inbox.push(message);
-  while (peer.inbox.length > MAX_INBOX) peer.inbox.shift();
-  for (const waiter of peer.waiters) {
-    peer.waiters.delete(waiter);
-    waiter();
+/** 创建持有独立在线表的服务器实例；不自动监听端口。 */
+function createServer() {
+  /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
+  const peers = new Map();
+  /** 当前挂起的长轮询定时器，关闭实例时统一清理，避免句柄泄漏。 */
+  const pollTimers = new Set();
+
+  function touchPeer(deviceId, info) {
+    const existing = peers.get(deviceId);
+    peers.set(deviceId, {
+      info: info || existing?.info || {},
+      lastSeen: Date.now(),
+      inbox: existing?.inbox || [],
+      waiters: existing?.waiters || new Set(),
+    });
+    return peers.get(deviceId);
   }
-  return true;
+
+  function dropExpired() {
+    const now = Date.now();
+    for (const [id, peer] of peers) {
+      if (now - peer.lastSeen > HEARTBEAT_TTL_MS) {
+        // 唤醒仍挂起的长轮询，避免请求空等到长轮询超时才结束。
+        for (const waiter of peer.waiters) {
+          peer.waiters.delete(waiter);
+          waiter();
+        }
+        peers.delete(id);
+      }
+    }
+  }
+
+  /** 把消息投入目标设备收件箱，并唤醒挂起的长轮询。 */
+  function deliver(deviceId, message) {
+    const peer = peers.get(deviceId);
+    if (!peer) return false;
+    peer.inbox.push(message);
+    while (peer.inbox.length > MAX_INBOX) peer.inbox.shift();
+    for (const waiter of peer.waiters) {
+      peer.waiters.delete(waiter);
+      waiter();
+    }
+    return true;
+  }
+
+  /** 长轮询：挂起至有消息或超时。仅查询已注册条目，未注册设备不自动登记。 */
+  function longPoll(deviceId, res) {
+    const peer = peers.get(deviceId);
+    if (!peer) return sendJson(res, 200, { messages: [] });
+    if (peer.inbox.length > 0) {
+      const messages = peer.inbox.splice(0, peer.inbox.length);
+      return sendJson(res, 200, { messages });
+    }
+    const clearTimer = () => pollTimers.delete(timer);
+    const timer = setTimeout(() => {
+      clearTimer();
+      peer.waiters.delete(wake);
+      sendJson(res, 200, { messages: [] });
+    }, LONG_POLL_MS);
+    pollTimers.add(timer);
+    const wake = () => {
+      clearTimeout(timer);
+      clearTimer();
+      const messages = peer.inbox.splice(0, peer.inbox.length);
+      sendJson(res, 200, { messages });
+    };
+    peer.waiters.add(wake);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const { pathname } = url;
+
+    if (req.method === 'OPTIONS') {
+      return sendJson(res, 204, {});
+    }
+
+    if (!isAuthorized(req)) {
+      return sendJson(res, 401, { error: 'unauthorized' });
+    }
+
+    try {
+      // 健康检查
+      if (req.method === 'GET' && pathname === '/health') {
+        return sendJson(res, 200, { ok: true, peers: peers.size });
+      }
+
+      // 注册设备
+      if (req.method === 'POST' && pathname === '/register') {
+        const body = await readBody(req);
+        if (!validId(body.deviceId)) {
+          return sendJson(res, 400, { error: 'deviceId required' });
+        }
+        touchPeer(body.deviceId, normalizeInfo(body.info));
+        return sendJson(res, 200, {
+          ok: true,
+          heartbeatTtlMs: HEARTBEAT_TTL_MS,
+        });
+      }
+
+      // 心跳
+      if (req.method === 'POST' && pathname === '/heartbeat') {
+        const body = await readBody(req);
+        if (!validId(body.deviceId)) {
+          return sendJson(res, 400, { error: 'deviceId required' });
+        }
+        touchPeer(body.deviceId, normalizeInfo(body.info));
+        return sendJson(res, 200, { ok: true, now: Date.now() });
+      }
+
+      // 在线设备列表（排除自身）；返回前即时过滤过期条目，不依赖定时清理周期。
+      if (req.method === 'GET' && pathname === '/peers') {
+        const self = url.searchParams.get('deviceId');
+        const selfId = validId(self) ? self : null;
+        const now = Date.now();
+        const list = [...peers.entries()]
+          .filter(
+            ([id, p]) => id !== selfId && now - p.lastSeen <= HEARTBEAT_TTL_MS,
+          )
+          .map(([id, p]) => ({
+            deviceId: id,
+            info: p.info,
+            // 能留在内存中的条目均在心跳 TTL 内，标记为在线。
+            online: true,
+            lastSeen: p.lastSeen,
+          }));
+        return sendJson(res, 200, { peers: list });
+      }
+
+      // 下发信令 / 中继消息到对端收件箱
+      if (req.method === 'POST' && (pathname === '/signal' || pathname === '/relay')) {
+        const body = await readBody(req);
+        const bodyObj = body || {};
+        const { from, to, payload, kind } = bodyObj;
+        if (!validId(from) || !validId(to)) {
+          return sendJson(res, 400, { error: 'from/to required' });
+        }
+        // 身份校验：发送方必须已在本机注册，禁止冒充未注册设备投递消息。
+        if (!peers.has(from)) {
+          return sendJson(res, 403, { error: 'unknown sender: device not registered' });
+        }
+        const delivered = deliver(to, {
+          from,
+          kind: kind || (pathname === '/relay' ? 'relay' : 'signal'),
+          payload: payload ?? bodyObj.data,
+          at: Date.now(),
+        });
+        return sendJson(res, 200, { ok: true, delivered });
+      }
+
+      // 拉取收件箱（长轮询）
+      if (req.method === 'GET' && (pathname === '/signal' || pathname === '/relay')) {
+        const deviceId = url.searchParams.get('deviceId');
+        if (!validId(deviceId)) {
+          return sendJson(res, 400, { error: 'deviceId required' });
+        }
+        return longPoll(deviceId, res);
+      }
+
+      sendJson(res, 404, { error: 'not found' });
+    } catch (e) {
+      sendJson(res, 500, { error: String((e && e.message) || e) });
+    }
+  });
+
+  const cleanupTimer = setInterval(dropExpired, CLEANUP_INTERVAL_MS);
+  server.on('close', () => {
+    clearInterval(cleanupTimer);
+    for (const timer of pollTimers) clearTimeout(timer);
+    pollTimers.clear();
+  });
+
+  return server;
 }
 
-/** 长轮询：挂起至有消息或超时。 */
-function longPoll(deviceId, res) {
-  const peer = touchPeer(deviceId, {});
-  if (peer.inbox.length > 0) {
-    const messages = peer.inbox.splice(0, peer.inbox.length);
-    return sendJson(res, 200, { messages });
-  }
-  const timer = setTimeout(() => {
-    peer.waiters.delete(wake);
-    sendJson(res, 200, { messages: [] });
-  }, LONG_POLL_MS);
-  const wake = () => {
-    clearTimeout(timer);
-    const messages = peer.inbox.splice(0, peer.inbox.length);
-    sendJson(res, 200, { messages });
-  };
-  peer.waiters.add(wake);
+const server = createServer();
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`[device-mesh-relay] 信令/中继已启动 :::${PORT}`);
+  });
 }
-
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const { pathname } = url;
-
-  if (req.method === 'OPTIONS') {
-    return sendJson(res, 204, {});
-  }
-
-  if (!isAuthorized(req)) {
-    return sendJson(res, 401, { error: 'unauthorized' });
-  }
-
-  try {
-    // 健康检查
-    if (req.method === 'GET' && pathname === '/health') {
-      return sendJson(res, 200, { ok: true, peers: peers.size });
-    }
-
-    // 注册设备
-    if (req.method === 'POST' && pathname === '/register') {
-      const body = await readBody(req);
-      if (!body.deviceId) return sendJson(res, 400, { error: 'deviceId required' });
-      touchPeer(body.deviceId, body.info || {});
-      return sendJson(res, 200, {
-        ok: true,
-        heartbeatTtlMs: HEARTBEAT_TTL_MS,
-      });
-    }
-
-    // 心跳
-    if (req.method === 'POST' && pathname === '/heartbeat') {
-      const body = await readBody(req);
-      if (!body.deviceId) return sendJson(res, 400, { error: 'deviceId required' });
-      touchPeer(body.deviceId, body.info);
-      return sendJson(res, 200, { ok: true, now: Date.now() });
-    }
-
-    // 在线设备列表（排除自身）
-    if (req.method === 'GET' && pathname === '/peers') {
-      const self = url.searchParams.get('deviceId');
-      const list = [...peers.entries()]
-        .filter(([id]) => id !== self)
-        .map(([id, p]) => ({
-          deviceId: id,
-          info: p.info,
-          // 能留在内存中的条目均在心跳 TTL 内，标记为在线；过期条目已被 dropExpired 淘汰。
-          online: true,
-          lastSeen: p.lastSeen,
-        }));
-      return sendJson(res, 200, { peers: list });
-    }
-
-    // 下发信令 / 中继消息到对端收件箱
-    if (req.method === 'POST' && (pathname === '/signal' || pathname === '/relay')) {
-      const body = await readBody(req);
-      const bodyObj = body || {};
-      const { from, to, payload, kind } = bodyObj;
-      if (!from || !to) return sendJson(res, 400, { error: 'from/to required' });
-      const delivered = deliver(to, {
-        from,
-        kind: kind || (pathname === '/relay' ? 'relay' : 'signal'),
-        payload: payload ?? bodyObj.data,
-        at: Date.now(),
-      });
-      return sendJson(res, 200, { ok: true, delivered });
-    }
-
-    // 拉取收件箱（长轮询）
-    if (req.method === 'GET' && (pathname === '/signal' || pathname === '/relay')) {
-      const deviceId = url.searchParams.get('deviceId');
-      if (!deviceId) return sendJson(res, 400, { error: 'deviceId required' });
-      return longPoll(deviceId, res);
-    }
-
-    sendJson(res, 404, { error: 'not found' });
-  } catch (e) {
-    sendJson(res, 500, { error: String((e && e.message) || e) });
-  }
-});
-
-setInterval(dropExpired, CLEANUP_INTERVAL_MS);
-
-server.listen(PORT, () => {
-  console.log(`[device-mesh-relay] 信令/中继已启动 :::${PORT}`);
-});
 
 module.exports = server;
+module.exports.createServer = createServer;

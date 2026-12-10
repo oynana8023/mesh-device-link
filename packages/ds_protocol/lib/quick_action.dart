@@ -86,6 +86,23 @@ class QuickAction {
     this.iconHint,
   });
 
+  QuickAction copyWith({
+    String? id,
+    String? label,
+    QuickActionKind? kind,
+    ShortcutChord? shortcut,
+    String? target,
+    String? iconHint,
+  }) =>
+      QuickAction(
+        id: id ?? this.id,
+        label: label ?? this.label,
+        kind: kind ?? this.kind,
+        shortcut: shortcut ?? this.shortcut,
+        target: target ?? this.target,
+        iconHint: iconHint ?? this.iconHint,
+      );
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'label': label,

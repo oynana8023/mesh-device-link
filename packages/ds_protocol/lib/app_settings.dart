@@ -23,6 +23,9 @@ class AppSettings {
   /// 云端中继 / 信令服务地址（跨网兜底）；为空表示不接入中继，仅走局域网发现。
   final String relayBaseUrl;
 
+  /// 中继共享密钥（Bearer Token）；为空则不带鉴权头，需服务端同样未启用密钥。
+  final String relayToken;
+
   const AppSettings({
     this.autoStart = false,
     this.sharedDirs = const [],
@@ -31,6 +34,7 @@ class AppSettings {
     this.telemetryShare = true,
     this.discoverable = true,
     this.relayBaseUrl = '',
+    this.relayToken = '',
   });
 
   AppSettings copyWith({
@@ -41,6 +45,7 @@ class AppSettings {
     bool? telemetryShare,
     bool? discoverable,
     String? relayBaseUrl,
+    String? relayToken,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -50,6 +55,7 @@ class AppSettings {
         telemetryShare: telemetryShare ?? this.telemetryShare,
         discoverable: discoverable ?? this.discoverable,
         relayBaseUrl: relayBaseUrl ?? this.relayBaseUrl,
+        relayToken: relayToken ?? this.relayToken,
       );
 
   Map<String, dynamic> toJson() => {
@@ -60,6 +66,7 @@ class AppSettings {
         'telemetryShare': telemetryShare,
         'discoverable': discoverable,
         'relayBaseUrl': relayBaseUrl,
+        'relayToken': relayToken,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -73,5 +80,6 @@ class AppSettings {
         telemetryShare: asBoolOr(json['telemetryShare'], true),
         discoverable: asBoolOr(json['discoverable'], true),
         relayBaseUrl: asStringOrNull(json['relayBaseUrl']) ?? '',
+        relayToken: asStringOrNull(json['relayToken']) ?? '',
       );
 }
