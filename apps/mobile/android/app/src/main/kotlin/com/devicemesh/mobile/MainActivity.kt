@@ -212,7 +212,7 @@ class MainActivity : FlutterActivity() {
     lastCpuIdle = idle
     if (totalDelta <= 0) return null
     val usage = 100.0 * (1.0 - idleDelta.toDouble() / totalDelta.toDouble())
-    usage.coerceIn(0.0, 100.0)
+    return usage.coerceIn(0.0, 100.0)
   }
 
   /// 当前 CPU 频率（MHz）；节点不可读返回 null。
@@ -228,7 +228,7 @@ class MainActivity : FlutterActivity() {
 
   /// 存储 (总容量 GB, 可用 GB)。
   private fun storageStats(): Pair<Double, Double> {
-    val stat = StatFs(Environment.getDataDirectory())
+    val stat = StatFs(Environment.getDataDirectory().absolutePath)
     val totalBytes = stat.blockSizeLong * stat.blockCountLong
     val availBytes = stat.blockSizeLong * stat.availableBlocksLong
     return totalBytes / 1e9 to availBytes / 1e9
@@ -367,7 +367,7 @@ class MainActivity : FlutterActivity() {
         val brightness = (args["brightness"] as? Number)?.toDouble()
           ?: return failed("invalid-arg", "缺少 brightness")
         val attrs = window.attributes
-        attrs.screenBrightness = brightness.coerceIn(0.0, 1.0)
+        attrs.screenBrightness = brightness.coerceIn(0.0, 1.0).toFloat()
         window.attributes = attrs
         ok("亮度已调整")
       }
