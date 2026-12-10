@@ -62,7 +62,7 @@ class _DSToggleState extends State<DSToggle> {
               width: 24,
               height: 24,
               decoration: BoxDecoration(
-                color: disabled ? DSTheme.glass : Colors.white,
+                color: disabled ? DSTheme.glassOf(context) : Colors.white,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(

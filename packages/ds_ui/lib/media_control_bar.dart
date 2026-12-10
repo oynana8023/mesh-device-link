@@ -111,8 +111,9 @@ class _RoundButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clickable = onTap != null && enabled;
-    final bg =
-        primary ? DSTheme.primary.withValues(alpha: 0.16) : DSTheme.glass;
+    final bg = primary
+        ? DSTheme.primary.withValues(alpha: 0.16)
+        : DSTheme.glassOf(context);
     final fg = primary ? DSTheme.primary : DSTheme.textSecondary;
 
     return Tooltip(

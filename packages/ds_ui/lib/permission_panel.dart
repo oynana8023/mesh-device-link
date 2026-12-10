@@ -180,7 +180,7 @@ class _GrantedGroups extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Divider(color: DSTheme.glass),
+        Divider(color: DSTheme.glassOf(context)),
         const SizedBox(height: 6),
         for (final entry in byLevel.entries)
           Padding(
@@ -219,7 +219,7 @@ class _PermissionChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: DSTheme.glass,
+        color: DSTheme.glassOf(context),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(

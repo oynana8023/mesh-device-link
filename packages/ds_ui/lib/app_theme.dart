@@ -62,6 +62,22 @@ class DSTheme {
 
   const DSTheme._();
 
+  /// 按当前明暗主题返回常规玻璃色。
+  static Color glassOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? glassDark : glass;
+
+  /// 按当前明暗主题返回强玻璃色。
+  static Color glassStrongOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? glassStrongDark
+          : glassStrong;
+
+  /// 按当前明暗主题返回玻璃描边色。
+  static Color glassBorderOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? glassBorderDark
+          : glassBorder;
+
   /// 浅色清新主题。
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
