@@ -362,6 +362,27 @@ void main() {
     expect(denied.result, AuditResult.denied);
   });
 
+  test('授权范围内命令进入执行分支，不记权限拒绝', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.grantPermission('p1', Permission.controlPhoneLocator);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': buildCommandPayload(DeviceCommand.ringPhone, {}, 'req-2'),
+    });
+
+    // 审计在执行分支的 await 之后写入，等待微任务落库。
+    await Future.delayed(const Duration(milliseconds: 20));
+
+    final audit = repo.audits.firstWhere((a) => a.action == 'ringPhone');
+    // 测试环境未注册原生桥：回执为 unsupported/failed，但不应记 denied。
+    expect(audit.result, isNot(AuditResult.denied));
+    expect(audit.errorCode, isNot(CommandError.denied));
+  });
+
   test('定向邀请经通道投递，接受 / 拒绝响应回送邀请方', () async {
     final calls = <(String, String, Map<String, dynamic>)>[];
     final channel = RelayChannel(

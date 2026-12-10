@@ -10,6 +10,10 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
+import android.media.AudioManager
+import android.media.RingtoneManager
+import android.view.KeyEvent
+import android.hardware.camera2.CameraManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -56,6 +60,13 @@ class MainActivity : FlutterActivity() {
 
         // 采集：已连接蓝牙设备枚举
         "getBluetooth" -> result.success(bluetoothDevices())
+
+        // 被控：统一命令分发（音量 / 亮度 / 闪光灯 / 响铃 / 媒体键等）
+        "executeCommand" -> {
+          val command = call.argument<String>("command")
+          val args = call.argument<Map<String, Any?>>("args") ?: emptyMap()
+          result.success(executeCommand(command, args))
+        }
 
         // 控制：音量 / 亮度
         "setVolume" -> {
@@ -323,5 +334,100 @@ class MainActivity : FlutterActivity() {
       "network.up" to netUp,
       "processes" to processes,
     )
+  }
+
+  private fun ok(message: String) = mapOf(
+    "success" to true,
+    "errorCode" to null,
+    "message" to message,
+  )
+
+  private fun failed(errorCode: String, message: String) = mapOf(
+    "success" to false,
+    "errorCode" to errorCode,
+    "message" to message,
+  )
+
+  private fun unsupported(message: String) = failed("unsupported", message)
+
+  /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。
+  /// 锁屏 / 注销 / 重启等受系统权限与二次确认约束，不在普通应用内强制执行。
+  private fun executeCommand(
+    command: String?,
+    args: Map<String, Any?>,
+  ): Map<String, Any?> {
+    if (command == null) return failed("invalid-arg", "命令为空")
+    return when (command) {
+      "volumeSet" -> {
+        val volume = (args["volume"] as? Number)?.toInt()
+          ?: return failed("invalid-arg", "缺少 volume")
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = volume.coerceIn(0, 100)
+        val index = (target / 100.0 * max).toInt().coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        ok("音量已调整")
+      }
+      "displayBrightnessSet" -> {
+        val brightness = (args["brightness"] as? Number)?.toDouble()
+          ?: return failed("invalid-arg", "缺少 brightness")
+        val attrs = window.attributes
+        attrs.screenBrightness = brightness.coerceIn(0.0, 1.0)
+        window.attributes = attrs
+        ok("亮度已调整")
+      }
+      "flashlightToggle" -> {
+        val on = args["on"] as? Boolean ?: true
+        if (setTorch(on)) ok("闪光灯已${if (on) "开启" else "关闭"}")
+        else failed("failed", "闪光灯不可用（相机被占用或缺少权限）")
+      }
+      "ringPhone" -> ringPhone()
+      "mediaNext", "mediaPrevious", "mediaPlayPause", "mediaStop", "mediaMuteToggle" -> {
+        dispatchMediaKey(command)
+        ok("媒体键已发送")
+      }
+      else -> unsupported("命令 $command 暂未在 Android 落地")
+    }
+  }
+
+  /// 向当前媒体会话发送媒体按键。
+  private fun dispatchMediaKey(action: String) {
+    val code = when (action) {
+      "mediaNext" -> KeyEvent.KEYCODE_MEDIA_NEXT
+      "mediaPrevious" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+      "mediaPlayPause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+      "mediaStop" -> KeyEvent.KEYCODE_MEDIA_STOP
+      "mediaMuteToggle" -> KeyEvent.KEYCODE_VOLUME_MUTE
+      else -> return
+    }
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+    audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+  }
+
+  /// 开关手电筒；相机不可用或缺少相机权限时返回 false。
+  private fun setTorch(on: Boolean): Boolean {
+    return try {
+      val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+      val cameraId = cameraManager.cameraIdList.firstOrNull() ?: return false
+      cameraManager.setTorchMode(cameraId, on)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  /// 播放默认铃音便于寻找手机；振动需 VIBRATE 权限，待权限补充后接入。
+  private fun ringPhone(): Map<String, Any?> {
+    return try {
+      val ringtone = RingtoneManager.getRingtone(
+        this,
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+      )
+      ringtone?.play()
+      ok("已响铃")
+    } catch (_: Exception) {
+      failed("failed", "响铃失败")
+    }
   }
 }
