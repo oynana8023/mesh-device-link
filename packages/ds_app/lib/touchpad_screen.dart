@@ -247,7 +247,8 @@ class _ControlColumn extends StatelessWidget {
     if (!context.mounted) return;
     final message = receiptMessage(receipt);
     if (message != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 

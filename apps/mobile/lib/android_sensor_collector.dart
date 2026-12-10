@@ -9,8 +9,7 @@ import 'package:ds_sensor/ds_sensor.dart';
 /// 系统读数时记 0，不做估算填充。
 class AndroidSensorCollector implements SensorCollector {
   /// 与 Kotlin 侧 `MainActivity.CHANNEL` 保持一致。
-  static const MethodChannel _channel =
-      MethodChannel('com.devicemesh/control');
+  static const MethodChannel _channel = MethodChannel('com.devicemesh/control');
 
   static const _supportedKeys = [
     'battery.level',
@@ -24,7 +23,8 @@ class AndroidSensorCollector implements SensorCollector {
 
   Future<Map<String, dynamic>> _readTelemetry() async {
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>('getTelemetry');
+      final raw =
+          await _channel.invokeMapMethod<String, dynamic>('getTelemetry');
       return raw ?? <String, dynamic>{};
     } on MissingPluginException {
       // 测试 / 无原生插件环境：无系统读数，返回空快照。

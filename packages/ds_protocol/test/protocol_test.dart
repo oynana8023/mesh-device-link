@@ -23,7 +23,8 @@ void main() {
     });
 
     test('三级权限归级正确', () {
-      expect(permissionsForLevel(PermissionLevel.basic), {Permission.viewTelemetry});
+      expect(permissionsForLevel(PermissionLevel.basic),
+          {Permission.viewTelemetry});
 
       final standard = permissionsForLevel(PermissionLevel.standard);
       expect(standard.contains(Permission.controlPhoneFlash), true);
@@ -51,7 +52,8 @@ void main() {
         PermissionSet.fromLevel(PermissionLevel.full).level,
         PermissionLevel.full,
       );
-      expect(levelOfPermission(Permission.controlPhoneLocator), PermissionLevel.standard);
+      expect(levelOfPermission(Permission.controlPhoneLocator),
+          PermissionLevel.standard);
       expect(levelOfPermission(Permission.controlInput), PermissionLevel.full);
       expect(levelOfSet(const {}), isNull);
     });
@@ -135,7 +137,8 @@ void main() {
         path: '/docs',
         parent: '/',
         entries: [
-          FileEntry(name: 'a.pdf', path: '/docs/a.pdf', isDir: false, size: 1024),
+          FileEntry(
+              name: 'a.pdf', path: '/docs/a.pdf', isDir: false, size: 1024),
         ],
       );
       final restored = DirListing.fromJson(dir.toJson());
@@ -368,8 +371,8 @@ void main() {
       final grants = PermissionSet.defaults().grant(Permission.controlSession);
       expect(grants.canRun(DeviceCommand.systemLock), true);
       expect(grants.canRun(DeviceCommand.systemLogoff), true);
-      expect(DeviceCommand.values.map((e) => e.name),
-          isNot(contains('shutdown')));
+      expect(
+          DeviceCommand.values.map((e) => e.name), isNot(contains('shutdown')));
     });
   });
 }

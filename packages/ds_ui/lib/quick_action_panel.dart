@@ -16,11 +16,15 @@ class PresetShortcut {
 /// 预设快捷键集合（锁屏 / 显示桌面 / 切窗口 / 复制 / 粘贴 / 任务管理器）。
 const List<PresetShortcut> presetShortcuts = [
   PresetShortcut('锁屏', ShortcutChord(meta: true, key: 'l'), Icons.lock_outline),
-  PresetShortcut('显示桌面', ShortcutChord(meta: true, key: 'd'), Icons.desktop_mac_outlined),
-  PresetShortcut('切换窗口', ShortcutChord(alt: true, key: 'tab'), Icons.swap_horiz),
+  PresetShortcut(
+      '显示桌面', ShortcutChord(meta: true, key: 'd'), Icons.desktop_mac_outlined),
+  PresetShortcut(
+      '切换窗口', ShortcutChord(alt: true, key: 'tab'), Icons.swap_horiz),
   PresetShortcut('复制', ShortcutChord(ctrl: true, key: 'c'), Icons.content_copy),
-  PresetShortcut('粘贴', ShortcutChord(ctrl: true, key: 'v'), Icons.content_paste),
-  PresetShortcut('任务管理器', ShortcutChord(ctrl: true, shift: true, key: 'esc'), Icons.speed),
+  PresetShortcut(
+      '粘贴', ShortcutChord(ctrl: true, key: 'v'), Icons.content_paste),
+  PresetShortcut(
+      '任务管理器', ShortcutChord(ctrl: true, shift: true, key: 'esc'), Icons.speed),
 ];
 
 /// 快捷键 + 自定义动作面板：网格按钮，点击分别回传组合键或快捷动作。
@@ -50,7 +54,8 @@ class QuickActionPanel extends StatelessWidget {
                 label: preset.label,
                 icon: preset.icon,
                 enabled: onShortcut != null,
-                onTap: onShortcut == null ? null : () => onShortcut!(preset.chord),
+                onTap:
+                    onShortcut == null ? null : () => onShortcut!(preset.chord),
               ),
           ],
         ),
@@ -65,7 +70,9 @@ class QuickActionPanel extends StatelessWidget {
                   label: action.label,
                   icon: _iconFor(action),
                   enabled: onQuickAction != null,
-                  onTap: onQuickAction == null ? null : () => onQuickAction!(action),
+                  onTap: onQuickAction == null
+                      ? null
+                      : () => onQuickAction!(action),
                 ),
             ],
           ),

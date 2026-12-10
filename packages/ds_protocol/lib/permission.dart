@@ -113,9 +113,9 @@ final Set<Permission> _fullPermissions = {...Permission.values};
 Set<Permission> permissionsForLevel(PermissionLevel level) => switch (level) {
       PermissionLevel.basic => {..._basicPermissions},
       PermissionLevel.standard => {
-        ..._basicPermissions,
-        ..._standardExtraPermissions,
-      },
+          ..._basicPermissions,
+          ..._standardExtraPermissions,
+        },
       PermissionLevel.full => {..._fullPermissions},
     };
 
@@ -131,7 +131,8 @@ PermissionLevel levelOfPermission(Permission permission) {
 /// 由已授权集合反推其最高等级；空集合返回 null。
 PermissionLevel? levelOfSet(Set<Permission> permissions) {
   if (permissions.isEmpty) return null;
-  final hasFull = permissions.any((p) => levelOfPermission(p) == PermissionLevel.full);
+  final hasFull =
+      permissions.any((p) => levelOfPermission(p) == PermissionLevel.full);
   if (hasFull) return PermissionLevel.full;
   final hasStandard =
       permissions.any((p) => levelOfPermission(p) == PermissionLevel.standard);

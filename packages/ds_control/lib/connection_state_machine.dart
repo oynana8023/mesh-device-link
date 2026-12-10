@@ -24,6 +24,7 @@ class ConnectionStateMachine {
   }
 
   /// 转移到目标状态；非法转移时保持原状态。
-  static ConnectionStatus transition(ConnectionStatus from, ConnectionStatus to) =>
+  static ConnectionStatus transition(
+          ConnectionStatus from, ConnectionStatus to) =>
       canTransition(from, to) ? to : from;
 }

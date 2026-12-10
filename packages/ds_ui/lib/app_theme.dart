@@ -116,7 +116,8 @@ class DSTheme {
           color: textPrimaryDark,
           fontWeight: FontWeight.w600,
         ),
-        titleMedium: TextStyle(color: textPrimaryDark, fontWeight: FontWeight.w500),
+        titleMedium:
+            TextStyle(color: textPrimaryDark, fontWeight: FontWeight.w500),
         bodyMedium: TextStyle(color: textSecondaryDark),
         labelSmall: TextStyle(color: textSecondaryDark),
       ),
@@ -143,7 +144,8 @@ class DSBackgroundGradient extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final top = dark ? DSTheme.backgroundDarkTop : DSTheme.backgroundTop;
-    final bottom = dark ? DSTheme.backgroundDarkBottom : DSTheme.backgroundBottom;
+    final bottom =
+        dark ? DSTheme.backgroundDarkBottom : DSTheme.backgroundBottom;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

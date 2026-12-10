@@ -188,8 +188,7 @@ class _BluetoothRow extends StatelessWidget {
         children: [
           Icon(
             Icons.bluetooth,
-            color:
-                device.connected ? DSTheme.primary : DSTheme.textSecondary,
+            color: device.connected ? DSTheme.primary : DSTheme.textSecondary,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -205,9 +204,7 @@ class _BluetoothRow extends StatelessWidget {
           Text(
             device.connected ? '已连接' : '未连接',
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: device.connected
-                  ? DSTheme.success
-                  : DSTheme.textSecondary,
+              color: device.connected ? DSTheme.success : DSTheme.textSecondary,
             ),
           ),
         ],
@@ -255,7 +252,8 @@ class _EmptyHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          const Icon(Icons.info_outline, size: 18, color: DSTheme.textSecondary),
+          const Icon(Icons.info_outline,
+              size: 18, color: DSTheme.textSecondary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(text, style: Theme.of(context).textTheme.bodyMedium),

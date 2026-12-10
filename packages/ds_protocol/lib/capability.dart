@@ -36,8 +36,9 @@ class DeviceCapability {
 
   factory DeviceCapability.fromJson(Map<String, dynamic> json) =>
       DeviceCapability(
-        supportedMetrics:
-            (json['supportedMetrics'] as List? ?? []).map((e) => e as String).toList(),
+        supportedMetrics: (json['supportedMetrics'] as List? ?? [])
+            .map((e) => e as String)
+            .toList(),
         supportedCommands: (json['supportedCommands'] as List? ?? [])
             .map((e) => DeviceCommand.values.byName(e as String))
             .toList(),

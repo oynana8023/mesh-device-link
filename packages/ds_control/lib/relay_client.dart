@@ -33,7 +33,8 @@ bool relayPeerIsOnline(Map<String, dynamic> entry, int? lastSeen) {
 PeerDevice peerDeviceFromRelay(Map<String, dynamic> entry) {
   final info = entry['info'];
   final baseInfo = info is Map<String, dynamic> ? info : <String, dynamic>{};
-  final deviceId = entry['deviceId'] as String? ?? baseInfo['deviceId'] as String? ?? '';
+  final deviceId =
+      entry['deviceId'] as String? ?? baseInfo['deviceId'] as String? ?? '';
   final lastSeen = entry['lastSeen'] as int?;
   // DeviceInfo.fromJson 的 deviceId 为非空强转，这里补齐兜底标识。
   final infoMap = <String, dynamic>{...baseInfo, 'deviceId': deviceId};
@@ -88,9 +89,7 @@ class RelayClient {
     HttpClientRequest? request;
     HttpClientResponse? response;
     try {
-      request = await _ensureClient()
-          .postUrl(uri)
-          .timeout(_requestTimeout);
+      request = await _ensureClient().postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode(body));
       response = await request.close().timeout(_requestTimeout);
@@ -111,9 +110,8 @@ class RelayClient {
     final uri = Uri.parse('$baseUrl$path');
     HttpClientResponse? response;
     try {
-      final request = await _ensureClient()
-          .getUrl(uri)
-          .timeout(timeout ?? _requestTimeout);
+      final request =
+          await _ensureClient().getUrl(uri).timeout(timeout ?? _requestTimeout);
       response = await request.close().timeout(timeout ?? _requestTimeout);
       return await _readBody(response);
     } on TimeoutException {

@@ -31,9 +31,8 @@ class MetricCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accentColor = accent ?? DSTheme.seedColor;
-    final clampedRatio = ratio == null
-        ? null
-        : ratio!.clamp(0.0, 1.0).toDouble();
+    final clampedRatio =
+        ratio == null ? null : ratio!.clamp(0.0, 1.0).toDouble();
 
     return GlassPanel(
       accent: accentColor,

@@ -21,12 +21,14 @@ class SensorKey {
 
   const SensorKey._(this.key, this.label, this.unit, this.category);
 
-  static const cpuUsage = SensorKey._('cpu.usage', 'CPU 占用', '%', SensorCategory.cpu);
+  static const cpuUsage =
+      SensorKey._('cpu.usage', 'CPU 占用', '%', SensorCategory.cpu);
   static const cpuTemperature =
       SensorKey._('cpu.temperature', 'CPU 温度', '°C', SensorCategory.cpu);
   static const cpuFrequency =
       SensorKey._('cpu.frequency', 'CPU 频率', 'MHz', SensorCategory.cpu);
-  static const gpuUsage = SensorKey._('gpu.usage', 'GPU 占用', '%', SensorCategory.gpu);
+  static const gpuUsage =
+      SensorKey._('gpu.usage', 'GPU 占用', '%', SensorCategory.gpu);
   static const gpuTemperature =
       SensorKey._('gpu.temperature', 'GPU 温度', '°C', SensorCategory.gpu);
   static const gpuMemory =

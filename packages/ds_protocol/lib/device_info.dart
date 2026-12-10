@@ -114,7 +114,8 @@ class PeerDevice {
         info: DeviceInfo.fromJson(json['info'] as Map<String, dynamic>),
         online: json['online'] as bool? ?? false,
         permissions: json['permissions'] is Map<String, dynamic>
-            ? PermissionSet.fromJson(json['permissions'] as Map<String, dynamic>)
+            ? PermissionSet.fromJson(
+                json['permissions'] as Map<String, dynamic>)
             : PermissionSet.defaults(),
         lastHeartbeatAt: json['lastHeartbeatAt'] as int?,
         channel: ChannelMode.values.byName(

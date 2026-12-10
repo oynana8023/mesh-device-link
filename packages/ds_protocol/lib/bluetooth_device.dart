@@ -39,7 +39,8 @@ class BluetoothDevice {
         'batteryPercent': batteryPercent,
       };
 
-  factory BluetoothDevice.fromJson(Map<String, dynamic> json) => BluetoothDevice(
+  factory BluetoothDevice.fromJson(Map<String, dynamic> json) =>
+      BluetoothDevice(
         name: json['name'] as String? ?? '',
         address: json['address'] as String? ?? '',
         kind: BluetoothKind.values.byName(

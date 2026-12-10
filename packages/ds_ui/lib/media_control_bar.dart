@@ -101,9 +101,8 @@ class _RoundButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = primary
-        ? DSTheme.primary.withValues(alpha: 0.16)
-        : DSTheme.glass;
+    final bg =
+        primary ? DSTheme.primary.withValues(alpha: 0.16) : DSTheme.glass;
     final fg = primary ? DSTheme.primary : DSTheme.textSecondary;
 
     return Opacity(

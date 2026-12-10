@@ -29,8 +29,7 @@ class TrendChart extends StatelessWidget {
       return SizedBox(
         height: height,
         child: Center(
-          child: Text('暂无足够数据',
-              style: Theme.of(context).textTheme.labelSmall),
+          child: Text('暂无足够数据', style: Theme.of(context).textTheme.labelSmall),
         ),
       );
     }

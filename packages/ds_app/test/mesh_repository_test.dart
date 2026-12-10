@@ -19,16 +19,19 @@ PeerDevice _peer(String id) => PeerDevice(
 void main() {
   test('会话增删与权限授予/撤销', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
     expect(repo.peers.length, 1);
 
     repo.grantPermission('p1', Permission.controlPhoneFlash);
     var session = repo.peers.first;
-    expect(session.device.permissions.contains(Permission.controlPhoneFlash), true);
+    expect(session.device.permissions.contains(Permission.controlPhoneFlash),
+        true);
 
     repo.revokePermission('p1', Permission.controlPhoneFlash);
     session = repo.peers.first;
-    expect(session.device.permissions.contains(Permission.controlPhoneFlash), false);
+    expect(session.device.permissions.contains(Permission.controlPhoneFlash),
+        false);
 
     repo.removePeer('p1');
     expect(repo.peers, isEmpty);
@@ -36,7 +39,8 @@ void main() {
 
   test('遥测推送与进程/蓝牙替换', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
     repo.pushTelemetry(const TelemetryPacket(
       deviceId: 'p1',
@@ -51,16 +55,22 @@ void main() {
     expect(repo.processesOf('p1').single.name, '浏览器');
 
     repo.replaceBluetooth('p1', const [
-      BluetoothDevice(name: '耳机', address: 'AA:BB', kind: BluetoothKind.headset, connected: true),
+      BluetoothDevice(
+          name: '耳机',
+          address: 'AA:BB',
+          kind: BluetoothKind.headset,
+          connected: true),
     ]);
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
   test('无通道下发命令记失败并写入审计', () async {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
-    final receipt = await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    final receipt =
+        await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
     expect(receipt.success, false);
     expect(receipt.errorCode, CommandError.failed);
     expect(repo.audits, isNotEmpty);
@@ -70,7 +80,8 @@ void main() {
 
   test('遥测进入历史缓冲并形成趋势序列', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
     repo.pushTelemetry(const TelemetryPacket(
       deviceId: 'p1',
@@ -89,7 +100,8 @@ void main() {
 
   test('剪贴板 / 通知 / 媒体 / 概览 / 显示器 / 延迟入库', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
     repo.addClipboard(const ClipboardEntry(
       timestamp: 1700000000000,
@@ -133,14 +145,19 @@ void main() {
     expect(repo.quickActions.single.label, '复制');
 
     repo.setQuickActions(const [
-      QuickAction(id: 'a2', label: '打开浏览器', kind: QuickActionKind.openUrl, target: 'https://example.com'),
+      QuickAction(
+          id: 'a2',
+          label: '打开浏览器',
+          kind: QuickActionKind.openUrl,
+          target: 'https://example.com'),
     ]);
     expect(repo.quickActions.single.id, 'a2');
   });
 
   test('移除对端时清理其历史 / 媒体 / 显示器 / 延迟', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
     repo.pushTelemetry(const TelemetryPacket(
       deviceId: 'p1',
       timestamp: 1700000000000,
@@ -178,10 +195,13 @@ void main() {
 
   test('切换权限档位后按等级收回敏感项', () {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
     repo.applyPermissionLevel('p1', PermissionLevel.full);
-    expect(repo.peers.first.device.permissions.contains(Permission.controlInput), true);
+    expect(
+        repo.peers.first.device.permissions.contains(Permission.controlInput),
+        true);
 
     repo.applyPermissionLevel('p1', PermissionLevel.basic);
     final perms = repo.peers.first.device.permissions;
@@ -195,12 +215,14 @@ void main() {
     final repo = MeshRepository(localDeviceId: 'local');
     expect(repo.selectedPeerId, isNull);
 
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
     expect(repo.selectedPeerId, 'p1');
     expect(repo.selectedPeer?.device.deviceId, 'p1');
 
     // 追加第二台不应抢走当前选中。
-    repo.upsertPeer(PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
     expect(repo.selectedPeerId, 'p1');
 
     repo.selectPeer('p2');
@@ -214,10 +236,12 @@ void main() {
 
   test('命令完成后清除在途状态并记录最近回执', () async {
     final repo = MeshRepository(localDeviceId: 'local');
-    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
 
     expect(repo.hasInFlight('p1'), isFalse);
-    final receipt = await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    final receipt =
+        await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
 
     expect(receipt.success, false);
     expect(repo.hasInFlight('p1'), isFalse);
@@ -233,7 +257,8 @@ class _FakeCollector implements SensorCollector {
 
   @override
   Future<List<TelemetryMetric>> collect() async => const [
-        TelemetryMetric(key: 'battery.level', value: 80, unit: '%', label: '电量'),
+        TelemetryMetric(
+            key: 'battery.level', value: 80, unit: '%', label: '电量'),
       ];
 
   @override

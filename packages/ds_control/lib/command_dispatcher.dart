@@ -56,7 +56,8 @@ class CommandDispatcher {
     // 2. 参数基础校验。
     final argError = _validateArgs(command, args);
     if (argError != null) {
-      _audit(command, AuditResult.denied, CommandError.invalidArg, argError, requestId);
+      _audit(command, AuditResult.denied, CommandError.invalidArg, argError,
+          requestId);
       return CommandReceipt.failed(CommandError.invalidArg, argError);
     }
 
@@ -72,8 +73,8 @@ class CommandDispatcher {
       );
       return receipt;
     } catch (error) {
-      _audit(command, AuditResult.failed, CommandError.failed,
-          error.toString(), requestId);
+      _audit(command, AuditResult.failed, CommandError.failed, error.toString(),
+          requestId);
       return CommandReceipt.failed(CommandError.failed, error.toString());
     }
   }
@@ -100,7 +101,8 @@ class CommandDispatcher {
       case DeviceCommand.runQuickAction:
         final id = args['actionId'];
         final target = args['target'];
-        if ((id is! String || id.isEmpty) && (target is! String || target.isEmpty)) {
+        if ((id is! String || id.isEmpty) &&
+            (target is! String || target.isEmpty)) {
           return '快捷动作缺少动作标识或目标';
         }
       case DeviceCommand.scheduleAction:
@@ -116,7 +118,8 @@ class CommandDispatcher {
         }
       case DeviceCommand.pointerTap:
         final button = args['button'];
-        if (button is! String || !const {'left', 'right', 'middle'}.contains(button)) {
+        if (button is! String ||
+            !const {'left', 'right', 'middle'}.contains(button)) {
           return '点击按键需为 left / right / middle';
         }
       case DeviceCommand.pointerScroll:
@@ -126,10 +129,12 @@ class CommandDispatcher {
       case DeviceCommand.pointerDrag:
         final button = args['button'];
         final phase = args['phase'];
-        if (button is! String || !const {'left', 'right', 'middle'}.contains(button)) {
+        if (button is! String ||
+            !const {'left', 'right', 'middle'}.contains(button)) {
           return '拖拽按键需为 left / right / middle';
         }
-        if (phase is! String || !const {'start', 'move', 'end'}.contains(phase)) {
+        if (phase is! String ||
+            !const {'start', 'move', 'end'}.contains(phase)) {
           return '拖拽阶段需为 start / move / end';
         }
         if (args['dx'] is! num || args['dy'] is! num) {

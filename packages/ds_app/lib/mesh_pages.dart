@@ -12,7 +12,8 @@ IconData _metricIcon(String key) {
   if (key.startsWith('memory')) return Icons.storage;
   if (key.startsWith('fan')) return Icons.rotate_right;
   if (key.startsWith('battery')) return Icons.battery_full;
-  if (key.startsWith('disk') || key.startsWith('storage')) return Icons.sd_storage;
+  if (key.startsWith('disk') || key.startsWith('storage'))
+    return Icons.sd_storage;
   if (key.contains('temperature')) return Icons.thermostat;
   if (key.startsWith('network')) return Icons.wifi;
   if (key.startsWith('power')) return Icons.bolt;
@@ -28,8 +29,9 @@ Color _metricAccent(String key) {
   return DSTheme.seedColor;
 }
 
-String _formatValue(double value) =>
-    value.truncateToDouble() == value ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+String _formatValue(double value) => value.truncateToDouble() == value
+    ? value.toStringAsFixed(0)
+    : value.toStringAsFixed(1);
 
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
@@ -55,25 +57,36 @@ class OverviewPage extends StatelessWidget {
         .metricsOf(repository.localDeviceId)
         .map(_toMetricData)
         .toList();
-    final processes = peer == null ? <ProcessData>[] : repository.processesOf(peer.device.deviceId).map((p) => ProcessData(
-          name: p.name,
-          pid: p.pid,
-          cpuPercent: p.cpuPercent,
-          memoryMb: p.memoryMb,
-          foreground: p.foreground,
-          packageName: p.packageName,
-        )).toList();
-    final bluetooth = peer == null ? <BluetoothData>[] : repository.bluetoothOf(peer.device.deviceId).map((b) => BluetoothData(
-          name: b.name,
-          kind: b.kind.name,
-          connected: b.connected,
-          batteryPercent: b.batteryPercent,
-        )).toList();
+    final processes = peer == null
+        ? <ProcessData>[]
+        : repository
+            .processesOf(peer.device.deviceId)
+            .map((p) => ProcessData(
+                  name: p.name,
+                  pid: p.pid,
+                  cpuPercent: p.cpuPercent,
+                  memoryMb: p.memoryMb,
+                  foreground: p.foreground,
+                  packageName: p.packageName,
+                ))
+            .toList();
+    final bluetooth = peer == null
+        ? <BluetoothData>[]
+        : repository
+            .bluetoothOf(peer.device.deviceId)
+            .map((b) => BluetoothData(
+                  name: b.name,
+                  kind: b.kind.name,
+                  connected: b.connected,
+                  batteryPercent: b.batteryPercent,
+                ))
+            .toList();
     final summary = peerId == null ? null : repository.summaryOf(peerId);
     final media = peerId == null ? null : repository.mediaOf(peerId);
     final link = repository.linkStatus;
-    final canControl =
-        link == MeshLinkStatus.online && peerId != null && (peer?.online ?? false);
+    final canControl = link == MeshLinkStatus.online &&
+        peerId != null &&
+        (peer?.online ?? false);
     final busy = peerId != null && repository.hasInFlight(peerId);
 
     final sideBySide = info.twoColumnContent;
@@ -110,15 +123,17 @@ class OverviewPage extends StatelessWidget {
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
           childAspectRatio: info.tightHeight ? 1.15 : 1.3,
-          children: metrics.map((m) => MetricCard(
-            label: m.label,
-            value: m.value,
-            unit: m.unit,
-            icon: m.icon,
-            accent: m.accent,
-            ratio: m.ratio,
-            subtitle: m.subtitle,
-          )).toList(),
+          children: metrics
+              .map((m) => MetricCard(
+                    label: m.label,
+                    value: m.value,
+                    unit: m.unit,
+                    icon: m.icon,
+                    accent: m.accent,
+                    ratio: m.ratio,
+                    subtitle: m.subtitle,
+                  ))
+              .toList(),
         ),
       const SectionHeader(title: '趋势'),
       _TrendSection(repository: repository, peerId: peerId),
@@ -127,16 +142,20 @@ class OverviewPage extends StatelessWidget {
         state: media,
         busy: busy,
         onPrev: canControl
-            ? () => _dispatch(context, repository, peerId, DeviceCommand.mediaPrevious)
+            ? () => _dispatch(
+                context, repository, peerId, DeviceCommand.mediaPrevious)
             : null,
         onPlayPause: canControl
-            ? () => _dispatch(context, repository, peerId, DeviceCommand.mediaPlayPause)
+            ? () => _dispatch(
+                context, repository, peerId, DeviceCommand.mediaPlayPause)
             : null,
         onNext: canControl
-            ? () => _dispatch(context, repository, peerId, DeviceCommand.mediaNext)
+            ? () =>
+                _dispatch(context, repository, peerId, DeviceCommand.mediaNext)
             : null,
         onMute: canControl
-            ? () => _dispatch(context, repository, peerId, DeviceCommand.mediaMuteToggle)
+            ? () => _dispatch(
+                context, repository, peerId, DeviceCommand.mediaMuteToggle)
             : null,
       ),
       const SectionHeader(title: '快捷动作'),
@@ -164,13 +183,15 @@ class OverviewPage extends StatelessWidget {
       QuickActionPanel(
         actions: repository.quickActions,
         onShortcut: canControl
-            ? (chord) => _dispatch(
-                context, repository, peerId, DeviceCommand.sendShortcut,
-                {'chord': chord.toJson()})
+            ? (chord) => _dispatch(context, repository, peerId,
+                DeviceCommand.sendShortcut, {'chord': chord.toJson()})
             : null,
         onQuickAction: canControl
             ? (action) => _dispatch(
-                context, repository, peerId, DeviceCommand.runQuickAction,
+                context,
+                repository,
+                peerId,
+                DeviceCommand.runQuickAction,
                 {'actionId': action.id, 'target': action.target})
             : null,
       ),
@@ -244,7 +265,8 @@ class OverviewPage extends StatelessWidget {
     if (!context.mounted) return;
     final message = _receiptMessage(receipt);
     if (message != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -368,7 +390,8 @@ class DevicesPage extends StatelessWidget {
                 children: [
                   Icon(
                     peer.online ? Icons.devices : Icons.devices_outlined,
-                    color: peer.online ? DSTheme.success : DSTheme.textSecondary,
+                    color:
+                        peer.online ? DSTheme.success : DSTheme.textSecondary,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -449,9 +472,11 @@ class FilesPage extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(t.name,
-                                  style: Theme.of(context).textTheme.titleMedium),
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
                               Text(t.status.name,
-                                  style: Theme.of(context).textTheme.labelSmall),
+                                  style:
+                                      Theme.of(context).textTheme.labelSmall),
                             ],
                           ),
                         ),
@@ -652,7 +677,8 @@ class _BluetoothRow extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.bluetooth,
-              color: device.connected ? DSTheme.primary : DSTheme.textSecondary),
+              color:
+                  device.connected ? DSTheme.primary : DSTheme.textSecondary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -666,7 +692,8 @@ class _BluetoothRow extends StatelessWidget {
           ),
           Text(device.connected ? '已连接' : '未连接',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: device.connected ? DSTheme.success : DSTheme.textSecondary,
+                color:
+                    device.connected ? DSTheme.success : DSTheme.textSecondary,
               )),
         ],
       ),
@@ -687,11 +714,31 @@ class _LinkBanner extends StatelessWidget {
 
     final theme = Theme.of(context);
     final (Color color, IconData icon, String text) = switch (status) {
-      MeshLinkStatus.connecting => (DSTheme.primary, Icons.cloud_sync_outlined, '正在连接中继…'),
-      MeshLinkStatus.online => (DSTheme.success, Icons.cloud_done_outlined, '链路在线'),
-      MeshLinkStatus.offline => (DSTheme.peach, Icons.cloud_off_outlined, '离线，等待自动重连'),
-      MeshLinkStatus.error => (DSTheme.danger, Icons.error_outline, repository.linkError ?? '连接失败'),
-      MeshLinkStatus.disconnected => (DSTheme.textSecondary, Icons.cloud_outlined, '未连接'),
+      MeshLinkStatus.connecting => (
+          DSTheme.primary,
+          Icons.cloud_sync_outlined,
+          '正在连接中继…'
+        ),
+      MeshLinkStatus.online => (
+          DSTheme.success,
+          Icons.cloud_done_outlined,
+          '链路在线'
+        ),
+      MeshLinkStatus.offline => (
+          DSTheme.peach,
+          Icons.cloud_off_outlined,
+          '离线，等待自动重连'
+        ),
+      MeshLinkStatus.error => (
+          DSTheme.danger,
+          Icons.error_outline,
+          repository.linkError ?? '连接失败'
+        ),
+      MeshLinkStatus.disconnected => (
+          DSTheme.textSecondary,
+          Icons.cloud_outlined,
+          '未连接'
+        ),
     };
     final isBusy = status == MeshLinkStatus.connecting;
     final isError = status == MeshLinkStatus.error;
@@ -742,7 +789,8 @@ class _EmptyHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          const Icon(Icons.info_outline, size: 18, color: DSTheme.textSecondary),
+          const Icon(Icons.info_outline,
+              size: 18, color: DSTheme.textSecondary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(text, style: Theme.of(context).textTheme.bodyMedium),

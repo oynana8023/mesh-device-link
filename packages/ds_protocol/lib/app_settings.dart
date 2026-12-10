@@ -55,8 +55,9 @@ class AppSettings {
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
         autoStart: json['autoStart'] as bool? ?? false,
-        sharedDirs:
-            (json['sharedDirs'] as List? ?? []).map((e) => e as String).toList(),
+        sharedDirs: (json['sharedDirs'] as List? ?? [])
+            .map((e) => e as String)
+            .toList(),
         clipboardSync: json['clipboardSync'] as bool? ?? false,
         notifySync: json['notifySync'] as bool? ?? false,
         telemetryShare: json['telemetryShare'] as bool? ?? true,

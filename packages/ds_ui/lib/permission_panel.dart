@@ -101,10 +101,8 @@ class PermissionPanel extends StatelessWidget {
 
   String _riskHint(PermissionLevel level) => switch (level) {
         PermissionLevel.basic => '不会放行任何控制能力。',
-        PermissionLevel.standard =>
-          '不含摄像头、外设复用、锁屏注销、输入注入与进程控制。',
-        PermissionLevel.full =>
-          '将放行电源、会话、输入、进程、外设、摄像头、剪贴板与通知读取等敏感项；远程关机始终禁止。',
+        PermissionLevel.standard => '不含摄像头、外设复用、锁屏注销、输入注入与进程控制。',
+        PermissionLevel.full => '将放行电源、会话、输入、进程、外设、摄像头、剪贴板与通知读取等敏感项；远程关机始终禁止。',
       };
 }
 

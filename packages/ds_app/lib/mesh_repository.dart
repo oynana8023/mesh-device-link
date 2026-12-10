@@ -167,7 +167,8 @@ class MeshRepository extends ChangeNotifier {
 
   /// 新增或更新对端会话。
   void upsertPeer(PeerSession session) {
-    final index = _peers.indexWhere((p) => p.device.deviceId == session.device.deviceId);
+    final index =
+        _peers.indexWhere((p) => p.device.deviceId == session.device.deviceId);
     if (index >= 0) {
       _peers[index] = session;
     } else {
@@ -251,7 +252,8 @@ class MeshRepository extends ChangeNotifier {
   /// 推送一条遥测快照（同时写入短时历史缓冲）。
   void pushTelemetry(TelemetryPacket packet) {
     _metrics[packet.deviceId] = packet.metrics;
-    final buffer = _history.putIfAbsent(packet.deviceId, () => TelemetryHistoryBuffer());
+    final buffer =
+        _history.putIfAbsent(packet.deviceId, () => TelemetryHistoryBuffer());
     buffer.addMetrics(packet.metrics, packet.timestamp);
     notifyListeners();
   }
@@ -487,7 +489,8 @@ class MeshRepository extends ChangeNotifier {
             .sendCommand(command, args)
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
-        return CommandReceipt.failed(CommandError.timeout, '回执超时（10 秒），对端可能无响应');
+        return CommandReceipt.failed(
+            CommandError.timeout, '回执超时（10 秒），对端可能无响应');
       } catch (e) {
         return CommandReceipt.failed(CommandError.failed, '执行异常：$e');
       }

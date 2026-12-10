@@ -23,8 +23,7 @@ void main() {
 
   test('clear 清空全部历史', () {
     final buffer = TelemetryHistoryBuffer();
-    buffer.addMetrics(
-        [const TelemetryMetric(key: 'cpu.usage', value: 10)], 1);
+    buffer.addMetrics([const TelemetryMetric(key: 'cpu.usage', value: 10)], 1);
     buffer.clear();
     expect(buffer.series('cpu.usage').points, isEmpty);
   });

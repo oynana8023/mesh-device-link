@@ -51,13 +51,15 @@ class PeerSession {
   factory PeerSession.fromJson(Map<String, dynamic> json) => PeerSession(
         device: PeerDevice.fromJson(json['device'] as Map<String, dynamic>),
         capability: json['capability'] is Map<String, dynamic>
-            ? DeviceCapability.fromJson(json['capability'] as Map<String, dynamic>)
+            ? DeviceCapability.fromJson(
+                json['capability'] as Map<String, dynamic>)
             : null,
         status: ConnectionStatus.values.byName(
           json['status'] as String? ?? ConnectionStatus.disconnected.name,
         ),
         peripheral: json['peripheral'] is Map<String, dynamic>
-            ? PeripheralSession.fromJson(json['peripheral'] as Map<String, dynamic>)
+            ? PeripheralSession.fromJson(
+                json['peripheral'] as Map<String, dynamic>)
             : null,
         lastHeartbeatAt: json['lastHeartbeatAt'] as int?,
       );
