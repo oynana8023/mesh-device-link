@@ -1,4 +1,5 @@
 import 'channel.dart';
+import 'enum_decode.dart';
 import 'permission.dart';
 
 /// 设备类型（首发：Windows + Android）
@@ -46,12 +47,14 @@ class DeviceInfo {
       };
 
   factory DeviceInfo.fromJson(Map<String, dynamic> json) => DeviceInfo(
-        deviceId: json['deviceId'] as String,
-        displayName: json['displayName'] as String? ?? '',
-        type: DeviceType.values.byName(
-          json['type'] as String? ?? DeviceType.unknown.name,
+        deviceId: asStringOrEmpty(json['deviceId']),
+        displayName: asStringOrEmpty(json['displayName']),
+        type: decodeEnum(
+          DeviceType.values,
+          asStringOrNull(json['type']),
+          DeviceType.unknown,
         ),
-        systemVersion: json['systemVersion'] as String? ?? '',
+        systemVersion: asStringOrEmpty(json['systemVersion']),
       );
 }
 
@@ -117,17 +120,28 @@ class PeerDevice {
       };
 
   factory PeerDevice.fromJson(Map<String, dynamic> json) => PeerDevice(
-        deviceId: json['deviceId'] as String,
-        info: DeviceInfo.fromJson(json['info'] as Map<String, dynamic>),
-        online: json['online'] as bool? ?? false,
+        deviceId: asStringOrEmpty(json['deviceId']),
+        info: json['info'] is Map<String, dynamic>
+            ? DeviceInfo.fromJson(json['info'] as Map<String, dynamic>)
+            : DeviceInfo(
+                deviceId: '',
+                displayName: '',
+                type: DeviceType.unknown,
+                systemVersion: '',
+              ),
+        online: asBoolOr(json['online'], false),
         permissions: json['permissions'] is Map<String, dynamic>
             ? PermissionSet.fromJson(
                 json['permissions'] as Map<String, dynamic>)
             : PermissionSet.defaults(),
-        lastHeartbeatAt: json['lastHeartbeatAt'] as int?,
-        channel: ChannelMode.values.byName(
-          json['channel'] as String? ?? ChannelMode.unknown.name,
+        lastHeartbeatAt: json['lastHeartbeatAt'] is num
+            ? (json['lastHeartbeatAt'] as num).toInt()
+            : null,
+        channel: decodeEnum(
+          ChannelMode.values,
+          asStringOrNull(json['channel']),
+          ChannelMode.unknown,
         ),
-        address: json['address'] as String?,
+        address: asStringOrNull(json['address']),
       );
 }

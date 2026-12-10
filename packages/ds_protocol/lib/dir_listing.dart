@@ -1,4 +1,5 @@
 import 'file_entry.dart';
+import 'enum_decode.dart';
 
 /// 某个目录的浏览清单（只读）。
 class DirListing {
@@ -24,10 +25,11 @@ class DirListing {
       };
 
   factory DirListing.fromJson(Map<String, dynamic> json) => DirListing(
-        path: json['path'] as String? ?? '/',
-        parent: json['parent'] as String?,
-        entries: (json['entries'] as List? ?? [])
-            .map((e) => FileEntry.fromJson(e as Map<String, dynamic>))
+        path: asStringOrNull(json['path']) ?? '/',
+        parent: asStringOrNull(json['parent']),
+        entries: (json['entries'] is List ? json['entries'] as List : const [])
+            .whereType<Map>()
+            .map((e) => FileEntry.fromJson(e.cast<String, dynamic>()))
             .toList(),
       );
 }

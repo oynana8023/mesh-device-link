@@ -1,4 +1,6 @@
 /// 本机应用设置（端侧持久化，默认最小授权）。
+import 'enum_decode.dart';
+
 class AppSettings {
   /// 是否开机自启：默认关闭，由用户在设置中决定。
   final bool autoStart;
@@ -61,14 +63,15 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        autoStart: json['autoStart'] as bool? ?? false,
-        sharedDirs: (json['sharedDirs'] as List? ?? [])
-            .map((e) => e as String)
-            .toList(),
-        clipboardSync: json['clipboardSync'] as bool? ?? false,
-        notifySync: json['notifySync'] as bool? ?? false,
-        telemetryShare: json['telemetryShare'] as bool? ?? true,
-        discoverable: json['discoverable'] as bool? ?? true,
-        relayBaseUrl: json['relayBaseUrl'] as String? ?? '',
+        autoStart: asBoolOr(json['autoStart'], false),
+        sharedDirs:
+            (json['sharedDirs'] is List ? json['sharedDirs'] as List : const [])
+                .whereType<String>()
+                .toList(),
+        clipboardSync: asBoolOr(json['clipboardSync'], false),
+        notifySync: asBoolOr(json['notifySync'], false),
+        telemetryShare: asBoolOr(json['telemetryShare'], true),
+        discoverable: asBoolOr(json['discoverable'], true),
+        relayBaseUrl: asStringOrNull(json['relayBaseUrl']) ?? '',
       );
 }

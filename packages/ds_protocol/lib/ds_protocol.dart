@@ -12,6 +12,7 @@ export 'command.dart';
 export 'device_info.dart';
 export 'dir_listing.dart';
 export 'display_info.dart';
+export 'enum_decode.dart';
 export 'file_entry.dart';
 export 'file_transfer.dart';
 export 'history_sample.dart';

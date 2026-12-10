@@ -33,6 +33,29 @@ String _formatValue(double value) => value.truncateToDouble() == value
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
 
+String _bluetoothKindLabel(BluetoothKind kind) => switch (kind) {
+      BluetoothKind.headset => '耳机',
+      BluetoothKind.speaker => '音箱',
+      BluetoothKind.input => '输入设备',
+      BluetoothKind.other => '其他',
+      BluetoothKind.unknown => '未知',
+    };
+
+String _deviceTypeLabel(DeviceType type) => switch (type) {
+      DeviceType.windows => 'Windows 电脑',
+      DeviceType.android => 'Android 手机',
+      DeviceType.unknown => '未知设备',
+    };
+
+String _transferStatusLabel(TransferStatus status) => switch (status) {
+      TransferStatus.queued => '排队中',
+      TransferStatus.transferring => '传输中',
+      TransferStatus.paused => '已暂停',
+      TransferStatus.done => '已完成',
+      TransferStatus.failed => '失败',
+      TransferStatus.canceled => '已取消',
+    };
+
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
       value: _formatValue(m.value),
@@ -76,7 +99,7 @@ class OverviewPage extends StatelessWidget {
             .bluetoothOf(peer.device.deviceId)
             .map((b) => BluetoothData(
                   name: b.name,
-                  kind: b.kind.name,
+                  kind: _bluetoothKindLabel(b.kind),
                   connected: b.connected,
                   batteryPercent: b.batteryPercent,
                 ))
@@ -172,8 +195,8 @@ class OverviewPage extends StatelessWidget {
             const Icon(Icons.touch_app_outlined, color: DSTheme.primary),
             const SizedBox(width: 10),
             Expanded(
-              child: Text('触摸板模式（横屏握持操作）',
-                  style: Theme.of(context).textTheme.titleMedium),
+              child:
+                  Text('触摸板模式', style: Theme.of(context).textTheme.titleMedium),
             ),
             const Icon(Icons.chevron_right, color: DSTheme.textSecondary),
           ],
@@ -427,7 +450,10 @@ class DevicesPage extends StatelessWidget {
                                     style: Theme.of(context)
                                         .textTheme
                                         .titleMedium),
-                                Text(peer.deviceId,
+                                Text(
+                                    peer.info.systemVersion.isEmpty
+                                        ? _deviceTypeLabel(peer.info.type)
+                                        : '${_deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
                                     style:
                                         Theme.of(context).textTheme.labelSmall),
                               ],
@@ -552,7 +578,7 @@ class FilesPage extends StatelessWidget {
                               Text(t.name,
                                   style:
                                       Theme.of(context).textTheme.titleMedium),
-                              Text(t.status.name,
+                              Text(_transferStatusLabel(t.status),
                                   style:
                                       Theme.of(context).textTheme.labelSmall),
                             ],
@@ -571,7 +597,10 @@ class FilesPage extends StatelessWidget {
           else
             ...repository.clipboard.map((c) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: ClipboardTile(entry: c),
+                  child: ClipboardTile(
+                    entry: c,
+                    sourceLabel: repository.displayNameOf(c.deviceId),
+                  ),
                 )),
         ],
       ),
@@ -606,7 +635,10 @@ class AlertsPage extends StatelessWidget {
             const SectionHeader(title: '设备通知'),
             ...notifications.map((n) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: NotificationTile(notification: n),
+                  child: NotificationTile(
+                    notification: n,
+                    sourceLabel: repository.displayNameOf(n.deviceId),
+                  ),
                 )),
           ],
           const SectionHeader(title: '告警事件'),
@@ -615,7 +647,10 @@ class AlertsPage extends StatelessWidget {
           else
             ...alerts.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: AlertTile(event: e),
+                  child: AlertTile(
+                    event: e,
+                    sourceLabel: repository.displayNameOf(e.deviceId),
+                  ),
                 )),
         ],
       ),
@@ -634,7 +669,7 @@ class SettingsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SectionHeader(title: '通用'),
+        const SectionHeader(title: '通用'),
         SettingsTile(
           title: '开机自动启动',
           subtitle: '是否随系统启动由你决定；卸载时一并清理',
@@ -661,7 +696,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         SettingsTile(
           title: '剪贴板同步',
-          subtitle: '跨设备共享剪贴板内容（加密通道）',
+          subtitle: '跨设备共享剪贴板内容',
           value: settings.clipboardSync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(clipboardSync: v)),
@@ -863,7 +898,7 @@ class _PairingDialogState extends State<PairingDialog> {
           const SizedBox(height: 4),
           Text(_myCode, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 12),
-          const Text('在在线设备中选择一台发起邀请，等待对端确认：'),
+          const Text('从在线设备中选择一台发起邀请，等待对端确认：'),
           const SizedBox(height: 8),
           if (peers.isEmpty)
             const Text('暂无在线设备，等待局域网 / 中继发现…',
@@ -888,7 +923,7 @@ class _PairingDialogState extends State<PairingDialog> {
                         children: [
                           Text(peer.info.displayName,
                               style: theme.textTheme.titleMedium),
-                          Text(peer.deviceId,
+                          Text(_deviceTypeLabel(peer.info.type),
                               style: theme.textTheme.labelSmall),
                         ],
                       ),
@@ -912,6 +947,7 @@ class _PairingDialogState extends State<PairingDialog> {
               hintText: '6 位数字',
               errorText: _error,
               isDense: true,
+              counter: const SizedBox.shrink(),
             ),
           ),
         ],
@@ -980,7 +1016,7 @@ class _LinkBanner extends StatelessWidget {
       MeshLinkStatus.connecting => (
           DSTheme.primary,
           Icons.cloud_sync_outlined,
-          '正在连接中继…'
+          '正在建立链路…'
         ),
       MeshLinkStatus.online => (
           DSTheme.success,

@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 阈值比较符。
 enum AlertComparator {
   gt,
@@ -60,14 +62,16 @@ class AlertRule {
       };
 
   factory AlertRule.fromJson(Map<String, dynamic> json) => AlertRule(
-        key: json['key'] as String? ?? '',
-        comparator: AlertComparator.values.byName(
-          json['comparator'] as String? ?? AlertComparator.gt.name,
+        key: asStringOrEmpty(json['key']),
+        comparator: decodeEnum(
+          AlertComparator.values,
+          asStringOrNull(json['comparator']),
+          AlertComparator.gt,
         ),
-        threshold: (json['threshold'] as num? ?? 0).toDouble(),
-        enabled: json['enabled'] as bool? ?? true,
-        message: json['message'] as String? ?? '',
-        cooldownMs: (json['cooldownMs'] as num? ?? 300000).toInt(),
+        threshold: asNumOr(json['threshold'], 0).toDouble(),
+        enabled: asBoolOr(json['enabled'], true),
+        message: asStringOrNull(json['message']) ?? '',
+        cooldownMs: asNumOr(json['cooldownMs'], 300000).toInt(),
       );
 }
 
@@ -99,13 +103,16 @@ class AlertEvent {
       };
 
   factory AlertEvent.fromJson(Map<String, dynamic> json) => AlertEvent(
-        timestamp: (json['timestamp'] as num? ?? 0).toInt(),
-        deviceId: json['deviceId'] as String? ?? '',
-        key: json['key'] as String? ?? '',
-        level: AlertLevel.values.byName(
-          json['level'] as String? ?? AlertLevel.info.name,
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        deviceId: asStringOrNull(json['deviceId']) ?? '',
+        key: asStringOrEmpty(json['key']),
+        level: decodeEnum(
+          AlertLevel.values,
+          asStringOrNull(json['level']),
+          AlertLevel.info,
         ),
-        message: json['message'] as String? ?? '',
-        value: (json['value'] as num?)?.toDouble(),
+        message: asStringOrNull(json['message']) ?? '',
+        value:
+            (json['value'] is num ? (json['value'] as num).toDouble() : null),
       );
 }

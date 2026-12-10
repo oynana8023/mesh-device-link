@@ -8,12 +8,21 @@ import 'glass_panel.dart';
 class AlertTile extends StatelessWidget {
   final AlertEvent event;
 
-  const AlertTile({super.key, required this.event});
+  /// 设备展示名；为空时回落内部 deviceId。
+  final String? sourceLabel;
+
+  const AlertTile({super.key, required this.event, this.sourceLabel});
 
   Color get _color => switch (event.level) {
         AlertLevel.info => DSTheme.primary,
         AlertLevel.warning => DSTheme.warning,
         AlertLevel.critical => DSTheme.danger,
+      };
+
+  String get _levelLabel => switch (event.level) {
+        AlertLevel.info => '信息',
+        AlertLevel.warning => '警告',
+        AlertLevel.critical => '严重',
       };
 
   String _formatTime(int ms) {
@@ -44,7 +53,7 @@ class AlertTile extends StatelessWidget {
                 Text(event.message, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 2),
                 Text(
-                  '${event.deviceId} · ${_formatTime(event.timestamp)}',
+                  '${sourceLabel ?? event.deviceId} · ${_formatTime(event.timestamp)}',
                   style: theme.textTheme.labelSmall,
                 ),
               ],
@@ -57,7 +66,7 @@ class AlertTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              event.level.name,
+              _levelLabel,
               style: theme.textTheme.labelSmall?.copyWith(color: _color),
             ),
           ),

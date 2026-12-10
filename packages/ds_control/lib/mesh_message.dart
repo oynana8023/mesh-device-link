@@ -81,8 +81,8 @@ Map<String, dynamic> buildAckPayload(
   }
   final receipt = CommandReceipt(
     success: rawReceipt['success'] == true,
-    errorCode: rawReceipt['errorCode'] as String?,
-    message: rawReceipt['message'] as String?,
+    errorCode: asStringOrNull(rawReceipt['errorCode']),
+    message: asStringOrNull(rawReceipt['message']),
   );
   return (requestId, receipt);
 }

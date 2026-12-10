@@ -67,9 +67,9 @@ class DesktopSensorCollector implements SensorCollector {
     return raw
         .whereType<Map>()
         .map((p) {
-          final name = p['name'] as String? ?? '';
-          final pid = p['pid'] as int?;
-          final foreground = p['foreground'] as bool? ?? false;
+          final name = asStringOrEmpty(p['name']);
+          final pid = p['pid'] is num ? (p['pid'] as num).toInt() : null;
+          final foreground = asBoolOr(p['foreground'], false);
           return ProcessEntry(
             name: name,
             pid: pid,

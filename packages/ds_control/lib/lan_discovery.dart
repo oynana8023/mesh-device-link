@@ -129,7 +129,7 @@ class LanDiscovery {
     } catch (_) {
       return null;
     }
-    final peerId = body['deviceId'] as String?;
+    final peerId = asStringOrNull(body['deviceId']);
     if (peerId == null || peerId == selfId) return null;
     if (body['type'] != 'announce') return null;
 
@@ -139,7 +139,7 @@ class LanDiscovery {
         : <String, dynamic>{};
     infoMap['deviceId'] = peerId;
     final ts =
-        (body['ts'] as num? ?? DateTime.now().millisecondsSinceEpoch).toInt();
+        asNumOr(body['ts'], DateTime.now().millisecondsSinceEpoch).toInt();
     return PeerDevice(
       deviceId: peerId,
       info: DeviceInfo.fromJson(infoMap),

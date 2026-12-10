@@ -68,7 +68,10 @@ class PeripheralCard extends StatelessWidget {
               ],
             ),
           ),
-          DSToggle(value: active && available, onChanged: onToggle ?? (_) {}),
+          DSToggle(
+            value: active && available,
+            onChanged: available ? onToggle : null,
+          ),
         ],
       ),
     );

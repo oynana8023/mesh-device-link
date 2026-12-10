@@ -33,10 +33,12 @@ bool relayPeerIsOnline(Map<String, dynamic> entry, int? lastSeen) {
 PeerDevice peerDeviceFromRelay(Map<String, dynamic> entry) {
   final info = entry['info'];
   final baseInfo = info is Map<String, dynamic> ? info : <String, dynamic>{};
-  final deviceId =
-      entry['deviceId'] as String? ?? baseInfo['deviceId'] as String? ?? '';
-  final lastSeen = entry['lastSeen'] as int?;
-  // DeviceInfo.fromJson 的 deviceId 为非空强转，这里补齐兜底标识。
+  final deviceId = asStringOrNull(entry['deviceId']) ??
+      asStringOrNull(baseInfo['deviceId']) ??
+      '';
+  final lastSeen =
+      entry['lastSeen'] is num ? (entry['lastSeen'] as num).toInt() : null;
+  // 补齐设备标识，确保身份信息在反序列化前已有兜底值。
   final infoMap = <String, dynamic>{...baseInfo, 'deviceId': deviceId};
   return PeerDevice.fromJson({
     'deviceId': deviceId,
@@ -165,7 +167,8 @@ class RelayClient {
     final list = res['peers'];
     if (list is! List) return const [];
     return list
-        .map((e) => peerDeviceFromRelay(e as Map<String, dynamic>))
+        .map((e) => peerDeviceFromRelay(
+            e is Map<String, dynamic> ? e : <String, dynamic>{}))
         .toList();
   }
 

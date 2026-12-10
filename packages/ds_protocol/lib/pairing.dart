@@ -1,4 +1,5 @@
 import 'device_info.dart';
+import 'enum_decode.dart';
 
 /// 配对请求状态。
 enum PairingStatus {
@@ -55,16 +56,20 @@ class PairingRequest {
       };
 
   factory PairingRequest.fromJson(Map<String, dynamic> json) => PairingRequest(
-        requestId: json['requestId'] as String? ?? '',
-        peerId: json['peerId'] as String? ?? '',
-        displayName: json['displayName'] as String? ?? '',
-        deviceType: DeviceType.values.byName(
-          json['deviceType'] as String? ?? DeviceType.unknown.name,
+        requestId: asStringOrNull(json['requestId']) ?? '',
+        peerId: asStringOrNull(json['peerId']) ?? '',
+        displayName: asStringOrNull(json['displayName']) ?? '',
+        deviceType: decodeEnum(
+          DeviceType.values,
+          asStringOrNull(json['deviceType']),
+          DeviceType.unknown,
         ),
-        createdAt: (json['createdAt'] as num? ?? 0).toInt(),
-        status: PairingStatus.values.byName(
-          json['status'] as String? ?? PairingStatus.pending.name,
+        createdAt: asNumOr(json['createdAt'], 0).toInt(),
+        status: decodeEnum(
+          PairingStatus.values,
+          asStringOrNull(json['status']),
+          PairingStatus.pending,
         ),
-        channelHint: json['channelHint'] as String? ?? 'unknown',
+        channelHint: asStringOrNull(json['channelHint']) ?? 'unknown',
       );
 }

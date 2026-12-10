@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 外设复用角色：手机（或任一端）作为另一端的外置设备。
 enum PeripheralRole {
   /// 外置摄像头（视频流回传）。
@@ -37,11 +39,13 @@ class PeripheralCapability {
 
   factory PeripheralCapability.fromJson(Map<String, dynamic> json) =>
       PeripheralCapability(
-        role: PeripheralRole.values.byName(
-          json['role'] as String? ?? PeripheralRole.camera.name,
+        role: decodeEnum(
+          PeripheralRole.values,
+          asStringOrNull(json['role']),
+          PeripheralRole.camera,
         ),
-        available: json['available'] as bool? ?? false,
-        note: json['note'] as String?,
+        available: asBoolOr(json['available'], false),
+        note: asStringOrNull(json['note']),
       );
 }
 
@@ -93,12 +97,16 @@ class PeripheralSession {
 
   factory PeripheralSession.fromJson(Map<String, dynamic> json) =>
       PeripheralSession(
-        sessionId: json['sessionId'] as String? ?? '',
-        role: PeripheralRole.values.byName(
-          json['role'] as String? ?? PeripheralRole.camera.name,
+        sessionId: asStringOrNull(json['sessionId']) ?? '',
+        role: decodeEnum(
+          PeripheralRole.values,
+          asStringOrNull(json['role']),
+          PeripheralRole.camera,
         ),
-        active: json['active'] as bool? ?? false,
-        peerId: json['peerId'] as String?,
-        startedAt: json['startedAt'] as int?,
+        active: asBoolOr(json['active'], false),
+        peerId: asStringOrNull(json['peerId']),
+        startedAt: (json['startedAt'] is num
+            ? (json['startedAt'] as num).toInt()
+            : null),
       );
 }

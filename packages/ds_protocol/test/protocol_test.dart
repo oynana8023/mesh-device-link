@@ -394,4 +394,122 @@ void main() {
       expect(PairingCode.isValid(' 048213 '), true);
     });
   });
+
+  group('枚举安全解码', () {
+    test('缺失或未知枚举名回落默认值，不抛异常', () {
+      expect(
+        decodeEnum(Permission.values, null, Permission.viewTelemetry),
+        Permission.viewTelemetry,
+      );
+      expect(
+        decodeEnum(
+            Permission.values, 'not-a-permission', Permission.viewTelemetry),
+        Permission.viewTelemetry,
+      );
+      expect(
+        decodeEnum(
+            Permission.values, 'readNotification', Permission.viewTelemetry),
+        Permission.readNotification,
+      );
+    });
+
+    test('权限集合反序列化过滤未知权限名', () {
+      final set = PermissionSet.fromJson({
+        'permissions': [
+          'controlPhoneFlash',
+          'bogus.permission',
+          'readNotification'
+        ],
+      });
+      expect(set.contains(Permission.controlPhoneFlash), true);
+      expect(set.contains(Permission.readNotification), true);
+      expect(set.values.length, 2);
+    });
+
+    test('能力声明反序列化过滤未知命令与角色', () {
+      final cap = DeviceCapability.fromJson({
+        'supportedMetrics': ['cpu.usage'],
+        'supportedCommands': ['volumeSet', 'bogusCommand'],
+        'peripheralRoles': ['camera', 'bogusRole'],
+        'features': ['clipboard'],
+      });
+      expect(cap.supportsCommand(DeviceCommand.volumeSet), true);
+      expect(cap.supportedCommands.length, 1);
+      expect(cap.peripheralRoles.length, 1);
+    });
+
+    test('媒体状态静音态往返序列化，旧数据缺字段回落 false', () {
+      const state = MediaState(playing: true, muted: true, title: '曲目');
+      final restored = MediaState.fromJson(state.toJson());
+      expect(restored.muted, true);
+      expect(restored.title, '曲目');
+
+      final legacy = MediaState.fromJson({'playing': false});
+      expect(legacy.muted, false);
+    });
+
+    test('未知蓝牙 / 通知 / 剪贴板 / 告警级别回落默认', () {
+      final bt = BluetoothDevice.fromJson({'kind': 'nope', 'name': '耳机'});
+      expect(bt.kind, BluetoothKind.unknown);
+
+      final nt = DeviceNotification.fromJson({'kind': 'nope', 'title': 't'});
+      expect(nt.kind, NotificationKind.other);
+
+      final cb = ClipboardEntry.fromJson({'kind': 'nope', 'text': 'x'});
+      expect(cb.kind, ClipboardKind.unknown);
+
+      final ev = AlertEvent.fromJson({'level': 'nope', 'message': 'm'});
+      expect(ev.level, AlertLevel.info);
+    });
+  });
+
+  group('脏数据类型兜底', () {
+    test('信封字段缺失 / 类型不符时回落默认值，不抛异常', () {
+      final packet = Packet.fromJson(<String, dynamic>{
+        'packetType': 123,
+        'deviceId': 456,
+        'timestamp': 'not-a-number',
+        'payload': 789,
+      });
+      expect(packet.deviceId, '');
+      expect(packet.timestamp, 0);
+      expect(packet.payload, isEmpty);
+    });
+
+    test('遥测信封过滤非 Map 指标项，数值缺失回落 0', () {
+      final telemetry = TelemetryPacket.fromJson(<String, dynamic>{
+        'deviceId': 7,
+        'timestamp': 'x',
+        'metrics': [
+          {'key': 'cpu.usage', 'value': 55},
+          'not-a-map',
+          99,
+        ],
+      });
+      expect(telemetry.deviceId, '');
+      expect(telemetry.timestamp, 0);
+      expect(telemetry.metrics.length, 1);
+      expect(telemetry.metrics.first.key, 'cpu.usage');
+    });
+
+    test('对端设备身份缺失时兜底为未知设备', () {
+      final peer = PeerDevice.fromJson(<String, dynamic>{
+        'deviceId': 1,
+        'online': 'yes',
+      });
+      expect(peer.deviceId, '');
+      expect(peer.info.type, DeviceType.unknown);
+      expect(peer.online, false);
+    });
+
+    test('文件条目字段缺失回落空串与默认值', () {
+      final entry = FileEntry.fromJson(<String, dynamic>{
+        'name': 1,
+        'path': null,
+      });
+      expect(entry.name, '');
+      expect(entry.path, '');
+      expect(entry.isDir, false);
+    });
+  });
 }

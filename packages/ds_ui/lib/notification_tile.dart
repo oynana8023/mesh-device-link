@@ -8,7 +8,11 @@ import 'glass_panel.dart';
 class NotificationTile extends StatelessWidget {
   final DeviceNotification notification;
 
-  const NotificationTile({super.key, required this.notification});
+  /// 设备展示名；为空时回落内部 deviceId。
+  final String? sourceLabel;
+
+  const NotificationTile(
+      {super.key, required this.notification, this.sourceLabel});
 
   IconData get _icon => switch (notification.kind) {
         NotificationKind.message => Icons.chat_bubble_outline,
@@ -67,7 +71,8 @@ class NotificationTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis),
                 ],
                 const SizedBox(height: 2),
-                Text('${notification.appName} · ${notification.deviceId}',
+                Text(
+                    '${notification.appName} · ${sourceLabel ?? notification.deviceId}',
                     style: theme.textTheme.labelSmall),
               ],
             ),

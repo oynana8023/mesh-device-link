@@ -1,4 +1,5 @@
 import 'command.dart';
+import 'enum_decode.dart';
 
 /// 权限位枚举，与 docs/08-security-permission-model.md 一一对应。
 ///
@@ -217,9 +218,11 @@ class PermissionSet {
       };
 
   factory PermissionSet.fromJson(Map<String, dynamic> json) {
-    final list = (json['permissions'] as List? ?? [])
-        .map((e) => Permission.values.byName(e as String))
-        .toSet();
+    final list =
+        (json['permissions'] is List ? json['permissions'] as List : const [])
+            .map((e) => decodeEnumOrNull(Permission.values, e))
+            .whereType<Permission>()
+            .toSet();
     return PermissionSet._(list);
   }
 

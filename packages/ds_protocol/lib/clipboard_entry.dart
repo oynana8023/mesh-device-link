@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 剪贴板内容类型。
 enum ClipboardKind { text, image, link, unknown }
 
@@ -55,13 +57,15 @@ class ClipboardEntry {
       };
 
   factory ClipboardEntry.fromJson(Map<String, dynamic> json) => ClipboardEntry(
-        timestamp: (json['timestamp'] as num? ?? 0).toInt(),
-        deviceId: json['deviceId'] as String? ?? '',
-        kind: ClipboardKind.values.byName(
-          json['kind'] as String? ?? ClipboardKind.unknown.name,
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        deviceId: asStringOrNull(json['deviceId']) ?? '',
+        kind: decodeEnum(
+          ClipboardKind.values,
+          asStringOrNull(json['kind']),
+          ClipboardKind.unknown,
         ),
-        text: json['text'] as String?,
-        imageRef: json['imageRef'] as String?,
-        preview: json['preview'] as String?,
+        text: asStringOrNull(json['text']),
+        imageRef: asStringOrNull(json['imageRef']),
+        preview: asStringOrNull(json['preview']),
       );
 }

@@ -55,11 +55,7 @@ class DashboardView extends StatelessWidget {
         ),
         body: LayoutBuilder(
           builder: (context, constraints) {
-            final crossCount = constraints.maxWidth > 900
-                ? 3
-                : constraints.maxWidth > 560
-                    ? 2
-                    : 2;
+            final crossCount = constraints.maxWidth > 900 ? 3 : 2;
             return SingleChildScrollView(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -111,7 +107,7 @@ class DashboardView extends StatelessWidget {
                         )),
                   SectionHeader(title: '已配对设备'),
                   if (peers.isEmpty)
-                    const _EmptyHint(text: '还没有已配对设备，点击右上角扫码或输入配对码')
+                    const _EmptyHint(text: '还没有已配对设备，输入配对码把其他设备加入网格')
                   else
                     ...peers.map((p) => Padding(
                           padding: const EdgeInsets.only(bottom: 12),

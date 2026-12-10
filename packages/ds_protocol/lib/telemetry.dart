@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 单条遥测指标。
 ///
 /// 平台不支持的指标不上报；禁止用估算值伪装真实读数。
@@ -30,10 +32,10 @@ class TelemetryMetric {
 
   factory TelemetryMetric.fromJson(Map<String, dynamic> json) =>
       TelemetryMetric(
-        key: json['key'] as String,
-        value: (json['value'] as num).toDouble(),
-        unit: json['unit'] as String?,
-        label: json['label'] as String?,
+        key: asStringOrEmpty(json['key']),
+        value: asNumOr(json['value'], 0).toDouble(),
+        unit: asStringOrNull(json['unit']),
+        label: asStringOrNull(json['label']),
       );
 }
 
@@ -59,10 +61,11 @@ class TelemetryPacket {
 
   factory TelemetryPacket.fromJson(Map<String, dynamic> json) =>
       TelemetryPacket(
-        deviceId: json['deviceId'] as String,
-        timestamp: json['timestamp'] as int,
-        metrics: (json['metrics'] as List? ?? [])
-            .map((e) => TelemetryMetric.fromJson(e as Map<String, dynamic>))
+        deviceId: asStringOrEmpty(json['deviceId']),
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        metrics: (json['metrics'] is List ? json['metrics'] as List : const [])
+            .whereType<Map>()
+            .map((e) => TelemetryMetric.fromJson(e.cast<String, dynamic>()))
             .toList(),
       );
 }

@@ -1,4 +1,6 @@
 /// 历史采样：端侧环形缓冲中的一个数据点。
+import 'enum_decode.dart';
+
 class HistoryPoint {
   /// Unix 毫秒时间戳。
   final int timestamp;
@@ -14,8 +16,8 @@ class HistoryPoint {
       };
 
   factory HistoryPoint.fromJson(Map<String, dynamic> json) => HistoryPoint(
-        timestamp: (json['timestamp'] as num? ?? 0).toInt(),
-        value: (json['value'] as num? ?? 0).toDouble(),
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        value: asNumOr(json['value'], 0).toDouble(),
       );
 }
 
@@ -52,11 +54,12 @@ class HistorySeries {
       };
 
   factory HistorySeries.fromJson(Map<String, dynamic> json) => HistorySeries(
-        key: json['key'] as String? ?? '',
-        label: json['label'] as String?,
-        unit: json['unit'] as String?,
-        points: (json['points'] as List? ?? [])
-            .map((e) => HistoryPoint.fromJson(e as Map<String, dynamic>))
+        key: asStringOrNull(json['key']) ?? '',
+        label: asStringOrNull(json['label']),
+        unit: asStringOrNull(json['unit']),
+        points: (json['points'] is List ? json['points'] as List : const [])
+            .whereType<Map>()
+            .map((e) => HistoryPoint.fromJson(e.cast<String, dynamic>()))
             .toList(),
       );
 }

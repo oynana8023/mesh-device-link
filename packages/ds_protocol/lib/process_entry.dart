@@ -1,6 +1,8 @@
 /// 端侧进程 / 应用条目（看板进程列表模型）。
 ///
 /// 只暴露可见、可读的信息；受保护进程不强行读取。
+import 'enum_decode.dart';
+
 class ProcessEntry {
   /// 进程名 / 应用名。
   final String name;
@@ -39,11 +41,11 @@ class ProcessEntry {
       };
 
   factory ProcessEntry.fromJson(Map<String, dynamic> json) => ProcessEntry(
-        name: json['name'] as String? ?? '',
-        pid: json['pid'] as int?,
-        cpuPercent: (json['cpuPercent'] as num? ?? 0).toDouble(),
-        memoryMb: (json['memoryMb'] as num? ?? 0).toDouble(),
-        foreground: json['foreground'] as bool? ?? false,
-        packageName: json['packageName'] as String?,
+        name: asStringOrNull(json['name']) ?? '',
+        pid: (json['pid'] is num ? (json['pid'] as num).toInt() : null),
+        cpuPercent: asNumOr(json['cpuPercent'], 0).toDouble(),
+        memoryMb: asNumOr(json['memoryMb'], 0).toDouble(),
+        foreground: asBoolOr(json['foreground'], false),
+        packageName: asStringOrNull(json['packageName']),
       );
 }

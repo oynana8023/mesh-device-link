@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 蓝牙 / 外设连接条目（看板外设列表模型）。
 enum BluetoothKind {
   headset,
@@ -41,12 +43,16 @@ class BluetoothDevice {
 
   factory BluetoothDevice.fromJson(Map<String, dynamic> json) =>
       BluetoothDevice(
-        name: json['name'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        kind: BluetoothKind.values.byName(
-          json['kind'] as String? ?? BluetoothKind.unknown.name,
+        name: asStringOrNull(json['name']) ?? '',
+        address: asStringOrNull(json['address']) ?? '',
+        kind: decodeEnum(
+          BluetoothKind.values,
+          asStringOrNull(json['kind']),
+          BluetoothKind.unknown,
         ),
-        connected: json['connected'] as bool? ?? false,
-        batteryPercent: json['batteryPercent'] as int?,
+        connected: asBoolOr(json['connected'], false),
+        batteryPercent: (json['batteryPercent'] is num
+            ? (json['batteryPercent'] as num).toInt()
+            : null),
       );
 }

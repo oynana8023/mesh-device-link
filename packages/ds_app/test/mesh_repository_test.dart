@@ -185,6 +185,27 @@ void main() {
     expect(repo.seriesOf('p1', 'cpu.usage').points, isEmpty);
   });
 
+  test('移除对端时一并清理其剪贴板 / 通知 / 告警', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.addClipboard(const ClipboardEntry(
+        timestamp: 1700000000000, deviceId: 'p1', text: 'clip'));
+    repo.addNotification(const DeviceNotification(
+        timestamp: 1700000000000, deviceId: 'p1', appName: '消息', title: '提醒'));
+    repo.addAlert(const AlertEvent(
+        timestamp: 1700000000000,
+        deviceId: 'p1',
+        key: 'cpu.usage',
+        level: AlertLevel.warning,
+        message: '占用偏高'));
+
+    repo.removePeer('p1');
+    expect(repo.clipboard, isEmpty);
+    expect(repo.notifications, isEmpty);
+    expect(repo.alerts, isEmpty);
+  });
+
   test('未注入原生桥接时卸载返回 unsupported 失败', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     final receipt = await repo.uninstallSelf();

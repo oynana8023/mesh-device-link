@@ -154,10 +154,11 @@ class AndroidSensorCollector implements SensorCollector {
     return raw
         .whereType<Map>()
         .map((p) {
-          final name = p['name'] as String? ?? '';
-          final pid = p['pid'] as int?;
-          final foreground = p['foreground'] as bool? ?? false;
-          final memoryMb = (p['memoryMb'] as num? ?? 0).toDouble();
+          final name = asStringOrEmpty(p['name']);
+          final pid = p['pid'] is num ? (p['pid'] as num).toInt() : null;
+          final foreground = asBoolOr(p['foreground'], false);
+          final memoryMb = asNumOr(p['memoryMb'], 0).toDouble();
+          final packageName = asStringOrNull(p['packageName']);
           return ProcessEntry(
             name: name,
             pid: pid,
@@ -165,6 +166,7 @@ class AndroidSensorCollector implements SensorCollector {
             cpuPercent: 0,
             memoryMb: memoryMb,
             foreground: foreground,
+            packageName: packageName,
           );
         })
         .where((p) => p.name.isNotEmpty)
@@ -186,15 +188,19 @@ class AndroidSensorCollector implements SensorCollector {
     return raw
         .whereType<Map>()
         .map((p) {
-          final name = p['name'] as String? ?? '';
-          final address = p['address'] as String? ?? '';
-          final kind = _kindFromString(p['kind'] as String?);
-          final connected = p['connected'] as bool? ?? false;
+          final name = asStringOrEmpty(p['name']);
+          final address = asStringOrEmpty(p['address']);
+          final kind = _kindFromString(asStringOrNull(p['kind']));
+          final connected = asBoolOr(p['connected'], false);
+          final batteryPercent = p['batteryPercent'] is num
+              ? (p['batteryPercent'] as num).toInt()
+              : null;
           return BluetoothDevice(
             name: name,
             address: address,
             kind: kind,
             connected: connected,
+            batteryPercent: batteryPercent,
           );
         })
         .where((d) => d.address.isNotEmpty)

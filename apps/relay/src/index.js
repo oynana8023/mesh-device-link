@@ -175,12 +175,13 @@ const server = http.createServer(async (req, res) => {
     // 下发信令 / 中继消息到对端收件箱
     if (req.method === 'POST' && (pathname === '/signal' || pathname === '/relay')) {
       const body = await readBody(req);
-      const { from, to, payload, kind } = body;
+      const bodyObj = body || {};
+      const { from, to, payload, kind } = bodyObj;
       if (!from || !to) return sendJson(res, 400, { error: 'from/to required' });
       const delivered = deliver(to, {
         from,
         kind: kind || (pathname === '/relay' ? 'relay' : 'signal'),
-        payload: payload ?? body.data,
+        payload: payload ?? bodyObj.data,
         at: Date.now(),
       });
       return sendJson(res, 200, { ok: true, delivered });

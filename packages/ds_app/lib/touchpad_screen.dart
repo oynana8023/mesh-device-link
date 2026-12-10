@@ -144,7 +144,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
   }
 }
 
-/// 触控板占位区：点按 / 双指右键 / 移动 / 拖拽 / 滚轮手势预留。
+/// 触控板占位区：左键点按 / 右键点按 / 移动 / 拖拽 / 滚轮手势预留。
 class _TouchpadArea extends StatelessWidget {
   final Offset pointer;
   final bool enabled;
@@ -190,7 +190,7 @@ class _TouchpadArea extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     const Text(
-                      '滑动控制指针 · 点按左键\n双指点按右键 · 双指滚动',
+                      '滑动控制指针 · 点按左键\n右键点按 · 滚轮滚动',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: DSTheme.textSecondary),
                     ),
@@ -306,7 +306,7 @@ class _PortraitHint extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '触摸板模式建议横屏握持，横屏下触控区与控制列左右铺开。',
+              '触摸板模式建议横屏使用，横屏下触控区与控制列左右铺开。',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),

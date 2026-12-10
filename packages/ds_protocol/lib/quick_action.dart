@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 快捷动作类型。
 enum QuickActionKind {
   /// 组合快捷键
@@ -52,11 +54,11 @@ class ShortcutChord {
       };
 
   factory ShortcutChord.fromJson(Map<String, dynamic> json) => ShortcutChord(
-        ctrl: json['ctrl'] as bool? ?? false,
-        alt: json['alt'] as bool? ?? false,
-        shift: json['shift'] as bool? ?? false,
-        meta: json['meta'] as bool? ?? false,
-        key: json['key'] as String? ?? '',
+        ctrl: asBoolOr(json['ctrl'], false),
+        alt: asBoolOr(json['alt'], false),
+        shift: asBoolOr(json['shift'], false),
+        meta: asBoolOr(json['meta'], false),
+        key: asStringOrNull(json['key']) ?? '',
       );
 }
 
@@ -94,15 +96,17 @@ class QuickAction {
       };
 
   factory QuickAction.fromJson(Map<String, dynamic> json) => QuickAction(
-        id: json['id'] as String? ?? '',
-        label: json['label'] as String? ?? '',
-        kind: QuickActionKind.values.byName(
-          json['kind'] as String? ?? QuickActionKind.shortcut.name,
+        id: asStringOrNull(json['id']) ?? '',
+        label: asStringOrNull(json['label']) ?? '',
+        kind: decodeEnum(
+          QuickActionKind.values,
+          asStringOrNull(json['kind']),
+          QuickActionKind.shortcut,
         ),
         shortcut: json['shortcut'] is Map<String, dynamic>
             ? ShortcutChord.fromJson(json['shortcut'] as Map<String, dynamic>)
             : null,
-        target: json['target'] as String?,
-        iconHint: json['iconHint'] as String?,
+        target: asStringOrNull(json['target']),
+        iconHint: asStringOrNull(json['iconHint']),
       );
 }

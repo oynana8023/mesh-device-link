@@ -1,6 +1,8 @@
 /// 对端共享目录中的文件/目录元数据（只读模型）。
 ///
 /// 通道只暴露浏览与复制；删除、移动、重命名、写入、覆盖在协议层禁用。
+import 'enum_decode.dart';
+
 class FileEntry {
   /// 文件名（不含父目录）。
   final String name;
@@ -39,11 +41,13 @@ class FileEntry {
       };
 
   factory FileEntry.fromJson(Map<String, dynamic> json) => FileEntry(
-        name: json['name'] as String,
-        path: json['path'] as String,
-        isDir: json['isDir'] as bool? ?? false,
-        size: json['size'] as int?,
-        modifiedAt: json['modifiedAt'] as int?,
-        mimeType: json['mimeType'] as String?,
+        name: asStringOrEmpty(json['name']),
+        path: asStringOrEmpty(json['path']),
+        isDir: asBoolOr(json['isDir'], false),
+        size: json['size'] is num ? (json['size'] as num).toInt() : null,
+        modifiedAt: json['modifiedAt'] is num
+            ? (json['modifiedAt'] as num).toInt()
+            : null,
+        mimeType: asStringOrNull(json['mimeType']),
       );
 }

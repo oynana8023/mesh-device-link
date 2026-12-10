@@ -1,4 +1,6 @@
 /// 一台显示器的信息（多屏枚举）。
+import 'enum_decode.dart';
+
 class DisplayInfo {
   /// 稳定标识。
   final String id;
@@ -37,11 +39,13 @@ class DisplayInfo {
       };
 
   factory DisplayInfo.fromJson(Map<String, dynamic> json) => DisplayInfo(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        widthPx: (json['widthPx'] as num? ?? 0).toInt(),
-        heightPx: (json['heightPx'] as num? ?? 0).toInt(),
-        primary: json['primary'] as bool? ?? false,
-        brightnessPercent: (json['brightnessPercent'] as num?)?.toDouble(),
+        id: asStringOrNull(json['id']) ?? '',
+        name: asStringOrNull(json['name']) ?? '',
+        widthPx: asNumOr(json['widthPx'], 0).toInt(),
+        heightPx: asNumOr(json['heightPx'], 0).toInt(),
+        primary: asBoolOr(json['primary'], false),
+        brightnessPercent: (json['brightnessPercent'] is num
+            ? (json['brightnessPercent'] as num).toDouble()
+            : null),
       );
 }

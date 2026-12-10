@@ -1,4 +1,5 @@
 import 'command.dart';
+import 'enum_decode.dart';
 import 'peripheral.dart';
 
 /// 一台设备对外声明的能力边界，供控制端决定展示哪些入口。
@@ -36,16 +37,26 @@ class DeviceCapability {
 
   factory DeviceCapability.fromJson(Map<String, dynamic> json) =>
       DeviceCapability(
-        supportedMetrics: (json['supportedMetrics'] as List? ?? [])
-            .map((e) => e as String)
+        supportedMetrics: (json['supportedMetrics'] is List
+                ? json['supportedMetrics'] as List
+                : const [])
+            .whereType<String>()
             .toList(),
-        supportedCommands: (json['supportedCommands'] as List? ?? [])
-            .map((e) => DeviceCommand.values.byName(e as String))
+        supportedCommands: (json['supportedCommands'] is List
+                ? json['supportedCommands'] as List
+                : const [])
+            .map((e) => decodeEnumOrNull(DeviceCommand.values, e))
+            .whereType<DeviceCommand>()
             .toList(),
-        peripheralRoles: (json['peripheralRoles'] as List? ?? [])
-            .map((e) => PeripheralRole.values.byName(e as String))
+        peripheralRoles: (json['peripheralRoles'] is List
+                ? json['peripheralRoles'] as List
+                : const [])
+            .map((e) => decodeEnumOrNull(PeripheralRole.values, e))
+            .whereType<PeripheralRole>()
             .toList(),
         features:
-            (json['features'] as List? ?? []).map((e) => e as String).toList(),
+            (json['features'] is List ? json['features'] as List : const [])
+                .whereType<String>()
+                .toList(),
       );
 }

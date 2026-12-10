@@ -30,3 +30,6 @@ jobs:
 
       - name: 静态分析
         run: melos exec -- flutter analyze
+
+      - name: 单元测试
+        run: melos exec -- flutter test

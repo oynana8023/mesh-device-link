@@ -9,7 +9,15 @@ class ClipboardTile extends StatelessWidget {
   final ClipboardEntry entry;
   final VoidCallback? onTap;
 
-  const ClipboardTile({super.key, required this.entry, this.onTap});
+  /// 设备展示名；为空时回落内部 deviceId。
+  final String? sourceLabel;
+
+  const ClipboardTile({
+    super.key,
+    required this.entry,
+    this.onTap,
+    this.sourceLabel,
+  });
 
   IconData get _icon => switch (entry.kind) {
         ClipboardKind.text => Icons.text_fields,
@@ -54,7 +62,8 @@ class ClipboardTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text('${entry.deviceId} · ${_formatTime(entry.timestamp)}',
+                Text(
+                    '${sourceLabel ?? entry.deviceId} · ${_formatTime(entry.timestamp)}',
                     style: theme.textTheme.labelSmall),
               ],
             ),

@@ -241,6 +241,9 @@ class MeshRepository extends ChangeNotifier {
     _latencyMs.remove(peerId);
     _inFlightByPeer.remove(peerId);
     _lastReceipt.remove(peerId);
+    _clipboard.removeWhere((e) => e.deviceId == peerId);
+    _notifications.removeWhere((e) => e.deviceId == peerId);
+    _alerts.removeWhere((e) => e.deviceId == peerId);
     if (_selectedPeerId == peerId) _selectedPeerId = null;
     notifyListeners();
   }
@@ -412,12 +415,14 @@ class MeshRepository extends ChangeNotifier {
   /// 推送一条对端剪贴板条目。
   void addClipboard(ClipboardEntry entry) {
     _clipboard.insert(0, entry);
+    _capList(_clipboard, _maxInboxEntries);
     notifyListeners();
   }
 
   /// 推送一条对端通知。
   void addNotification(DeviceNotification notification) {
     _notifications.insert(0, notification);
+    _capList(_notifications, _maxInboxEntries);
     notifyListeners();
   }
 
@@ -508,12 +513,21 @@ class MeshRepository extends ChangeNotifier {
 
   void addAlert(AlertEvent event) {
     _alerts.insert(0, event);
+    _capList(_alerts, _maxInboxEntries);
     notifyListeners();
   }
 
   void addAudit(AuditEntry entry) {
     _audits.insert(0, entry);
     notifyListeners();
+  }
+
+  /// 内存内业务清单的最大保留条数；超出后淘汰最旧条目。
+  /// 审计记录属合规留痕，不在此容量限制内。
+  static const int _maxInboxEntries = 200;
+
+  void _capList<T>(List<T> list, int max) {
+    while (list.length > max) list.removeLast();
   }
 
   void loadDir(String peerId, DirListing listing) {
@@ -716,8 +730,8 @@ class MeshRepository extends ChangeNotifier {
 
   /// 处理收件箱消息：按 kind 分发到遥测 / 进程 / 蓝牙 / 命令回执 / 配对 / 能力。
   void _handleInboxMessage(Map<String, dynamic> message) {
-    final from = message['from'] as String?;
-    final kind = message['kind'] as String?;
+    final from = asStringOrNull(message['from']);
+    final kind = asStringOrNull(message['kind']);
     if (from == null || kind == null) return;
     final rawPayload = message['payload'];
     final payload =
@@ -804,6 +818,10 @@ class MeshRepository extends ChangeNotifier {
 
   PermissionSet _permissionsOf(String peerId) =>
       _sessionOf(peerId)?.device.permissions ?? PermissionSet.defaults();
+
+  /// 按设备 ID 查展示名；未在册返回 null（由界面回落内部标识兜底）。
+  String? displayNameOf(String deviceId) =>
+      _sessionOf(deviceId)?.device.info.displayName;
 
   void _handleClipboard(String from, Map<String, dynamic> payload) {
     if (!_permissionsOf(from).contains(Permission.clipboardSync)) {
@@ -896,14 +914,7 @@ class MeshRepository extends ChangeNotifier {
     final (:command, :args, :requestId) = parsed;
 
     // 被控端二次权限校验：本机授予该对端的权限须覆盖命令所需权限。
-    PeerSession? session;
-    for (final p in _peers) {
-      if (p.device.deviceId == from) {
-        session = p;
-        break;
-      }
-    }
-    final perms = session?.device.permissions ?? PermissionSet.defaults();
+    final perms = _permissionsOf(from);
     if (!perms.canRun(command)) {
       final denied = CommandReceipt.failed(
         CommandError.denied,
@@ -959,8 +970,8 @@ class MeshRepository extends ChangeNotifier {
     }
     return CommandReceipt(
       success: result['success'] == true,
-      errorCode: result['errorCode'] as String?,
-      message: result['message'] as String?,
+      errorCode: asStringOrNull(result['errorCode']),
+      message: asStringOrNull(result['message']),
     );
   }
 
@@ -1115,7 +1126,7 @@ class MeshRepository extends ChangeNotifier {
       targetDeviceId: peerId,
       action: command.name,
       permission: commandPermission[command]?.name,
-      result: receipt.success ? AuditResult.success : AuditResult.failed,
+      result: _auditResult(receipt),
       errorCode: receipt.errorCode,
       channel: _channel == null ? 'unconnected' : 'channel',
       summary: receipt.message,
@@ -1132,19 +1143,45 @@ class MeshRepository extends ChangeNotifier {
   Future<CommandReceipt> uninstallSelf() async {
     final bridge = _platformBridge;
     if (bridge == null) {
-      return CommandReceipt.failed(
+      final receipt = CommandReceipt.failed(
         CommandError.unsupported,
         '当前平台卸载流程尚未落地',
       );
+      _auditUninstall(receipt);
+      return receipt;
     }
     try {
       await bridge.invokeMethod<bool>('uninstallApp');
-      return CommandReceipt.ok('已调起系统卸载流程');
+      final receipt = CommandReceipt.ok('已调起系统卸载流程');
+      _auditUninstall(receipt);
+      return receipt;
     } on MissingPluginException {
-      return CommandReceipt.failed(CommandError.unsupported, '原生卸载通道不可用');
+      final receipt =
+          CommandReceipt.failed(CommandError.unsupported, '原生卸载通道不可用');
+      _auditUninstall(receipt);
+      return receipt;
     } on PlatformException catch (e) {
-      return CommandReceipt.failed(CommandError.failed, e.message ?? '卸载触发失败');
+      final receipt =
+          CommandReceipt.failed(CommandError.failed, e.message ?? '卸载触发失败');
+      _auditUninstall(receipt);
+      return receipt;
     }
+  }
+
+  /// 记录本机卸载动作审计；成功记 success，其余失败按回执错误分类。
+  void _auditUninstall(CommandReceipt receipt) {
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'uninstall',
+      permission: null,
+      result: _auditResult(receipt),
+      errorCode: receipt.errorCode,
+      channel: 'local',
+      summary: receipt.message,
+      requestId: 'local-${DateTime.now().microsecondsSinceEpoch}',
+    ));
   }
 
   /// 释放周期定时器与中继连接。
@@ -1154,7 +1191,11 @@ class MeshRepository extends ChangeNotifier {
     _lanTimer?.cancel();
     _relay?.dispose();
     _lan?.dispose();
+    _channel?.dispose();
+    _channel = null;
     _inFlight.clear();
+    _inFlightByPeer.clear();
+    _lastReceipt.clear();
     super.dispose();
   }
 }

@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 消息类型，对应 docs/03 架构 5.1 通用信封。
 enum PacketType {
   /// 遥测上报。
@@ -64,14 +66,18 @@ class Packet {
       };
 
   factory Packet.fromJson(Map<String, dynamic> json) => Packet(
-        packetType: PacketType.values.byName(
-          json['packetType'] as String? ?? PacketType.heartbeat.name,
+        packetType: decodeEnum(
+          PacketType.values,
+          asStringOrNull(json['packetType']),
+          PacketType.heartbeat,
         ),
-        deviceId: json['deviceId'] as String,
-        peerId: json['peerId'] as String?,
-        timestamp: json['timestamp'] as int,
-        requestId: json['requestId'] as String? ?? '',
-        payload: (json['payload'] as Map? ?? {}).cast<String, dynamic>(),
-        signature: json['signature'] as String?,
+        deviceId: asStringOrEmpty(json['deviceId']),
+        peerId: asStringOrNull(json['peerId']),
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        requestId: asStringOrEmpty(json['requestId']),
+        payload: json['payload'] is Map
+            ? (json['payload'] as Map).cast<String, dynamic>()
+            : <String, dynamic>{},
+        signature: asStringOrNull(json['signature']),
       );
 }

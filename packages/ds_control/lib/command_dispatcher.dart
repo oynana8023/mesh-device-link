@@ -64,9 +64,14 @@ class CommandDispatcher {
     // 3. 执行并落审计。
     try {
       final receipt = await executor(command, args);
+      final result = receipt.success
+          ? AuditResult.success
+          : receipt.errorCode == CommandError.denied
+              ? AuditResult.denied
+              : AuditResult.failed;
       _audit(
         command,
-        receipt.success ? AuditResult.success : AuditResult.failed,
+        result,
         receipt.errorCode,
         receipt.message,
         requestId,

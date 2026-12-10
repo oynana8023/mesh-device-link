@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 通知类别。
 enum NotificationKind { message, call, alert, media, other }
 
@@ -52,13 +54,15 @@ class DeviceNotification {
 
   factory DeviceNotification.fromJson(Map<String, dynamic> json) =>
       DeviceNotification(
-        timestamp: (json['timestamp'] as num? ?? 0).toInt(),
-        deviceId: json['deviceId'] as String? ?? '',
-        appName: json['appName'] as String? ?? '',
-        title: json['title'] as String? ?? '',
-        body: json['body'] as String? ?? '',
-        kind: NotificationKind.values.byName(
-          json['kind'] as String? ?? NotificationKind.other.name,
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        deviceId: asStringOrNull(json['deviceId']) ?? '',
+        appName: asStringOrNull(json['appName']) ?? '',
+        title: asStringOrNull(json['title']) ?? '',
+        body: asStringOrNull(json['body']) ?? '',
+        kind: decodeEnum(
+          NotificationKind.values,
+          asStringOrNull(json['kind']),
+          NotificationKind.other,
         ),
       );
 }

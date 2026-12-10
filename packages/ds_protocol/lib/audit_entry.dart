@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 审计执行结果。
 enum AuditResult {
   success,
@@ -61,17 +63,19 @@ class AuditEntry {
       };
 
   factory AuditEntry.fromJson(Map<String, dynamic> json) => AuditEntry(
-        timestamp: (json['timestamp'] as num? ?? 0).toInt(),
-        actorDeviceId: json['actorDeviceId'] as String? ?? '',
-        targetDeviceId: json['targetDeviceId'] as String? ?? '',
-        action: json['action'] as String? ?? '',
-        permission: json['permission'] as String?,
-        result: AuditResult.values.byName(
-          json['result'] as String? ?? AuditResult.failed.name,
+        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        actorDeviceId: asStringOrNull(json['actorDeviceId']) ?? '',
+        targetDeviceId: asStringOrNull(json['targetDeviceId']) ?? '',
+        action: asStringOrNull(json['action']) ?? '',
+        permission: asStringOrNull(json['permission']),
+        result: decodeEnum(
+          AuditResult.values,
+          asStringOrNull(json['result']),
+          AuditResult.failed,
         ),
-        errorCode: json['errorCode'] as String?,
-        channel: json['channel'] as String? ?? 'unknown',
-        summary: json['summary'] as String?,
-        requestId: json['requestId'] as String?,
+        errorCode: asStringOrNull(json['errorCode']),
+        channel: asStringOrNull(json['channel']) ?? 'unknown',
+        summary: asStringOrNull(json['summary']),
+        requestId: asStringOrNull(json['requestId']),
       );
 }

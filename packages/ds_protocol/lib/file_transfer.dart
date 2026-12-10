@@ -1,3 +1,5 @@
+import 'enum_decode.dart';
+
 /// 文件传输方向。
 enum TransferDirection {
   /// 从对端复制到本机（下载）。
@@ -82,19 +84,27 @@ class FileTransferTask {
 
   factory FileTransferTask.fromJson(Map<String, dynamic> json) =>
       FileTransferTask(
-        taskId: json['taskId'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        remotePath: json['remotePath'] as String? ?? '',
-        direction: TransferDirection.values.byName(
-          json['direction'] as String? ?? TransferDirection.download.name,
+        taskId: asStringOrNull(json['taskId']) ?? '',
+        name: asStringOrNull(json['name']) ?? '',
+        remotePath: asStringOrNull(json['remotePath']) ?? '',
+        direction: decodeEnum(
+          TransferDirection.values,
+          asStringOrNull(json['direction']),
+          TransferDirection.download,
         ),
-        status: TransferStatus.values.byName(
-          json['status'] as String? ?? TransferStatus.queued.name,
+        status: decodeEnum(
+          TransferStatus.values,
+          asStringOrNull(json['status']),
+          TransferStatus.queued,
         ),
-        transferredBytes: (json['transferredBytes'] as num? ?? 0).toInt(),
-        totalBytes: (json['totalBytes'] as num? ?? 0).toInt(),
-        error: json['error'] as String?,
-        startedAt: json['startedAt'] as int?,
-        finishedAt: json['finishedAt'] as int?,
+        transferredBytes: asNumOr(json['transferredBytes'], 0).toInt(),
+        totalBytes: asNumOr(json['totalBytes'], 0).toInt(),
+        error: asStringOrNull(json['error']),
+        startedAt: (json['startedAt'] is num
+            ? (json['startedAt'] as num).toInt()
+            : null),
+        finishedAt: (json['finishedAt'] is num
+            ? (json['finishedAt'] as num).toInt()
+            : null),
       );
 }

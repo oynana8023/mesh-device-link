@@ -1,4 +1,6 @@
 /// 对端正在播放的媒体会话状态。
+import 'enum_decode.dart';
+
 class MediaState {
   /// 是否正在播放。
   final bool playing;
@@ -21,6 +23,9 @@ class MediaState {
   /// 总时长（毫秒）；未知为 null。
   final int? durationMs;
 
+  /// 当前是否已静音。
+  final bool muted;
+
   const MediaState({
     this.playing = false,
     this.title,
@@ -29,6 +34,7 @@ class MediaState {
     this.hasPrevious = false,
     this.positionMs,
     this.durationMs,
+    this.muted = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -39,15 +45,21 @@ class MediaState {
         'hasPrevious': hasPrevious,
         'positionMs': positionMs,
         'durationMs': durationMs,
+        'muted': muted,
       };
 
   factory MediaState.fromJson(Map<String, dynamic> json) => MediaState(
-        playing: json['playing'] as bool? ?? false,
-        title: json['title'] as String?,
-        artist: json['artist'] as String?,
-        hasNext: json['hasNext'] as bool? ?? false,
-        hasPrevious: json['hasPrevious'] as bool? ?? false,
-        positionMs: json['positionMs'] as int?,
-        durationMs: json['durationMs'] as int?,
+        playing: asBoolOr(json['playing'], false),
+        title: asStringOrNull(json['title']),
+        artist: asStringOrNull(json['artist']),
+        hasNext: asBoolOr(json['hasNext'], false),
+        hasPrevious: asBoolOr(json['hasPrevious'], false),
+        positionMs: (json['positionMs'] is num
+            ? (json['positionMs'] as num).toInt()
+            : null),
+        durationMs: (json['durationMs'] is num
+            ? (json['durationMs'] as num).toInt()
+            : null),
+        muted: asBoolOr(json['muted'], false),
       );
 }

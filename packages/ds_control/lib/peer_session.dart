@@ -49,18 +49,37 @@ class PeerSession {
       };
 
   factory PeerSession.fromJson(Map<String, dynamic> json) => PeerSession(
-        device: PeerDevice.fromJson(json['device'] as Map<String, dynamic>),
+        device: json['device'] is Map<String, dynamic>
+            ? PeerDevice.fromJson(json['device'] as Map<String, dynamic>)
+            : _fallbackDevice(),
         capability: json['capability'] is Map<String, dynamic>
             ? DeviceCapability.fromJson(
                 json['capability'] as Map<String, dynamic>)
             : null,
-        status: ConnectionStatus.values.byName(
-          json['status'] as String? ?? ConnectionStatus.disconnected.name,
+        status: decodeEnum(
+          ConnectionStatus.values,
+          asStringOrNull(json['status']),
+          ConnectionStatus.disconnected,
         ),
         peripheral: json['peripheral'] is Map<String, dynamic>
             ? PeripheralSession.fromJson(
                 json['peripheral'] as Map<String, dynamic>)
             : null,
-        lastHeartbeatAt: json['lastHeartbeatAt'] as int?,
+        lastHeartbeatAt: json['lastHeartbeatAt'] is num
+            ? (json['lastHeartbeatAt'] as num).toInt()
+            : null,
+      );
+
+  /// 设备身份字段缺失 / 类型不符时的兜底会话视图，避免反序列化抛异常。
+  static PeerDevice _fallbackDevice() => PeerDevice(
+        deviceId: '',
+        info: const DeviceInfo(
+          deviceId: '',
+          displayName: '',
+          type: DeviceType.unknown,
+          systemVersion: '',
+        ),
+        online: false,
+        permissions: PermissionSet.defaults(),
       );
 }

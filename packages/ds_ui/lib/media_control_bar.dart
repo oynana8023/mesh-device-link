@@ -60,12 +60,14 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_previous,
+            tooltip: '上一首',
             onTap: onPrev,
             enabled: state?.hasPrevious ?? false,
           ),
           const SizedBox(width: 8),
           _RoundButton(
             icon: playing ? Icons.pause : Icons.play_arrow,
+            tooltip: playing ? '暂停' : '播放',
             primary: true,
             busy: busy,
             onTap: onPlayPause,
@@ -73,11 +75,16 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_next,
+            tooltip: '下一首',
             onTap: onNext,
             enabled: state?.hasNext ?? false,
           ),
           const SizedBox(width: 8),
-          _RoundButton(icon: Icons.volume_up, onTap: onMute),
+          _RoundButton(
+            icon: (state?.muted ?? false) ? Icons.volume_off : Icons.volume_up,
+            tooltip: (state?.muted ?? false) ? '取消静音' : '静音',
+            onTap: onMute,
+          ),
         ],
       ),
     );
@@ -90,6 +97,7 @@ class _RoundButton extends StatelessWidget {
   final bool primary;
   final bool enabled;
   final bool busy;
+  final String? tooltip;
 
   const _RoundButton({
     required this.icon,
@@ -97,34 +105,39 @@ class _RoundButton extends StatelessWidget {
     this.primary = false,
     this.enabled = true,
     this.busy = false,
+    this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
+    final clickable = onTap != null && enabled;
     final bg =
         primary ? DSTheme.primary.withValues(alpha: 0.16) : DSTheme.glass;
     final fg = primary ? DSTheme.primary : DSTheme.textSecondary;
 
-    return Opacity(
-      opacity: enabled ? 1 : 0.35,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
+    return Tooltip(
+      message: tooltip ?? '',
+      child: Opacity(
+        opacity: clickable ? 1 : 0.35,
+        child: Material(
+          color: bg,
           borderRadius: BorderRadius.circular(14),
-          onTap: enabled ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: busy
-                ? SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(fg),
-                    ),
-                  )
-                : Icon(icon, color: fg, size: 22),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: clickable ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: busy
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation(fg),
+                      ),
+                    )
+                  : Icon(icon, color: fg, size: 22),
+            ),
           ),
         ),
       ),
