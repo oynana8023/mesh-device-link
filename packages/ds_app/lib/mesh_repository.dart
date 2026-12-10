@@ -1,0 +1,558 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/services.dart';
+import 'package:ds_control/ds_control.dart';
+import 'package:ds_control/peer_session.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_sensor/ds_sensor.dart';
+import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
+
+/// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
+enum MeshLinkStatus {
+  /// 未启动连接。
+  disconnected,
+
+  /// 正在注册 / 建链。
+  connecting,
+
+  /// 链路在线。
+  online,
+
+  /// 曾在线，当前心跳超时 / 离线。
+  offline,
+
+  /// 连接失败或采集出错（携带 [MeshRepository.linkError]）。
+  error,
+}
+
+/// 应用层统一状态仓：聚合本机设置、对端会话、遥测、进程、蓝牙、
+/// 告警、审计、文件传输与目录浏览。双端（Android / Windows）复用。
+///
+/// 真实数据源通过构造注入：
+/// - [SensorCollector] 采集本机系统读数；
+/// - [RelayClient] 经中继做设备发现与信令收发；
+/// - [ControlChannel] 下发命令并接收回执。
+/// 未注入对应数据源时，相关分区保持空态，不回填演示数据。
+class MeshRepository extends ChangeNotifier {
+  MeshRepository({
+    required this.localDeviceId,
+    ControlChannel? channel,
+    SensorCollector? localCollector,
+    RelayClient? relay,
+    MethodChannel? platformBridge,
+    AppSettings? settings,
+    this.platform = AppPlatformKind.mobile,
+  })  : _channel = channel,
+        _localCollector = localCollector,
+        _relay = relay,
+        _platformBridge = platformBridge,
+        _settings = settings ?? const AppSettings();
+
+  /// 本机设备 ID。
+  final String localDeviceId;
+
+  /// 平台种类（桌面 / 手机），驱动响应式布局分流。
+  final AppPlatformKind platform;
+
+  ControlChannel? _channel;
+  final SensorCollector? _localCollector;
+  final RelayClient? _relay;
+  final MethodChannel? _platformBridge;
+
+  AppSettings _settings;
+  AppSettings get settings => _settings;
+
+  /// 链路状态与最近错误信息。
+  MeshLinkStatus _linkStatus = MeshLinkStatus.disconnected;
+  MeshLinkStatus get linkStatus => _linkStatus;
+  String? _linkError;
+  String? get linkError => _linkError;
+
+  final List<PeerSession> _peers = [];
+  List<PeerSession> get peers => List.unmodifiable(_peers);
+
+  /// 当前选中查看 / 控制的对端设备 ID；为空时概览退化为本机空态。
+  String? _selectedPeerId;
+  String? get selectedPeerId => _selectedPeerId;
+
+  /// 选中的对端会话；选中项已不在列表中时返回 null。
+  PeerSession? get selectedPeer {
+    final id = _selectedPeerId;
+    if (id == null) return null;
+    final index = _peers.indexWhere((p) => p.device.deviceId == id);
+    return index < 0 ? null : _peers[index];
+  }
+
+  /// 切换当前选中对端；ID 不在列表中时忽略。
+  void selectPeer(String peerId) {
+    if (!_peers.any((p) => p.device.deviceId == peerId)) return;
+    _selectedPeerId = peerId;
+    notifyListeners();
+  }
+
+  final Map<String, List<TelemetryMetric>> _metrics = {};
+  final Map<String, List<ProcessEntry>> _processes = {};
+  final Map<String, List<BluetoothDevice>> _bluetooth = {};
+  final List<AlertEvent> _alerts = [];
+  final List<AuditEntry> _audits = [];
+  final List<FileTransferTask> _transfers = [];
+  final Map<String, DirListing> _dirs = {};
+
+  /// 端侧短时历史缓冲（按对端设备）。
+  final Map<String, TelemetryHistoryBuffer> _history = {};
+  final List<ClipboardEntry> _clipboard = [];
+  final List<DeviceNotification> _notifications = [];
+  final Map<String, List<DisplayInfo>> _displays = {};
+  final Map<String, MediaState> _media = {};
+  final Map<String, SystemSummary> _summary = {};
+  final List<QuickAction> _quickActions = [];
+  final Map<String, int> _latencyMs = {};
+
+  Timer? _localTimer;
+  Timer? _relayTimer;
+
+  /// 在途命令去重表：同一对端 + 命令 + 参数的请求合并，防止重复提交。
+  final Map<String, Future<CommandReceipt>> _inFlight = {};
+
+  /// 在途命令按对端归集（dedupKey 集合），供 UI 显示控制中状态。
+  final Map<String, Set<String>> _inFlightByPeer = {};
+
+  /// 每个对端最近一次命令回执，供 UI 呈现失败 / 超时 / 无响应提示。
+  final Map<String, CommandReceipt> _lastReceipt = {};
+
+  /// 该对端是否有在途命令。
+  bool hasInFlight(String peerId) =>
+      _inFlightByPeer[peerId]?.isNotEmpty ?? false;
+
+  /// 取该对端最近一次命令回执；无记录为 null。
+  CommandReceipt? lastReceiptOf(String peerId) => _lastReceipt[peerId];
+
+  List<TelemetryMetric> metricsOf(String peerId) =>
+      List.unmodifiable(_metrics[peerId] ?? const []);
+  List<ProcessEntry> processesOf(String peerId) =>
+      List.unmodifiable(_processes[peerId] ?? const []);
+  List<BluetoothDevice> bluetoothOf(String peerId) =>
+      List.unmodifiable(_bluetooth[peerId] ?? const []);
+  List<AlertEvent> get alerts => List.unmodifiable(_alerts);
+  List<AuditEntry> get audits => List.unmodifiable(_audits);
+  List<FileTransferTask> get transfers => List.unmodifiable(_transfers);
+  DirListing? dirOf(String peerId) => _dirs[peerId];
+
+  List<ClipboardEntry> get clipboard => List.unmodifiable(_clipboard);
+  List<DeviceNotification> get notifications =>
+      List.unmodifiable(_notifications);
+  List<QuickAction> get quickActions => List.unmodifiable(_quickActions);
+  List<DisplayInfo> displaysOf(String peerId) =>
+      List.unmodifiable(_displays[peerId] ?? const []);
+  MediaState? mediaOf(String peerId) => _media[peerId];
+  SystemSummary? summaryOf(String peerId) => _summary[peerId];
+  int? latencyOf(String peerId) => _latencyMs[peerId];
+
+  /// 取某指标键在某对端的历史序列。
+  HistorySeries seriesOf(String peerId, String key) =>
+      _history[peerId]?.series(key) ?? HistorySeries(key: key);
+
+  /// 注入 / 替换控制通道。
+  void attachChannel(ControlChannel channel) {
+    _channel = channel;
+    notifyListeners();
+  }
+
+  void updateSettings(AppSettings settings) {
+    _settings = settings;
+    notifyListeners();
+  }
+
+  /// 新增或更新对端会话。
+  void upsertPeer(PeerSession session) {
+    final index = _peers.indexWhere((p) => p.device.deviceId == session.device.deviceId);
+    if (index >= 0) {
+      _peers[index] = session;
+    } else {
+      _peers.add(session);
+    }
+    // 尚未选中任何对端时，默认选中新出现的首台设备。
+    if (_selectedPeerId == null) {
+      _selectedPeerId = session.device.deviceId;
+    }
+    notifyListeners();
+  }
+
+  void removePeer(String peerId) {
+    _peers.removeWhere((p) => p.device.deviceId == peerId);
+    _metrics.remove(peerId);
+    _processes.remove(peerId);
+    _bluetooth.remove(peerId);
+    _dirs.remove(peerId);
+    _history.remove(peerId);
+    _displays.remove(peerId);
+    _media.remove(peerId);
+    _summary.remove(peerId);
+    _latencyMs.remove(peerId);
+    _inFlightByPeer.remove(peerId);
+    _lastReceipt.remove(peerId);
+    if (_selectedPeerId == peerId) _selectedPeerId = null;
+    notifyListeners();
+  }
+
+  /// 授予对端某权限位。
+  void grantPermission(String peerId, Permission permission) {
+    _mutatePeerPermissions(peerId, (set) => set.grant(permission));
+  }
+
+  /// 撤销对端某权限位。
+  void revokePermission(String peerId, Permission permission) {
+    _mutatePeerPermissions(peerId, (set) => set.revoke(permission));
+  }
+
+  /// 按授权等级替换对端权限集合（基础 / 二级 / 全部）。
+  ///
+  /// 双向互联时，两端各自维护对方授予本机的权限；本方法作用于本机视角下
+  /// 授予对端的权限档位。切换档位后，低档位已放行的敏感项一并收回。
+  void applyPermissionLevel(String peerId, PermissionLevel level) {
+    final index = _peers.indexWhere((p) => p.device.deviceId == peerId);
+    if (index < 0) return;
+    final old = _peers[index];
+    final newDevice = old.device.copyWith(
+      permissions: PermissionSet.fromLevel(level),
+    );
+    _peers[index] = PeerSession(
+      device: newDevice,
+      capability: old.capability,
+      status: old.status,
+      peripheral: old.peripheral,
+      lastHeartbeatAt: old.lastHeartbeatAt,
+    );
+    notifyListeners();
+  }
+
+  void _mutatePeerPermissions(
+    String peerId,
+    PermissionSet Function(PermissionSet) change,
+  ) {
+    final index = _peers.indexWhere((p) => p.device.deviceId == peerId);
+    if (index < 0) return;
+    final old = _peers[index];
+    final newDevice = old.device.copyWith(
+      permissions: change(old.device.permissions),
+    );
+    _peers[index] = PeerSession(
+      device: newDevice,
+      capability: old.capability,
+      status: old.status,
+      peripheral: old.peripheral,
+      lastHeartbeatAt: old.lastHeartbeatAt,
+    );
+    notifyListeners();
+  }
+
+  /// 推送一条遥测快照（同时写入短时历史缓冲）。
+  void pushTelemetry(TelemetryPacket packet) {
+    _metrics[packet.deviceId] = packet.metrics;
+    final buffer = _history.putIfAbsent(packet.deviceId, () => TelemetryHistoryBuffer());
+    buffer.addMetrics(packet.metrics, packet.timestamp);
+    notifyListeners();
+  }
+
+  /// 推送一条对端剪贴板条目。
+  void addClipboard(ClipboardEntry entry) {
+    _clipboard.insert(0, entry);
+    notifyListeners();
+  }
+
+  /// 推送一条对端通知。
+  void addNotification(DeviceNotification notification) {
+    _notifications.insert(0, notification);
+    notifyListeners();
+  }
+
+  void replaceDisplays(String peerId, List<DisplayInfo> displays) {
+    _displays[peerId] = displays;
+    notifyListeners();
+  }
+
+  void replaceMedia(String peerId, MediaState state) {
+    _media[peerId] = state;
+    notifyListeners();
+  }
+
+  void replaceSummary(String peerId, SystemSummary summary) {
+    _summary[peerId] = summary;
+    notifyListeners();
+  }
+
+  /// 替换本机自定义快捷动作。
+  void setQuickActions(List<QuickAction> actions) {
+    _quickActions
+      ..clear()
+      ..addAll(actions);
+    notifyListeners();
+  }
+
+  /// 追加一条自定义快捷动作。
+  void addQuickAction(QuickAction action) {
+    _quickActions.add(action);
+    notifyListeners();
+  }
+
+  /// 记录到某对端的最新往返延迟（毫秒）；未知为 null。
+  void setLatency(String peerId, int latencyMs) {
+    _latencyMs[peerId] = latencyMs;
+    notifyListeners();
+  }
+
+  void replaceProcesses(String peerId, List<ProcessEntry> processes) {
+    _processes[peerId] = processes;
+    notifyListeners();
+  }
+
+  void replaceBluetooth(String peerId, List<BluetoothDevice> devices) {
+    _bluetooth[peerId] = devices;
+    notifyListeners();
+  }
+
+  void addAlert(AlertEvent event) {
+    _alerts.insert(0, event);
+    notifyListeners();
+  }
+
+  void addAudit(AuditEntry entry) {
+    _audits.insert(0, entry);
+    notifyListeners();
+  }
+
+  void loadDir(String peerId, DirListing listing) {
+    _dirs[peerId] = listing;
+    notifyListeners();
+  }
+
+  void upsertTransfer(FileTransferTask task) {
+    final index = _transfers.indexWhere((t) => t.taskId == task.taskId);
+    if (index >= 0) {
+      _transfers[index] = task;
+    } else {
+      _transfers.add(task);
+    }
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 本机真实采集
+  // ---------------------------------------------------------------------------
+
+  /// 启动本机周期采集；间隔由 [interval] 指定。未注入采集器时不启动。
+  void startLocalPolling({Duration interval = const Duration(seconds: 5)}) {
+    final collector = _localCollector;
+    if (collector == null) return;
+    _collectLocal();
+    _localTimer?.cancel();
+    _localTimer = Timer.periodic(interval, (_) => _collectLocal());
+  }
+
+  Future<void> _collectLocal() async {
+    final collector = _localCollector;
+    if (collector == null) return;
+    try {
+      final metrics = await collector.collect();
+      final processes = await collector.collectProcesses();
+      final bluetooth = await collector.collectBluetooth();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      pushTelemetry(TelemetryPacket(
+        deviceId: localDeviceId,
+        timestamp: now,
+        metrics: metrics,
+      ));
+      replaceProcesses(localDeviceId, processes);
+      replaceBluetooth(localDeviceId, bluetooth);
+      _setLink(MeshLinkStatus.online, null);
+    } catch (e) {
+      // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
+      _setLink(MeshLinkStatus.error, '本机采集失败：$e');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 中继设备发现与信令
+  // ---------------------------------------------------------------------------
+
+  /// 经中继注册本机并启动周期心跳 / 在线列表 / 收件箱轮询。
+  /// 未注入中继客户端时直接返回，不产生假对端。
+  Future<void> startRelayDiscovery({
+    Duration interval = const Duration(seconds: 10),
+  }) async {
+    final relay = _relay;
+    if (relay == null) return;
+    _setLink(MeshLinkStatus.connecting, null);
+    try {
+      await relay.register();
+      await _relayTick();
+      _relayTimer?.cancel();
+      _relayTimer = Timer.periodic(interval, (_) => _relayTick());
+    } catch (e) {
+      _setLink(MeshLinkStatus.error, '中继连接失败：$e');
+    }
+  }
+
+  Future<void> _relayTick() async {
+    final relay = _relay;
+    if (relay == null) return;
+    try {
+      await relay.heartbeat();
+      final peers = await relay.fetchPeers();
+      final discoveredIds = peers.map((p) => p.deviceId).toSet();
+      for (final peer in peers) {
+        upsertPeer(PeerSession(
+          device: peer,
+          status: ConnectionStatus.relay,
+          lastHeartbeatAt: DateTime.now().millisecondsSinceEpoch,
+        ));
+      }
+      // 以中继列表为准：本轮未再出现的本地对端移除，避免离线设备误显在线。
+      for (final existing in [..._peers]) {
+        if (!discoveredIds.contains(existing.device.deviceId)) {
+          removePeer(existing.device.deviceId);
+        }
+      }
+      // 拉取并处理收件箱信令；P2P 建链在后续通道实现中落地。
+      final messages = await relay.pollInbox();
+      for (final message in messages) {
+        _handleInboxMessage(message);
+      }
+      _setLink(MeshLinkStatus.online, null);
+    } catch (e) {
+      _setLink(MeshLinkStatus.offline, '中继心跳 / 发现失败：$e');
+    }
+  }
+
+  /// 处理收件箱消息：当前仅记录信令来源与类型，不编造业务数据。
+  void _handleInboxMessage(Map<String, dynamic> message) {
+    final from = message['from'] as String?;
+    final kind = message['kind'] as String?;
+    if (from == null) return;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: from,
+      action: 'signal:${kind ?? 'message'}',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'relay',
+      summary: '收到来自 $from 的 ${kind ?? '信令'}',
+      requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+  }
+
+  void _setLink(MeshLinkStatus status, String? error) {
+    _linkStatus = status;
+    _linkError = error;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 命令下发（真实失败 / 超时 / 去重）
+  // ---------------------------------------------------------------------------
+
+  /// 下发命令：经通道执行，结果写入审计。
+  ///
+  /// - 未连接通道：返回失败回执，不再报假成功；
+  /// - 执行超时（10 秒）：返回 `timeout` 错误码；
+  /// - 同一对端 + 命令 + 参数的在途请求合并，避免重复提交；
+  /// - 通道抛异常：捕获并记失败。
+  Future<CommandReceipt> sendCommand(
+    String peerId,
+    DeviceCommand command,
+    Map<String, dynamic> args,
+  ) async {
+    final requestId = 'req-${DateTime.now().microsecondsSinceEpoch}';
+    final dedupKey = '${peerId}|${command.name}|${jsonEncode(args)}';
+
+    final existing = _inFlight[dedupKey];
+    if (existing != null) {
+      return existing;
+    }
+
+    Future<CommandReceipt> run() async {
+      final channel = _channel;
+      if (channel == null) {
+        return CommandReceipt.failed(
+          CommandError.failed,
+          '控制通道未连接，无法下发 ${command.name}',
+        );
+      }
+      try {
+        return await channel
+            .sendCommand(command, args)
+            .timeout(const Duration(seconds: 10));
+      } on TimeoutException {
+        return CommandReceipt.failed(CommandError.timeout, '回执超时（10 秒），对端可能无响应');
+      } catch (e) {
+        return CommandReceipt.failed(CommandError.failed, '执行异常：$e');
+      }
+    }
+
+    final future = run();
+    _inFlight[dedupKey] = future;
+    _inFlightByPeer.putIfAbsent(peerId, () => <String>{}).add(dedupKey);
+    CommandReceipt receipt;
+    try {
+      receipt = await future;
+    } finally {
+      _inFlight.remove(dedupKey);
+      _inFlightByPeer[peerId]?.remove(dedupKey);
+      if (_inFlightByPeer[peerId]?.isEmpty ?? false) {
+        _inFlightByPeer.remove(peerId);
+      }
+    }
+
+    // 记录最近回执，供 UI 呈现失败 / 超时 / 无响应；完成后刷新控制中状态。
+    _lastReceipt[peerId] = receipt;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: peerId,
+      action: command.name,
+      permission: commandPermission[command]?.name,
+      result: receipt.success ? AuditResult.success : AuditResult.failed,
+      errorCode: receipt.errorCode,
+      channel: _channel == null ? 'unconnected' : 'channel',
+      summary: receipt.message,
+      requestId: requestId,
+    ));
+    notifyListeners();
+    return receipt;
+  }
+
+  /// 触发本机卸载：经原生桥接调起系统卸载流程。
+  ///
+  /// 未注入原生桥接（如桌面侧车未落地）时返回 `unsupported` 失败回执，
+  /// 不再展示占位流程；成功触发由原生侧系统弹窗承接。
+  Future<CommandReceipt> uninstallSelf() async {
+    final bridge = _platformBridge;
+    if (bridge == null) {
+      return CommandReceipt.failed(
+        CommandError.unsupported,
+        '当前平台卸载流程尚未落地',
+      );
+    }
+    try {
+      await bridge.invokeMethod<bool>('uninstallApp');
+      return CommandReceipt.ok('已调起系统卸载流程');
+    } on MissingPluginException {
+      return CommandReceipt.failed(CommandError.unsupported, '原生卸载通道不可用');
+    } on PlatformException catch (e) {
+      return CommandReceipt.failed(CommandError.failed, e.message ?? '卸载触发失败');
+    }
+  }
+
+  /// 释放周期定时器与中继连接。
+  void dispose() {
+    _localTimer?.cancel();
+    _relayTimer?.cancel();
+    _relay?.dispose();
+    _inFlight.clear();
+    super.dispose();
+  }
+}

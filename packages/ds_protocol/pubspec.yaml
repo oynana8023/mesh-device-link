@@ -1,0 +1,15 @@
+name: ds_protocol
+description: "DeviceMesh 共享协议：设备模型、遥测信封、命令枚举与权限位。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

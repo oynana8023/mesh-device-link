@@ -1,0 +1,65 @@
+/// 本机应用设置（端侧持久化，默认最小授权）。
+class AppSettings {
+  /// 是否开机自启：默认关闭，由用户在设置中决定。
+  final bool autoStart;
+
+  /// 对外共享的目录相对路径列表（只读互访）。
+  final List<String> sharedDirs;
+
+  /// 剪贴板跨设备同步（可选开关，默认关）。
+  final bool clipboardSync;
+
+  /// 通知跨设备流转（可选开关，默认关）。
+  final bool notifySync;
+
+  /// 是否允许对端查看本机遥测。
+  final bool telemetryShare;
+
+  /// 是否在局域网内可被发现。
+  final bool discoverable;
+
+  const AppSettings({
+    this.autoStart = false,
+    this.sharedDirs = const [],
+    this.clipboardSync = false,
+    this.notifySync = false,
+    this.telemetryShare = true,
+    this.discoverable = true,
+  });
+
+  AppSettings copyWith({
+    bool? autoStart,
+    List<String>? sharedDirs,
+    bool? clipboardSync,
+    bool? notifySync,
+    bool? telemetryShare,
+    bool? discoverable,
+  }) =>
+      AppSettings(
+        autoStart: autoStart ?? this.autoStart,
+        sharedDirs: sharedDirs ?? this.sharedDirs,
+        clipboardSync: clipboardSync ?? this.clipboardSync,
+        notifySync: notifySync ?? this.notifySync,
+        telemetryShare: telemetryShare ?? this.telemetryShare,
+        discoverable: discoverable ?? this.discoverable,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'autoStart': autoStart,
+        'sharedDirs': sharedDirs,
+        'clipboardSync': clipboardSync,
+        'notifySync': notifySync,
+        'telemetryShare': telemetryShare,
+        'discoverable': discoverable,
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+        autoStart: json['autoStart'] as bool? ?? false,
+        sharedDirs:
+            (json['sharedDirs'] as List? ?? []).map((e) => e as String).toList(),
+        clipboardSync: json['clipboardSync'] as bool? ?? false,
+        notifySync: json['notifySync'] as bool? ?? false,
+        telemetryShare: json['telemetryShare'] as bool? ?? true,
+        discoverable: json['discoverable'] as bool? ?? true,
+      );
+}

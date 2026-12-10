@@ -1,0 +1,375 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+void main() {
+  group('命令权限映射', () {
+    test('每个命令都映射到明确权限位', () {
+      for (final command in DeviceCommand.values) {
+        expect(
+          commandPermission.containsKey(command),
+          true,
+          reason: '$command 缺少权限映射',
+        );
+      }
+    });
+
+    test('权限集合可授予与撤销', () {
+      final grants = PermissionSet.defaults()
+          .grant(Permission.controlPhoneFlash)
+          .grant(Permission.controlPeripheral);
+      expect(grants.contains(Permission.controlPhoneFlash), true);
+      final revoked = grants.revoke(Permission.controlPhoneFlash);
+      expect(revoked.contains(Permission.controlPhoneFlash), false);
+    });
+
+    test('三级权限归级正确', () {
+      expect(permissionsForLevel(PermissionLevel.basic), {Permission.viewTelemetry});
+
+      final standard = permissionsForLevel(PermissionLevel.standard);
+      expect(standard.contains(Permission.controlPhoneFlash), true);
+      expect(standard.contains(Permission.controlMedia), true);
+      expect(standard.contains(Permission.controlAudioDevice), true);
+      expect(standard.contains(Permission.controlPeripheral), false);
+      expect(standard.contains(Permission.controlInput), false);
+
+      expect(
+        permissionsForLevel(PermissionLevel.full).length,
+        Permission.values.length,
+      );
+    });
+
+    test('按等级构造集合并反推等级', () {
+      expect(
+        PermissionSet.fromLevel(PermissionLevel.basic).level,
+        PermissionLevel.basic,
+      );
+      expect(
+        PermissionSet.fromLevel(PermissionLevel.standard).level,
+        PermissionLevel.standard,
+      );
+      expect(
+        PermissionSet.fromLevel(PermissionLevel.full).level,
+        PermissionLevel.full,
+      );
+      expect(levelOfPermission(Permission.controlPhoneLocator), PermissionLevel.standard);
+      expect(levelOfPermission(Permission.controlInput), PermissionLevel.full);
+      expect(levelOfSet(const {}), isNull);
+    });
+
+    test('协议层不提供远程关机命令', () {
+      expect(
+        DeviceCommand.values.map((e) => e.name),
+        isNot(contains('shutdown')),
+      );
+    });
+  });
+
+  group('模型序列化往返', () {
+    test('进程条目往返字段一致', () {
+      const entry = ProcessEntry(
+        name: '浏览器',
+        pid: 2871,
+        cpuPercent: 6.8,
+        memoryMb: 1240,
+        foreground: true,
+        packageName: 'com.example.browser',
+      );
+      final restored = ProcessEntry.fromJson(entry.toJson());
+      expect(restored.name, entry.name);
+      expect(restored.pid, entry.pid);
+      expect(restored.cpuPercent, entry.cpuPercent);
+      expect(restored.memoryMb, entry.memoryMb);
+      expect(restored.foreground, entry.foreground);
+      expect(restored.packageName, entry.packageName);
+    });
+
+    test('蓝牙外设往返字段一致', () {
+      const device = BluetoothDevice(
+        name: '降噪耳机',
+        address: 'AA:BB:CC:11:22:33',
+        kind: BluetoothKind.headset,
+        connected: true,
+        batteryPercent: 80,
+      );
+      final restored = BluetoothDevice.fromJson(device.toJson());
+      expect(restored.name, device.name);
+      expect(restored.address, device.address);
+      expect(restored.kind, device.kind);
+      expect(restored.connected, device.connected);
+      expect(restored.batteryPercent, device.batteryPercent);
+    });
+
+    test('外设会话往返字段一致', () {
+      const session = PeripheralSession(
+        sessionId: 's-1',
+        role: PeripheralRole.camera,
+        active: true,
+        peerId: 'peer-9',
+        startedAt: 1700000000000,
+      );
+      final restored = PeripheralSession.fromJson(session.toJson());
+      expect(restored.sessionId, session.sessionId);
+      expect(restored.role, session.role);
+      expect(restored.active, session.active);
+      expect(restored.peerId, session.peerId);
+      expect(restored.startedAt, session.startedAt);
+    });
+
+    test('遥测信封往返指标一致', () {
+      const packet = TelemetryPacket(
+        deviceId: 'd-1',
+        timestamp: 1700000000000,
+        metrics: [
+          TelemetryMetric(key: 'fan.speed', value: 1420, unit: 'rpm'),
+        ],
+      );
+      final restored = TelemetryPacket.fromJson(packet.toJson());
+      expect(restored.deviceId, packet.deviceId);
+      expect(restored.metrics.length, packet.metrics.length);
+      expect(restored.metrics.first.key, 'fan.speed');
+      expect(restored.metrics.first.value, 1420);
+    });
+
+    test('目录清单往返一致', () {
+      const dir = DirListing(
+        path: '/docs',
+        parent: '/',
+        entries: [
+          FileEntry(name: 'a.pdf', path: '/docs/a.pdf', isDir: false, size: 1024),
+        ],
+      );
+      final restored = DirListing.fromJson(dir.toJson());
+      expect(restored.path, dir.path);
+      expect(restored.parent, dir.parent);
+      expect(restored.entries.first.name, 'a.pdf');
+    });
+
+    test('文件传输任务往返一致', () {
+      const task = FileTransferTask(
+        taskId: 't-1',
+        name: 'a.pdf',
+        remotePath: '/a.pdf',
+        direction: TransferDirection.download,
+        status: TransferStatus.transferring,
+        transferredBytes: 512,
+        totalBytes: 1024,
+      );
+      final restored = FileTransferTask.fromJson(task.toJson());
+      expect(restored.taskId, task.taskId);
+      expect(restored.status, task.status);
+      expect(restored.progress, closeTo(0.5, 1e-9));
+    });
+
+    test('审计条目往返一致', () {
+      const entry = AuditEntry(
+        timestamp: 1700000000000,
+        actorDeviceId: 'a',
+        targetDeviceId: 'b',
+        action: 'ringPhone',
+        permission: 'controlPhoneLocator',
+        result: AuditResult.success,
+        channel: 'lan',
+      );
+      final restored = AuditEntry.fromJson(entry.toJson());
+      expect(restored.action, entry.action);
+      expect(restored.result, entry.result);
+      expect(restored.channel, entry.channel);
+    });
+
+    test('告警规则与事件往返一致', () {
+      const rule = AlertRule(
+        key: 'cpu.temperature',
+        comparator: AlertComparator.gt,
+        threshold: 80,
+        message: '过热',
+      );
+      expect(rule.matches(85), true);
+      expect(rule.matches(70), false);
+
+      const event = AlertEvent(
+        timestamp: 1700000000000,
+        deviceId: 'b',
+        key: 'cpu.temperature',
+        level: AlertLevel.critical,
+        message: '过热',
+        value: 86,
+      );
+      final restored = AlertEvent.fromJson(event.toJson());
+      expect(restored.level, AlertLevel.critical);
+      expect(restored.value, 86);
+    });
+
+    test('能力声明往返一致', () {
+      const cap = DeviceCapability(
+        supportedMetrics: ['cpu.usage'],
+        supportedCommands: [DeviceCommand.ringPhone],
+        peripheralRoles: [PeripheralRole.microphone],
+        features: ['fileBrowse'],
+      );
+      final restored = DeviceCapability.fromJson(cap.toJson());
+      expect(restored.supportsCommand(DeviceCommand.ringPhone), true);
+      expect(restored.supportsFeature('fileBrowse'), true);
+    });
+
+    test('应用设置往返一致', () {
+      const settings = AppSettings(
+        autoStart: false,
+        sharedDirs: ['/shared'],
+        telemetryShare: true,
+      );
+      final restored = AppSettings.fromJson(settings.toJson());
+      expect(restored.autoStart, false);
+      expect(restored.sharedDirs, ['/shared']);
+      expect(restored.telemetryShare, true);
+    });
+
+    test('配对请求往返一致', () {
+      const pair = PairingRequest(
+        requestId: 'pr-1',
+        peerId: 'b',
+        displayName: '我的手机',
+        deviceType: DeviceType.android,
+        createdAt: 1700000000000,
+        status: PairingStatus.pending,
+      );
+      final restored = PairingRequest.fromJson(pair.toJson());
+      expect(restored.peerId, pair.peerId);
+      expect(restored.status, PairingStatus.pending);
+    });
+
+    test('历史序列往返一致', () {
+      const series = HistorySeries(
+        key: 'cpu.temperature',
+        label: 'CPU 温度',
+        unit: '°C',
+        points: [
+          HistoryPoint(timestamp: 1700000000000, value: 58),
+          HistoryPoint(timestamp: 1700000010000, value: 61.5),
+        ],
+      );
+      final restored = HistorySeries.fromJson(series.toJson());
+      expect(restored.key, series.key);
+      expect(restored.values, [58, 61.5]);
+      expect(restored.points.length, 2);
+    });
+
+    test('剪贴板条目往返一致', () {
+      const entry = ClipboardEntry(
+        timestamp: 1700000000000,
+        deviceId: 'd-1',
+        kind: ClipboardKind.text,
+        text: 'hello',
+        preview: 'he…',
+      );
+      final restored = ClipboardEntry.fromJson(entry.toJson());
+      expect(restored.kind, ClipboardKind.text);
+      expect(restored.text, 'hello');
+      expect(restored.preview, 'he…');
+    });
+
+    test('通知条目往返一致', () {
+      const note = DeviceNotification(
+        timestamp: 1700000000000,
+        deviceId: 'd-1',
+        appName: '消息',
+        title: '新消息',
+        body: '今晚七点',
+        kind: NotificationKind.message,
+      );
+      final restored = DeviceNotification.fromJson(note.toJson());
+      expect(restored.appName, '消息');
+      expect(restored.kind, NotificationKind.message);
+      expect(restored.body, '今晚七点');
+    });
+
+    test('显示器信息往返一致', () {
+      const display = DisplayInfo(
+        id: 'disp-1',
+        name: '主显示器',
+        widthPx: 1920,
+        heightPx: 1080,
+        primary: true,
+        brightnessPercent: 80,
+      );
+      final restored = DisplayInfo.fromJson(display.toJson());
+      expect(restored.name, '主显示器');
+      expect(restored.primary, true);
+      expect(restored.brightnessPercent, 80);
+    });
+
+    test('快捷动作与组合键往返一致', () {
+      const action = QuickAction(
+        id: 'qa-1',
+        label: '复制',
+        kind: QuickActionKind.shortcut,
+        shortcut: ShortcutChord(ctrl: true, key: 'c'),
+        iconHint: 'copy',
+      );
+      expect(action.shortcut!.label, 'ctrl+c');
+      final restored = QuickAction.fromJson(action.toJson());
+      expect(restored.label, '复制');
+      expect(restored.kind, QuickActionKind.shortcut);
+      expect(restored.shortcut!.label, 'ctrl+c');
+    });
+
+    test('媒体状态往返一致', () {
+      const media = MediaState(
+        playing: true,
+        title: '夜曲',
+        artist: '某人',
+        hasNext: true,
+        hasPrevious: false,
+        positionMs: 12000,
+        durationMs: 240000,
+      );
+      final restored = MediaState.fromJson(media.toJson());
+      expect(restored.playing, true);
+      expect(restored.title, '夜曲');
+      expect(restored.hasNext, true);
+      expect(restored.positionMs, 12000);
+    });
+
+    test('整机概览往返一致', () {
+      const summary = SystemSummary(
+        uptimeMs: 3600000,
+        loadAverage1m: 0.8,
+        loadAverage5m: 0.6,
+        activeConnections: 12,
+      );
+      final restored = SystemSummary.fromJson(summary.toJson());
+      expect(restored.uptimeMs, 3600000);
+      expect(restored.loadAverage1m, 0.8);
+      expect(restored.activeConnections, 12);
+    });
+  });
+
+  group('新增命令与权限', () {
+    test('媒体 / 会话 / 输入命令均有明确权限映射', () {
+      for (final command in [
+        DeviceCommand.mediaPlayPause,
+        DeviceCommand.mediaNext,
+        DeviceCommand.mediaPrevious,
+        DeviceCommand.mediaStop,
+        DeviceCommand.mediaMuteToggle,
+        DeviceCommand.systemLock,
+        DeviceCommand.systemLogoff,
+        DeviceCommand.sendShortcut,
+        DeviceCommand.runQuickAction,
+        DeviceCommand.scheduleAction,
+        DeviceCommand.clipboardPush,
+        DeviceCommand.displaySwitch,
+      ]) {
+        expect(commandPermission.containsKey(command), true,
+            reason: '$command 缺少权限映射');
+      }
+    });
+
+    test('会话权限不含关机，锁屏注销独立成位', () {
+      final grants = PermissionSet.defaults().grant(Permission.controlSession);
+      expect(grants.canRun(DeviceCommand.systemLock), true);
+      expect(grants.canRun(DeviceCommand.systemLogoff), true);
+      expect(DeviceCommand.values.map((e) => e.name),
+          isNot(contains('shutdown')));
+    });
+  });
+}

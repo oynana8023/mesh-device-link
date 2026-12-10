@@ -1,0 +1,18 @@
+name: ds_ui
+description: "DeviceMesh 共享 UI：主题、面板卡片与通用组件。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+  ds_protocol:
+    path: ../ds_protocol
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

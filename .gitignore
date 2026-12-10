@@ -1,0 +1,48 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+.flutter/
+.gradle/
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+*.ipr
+*.iws
+
+# Android
+local.properties
+*.keystore
+*.jks
+app/debug/
+app/release/
+*.apk
+*.aab
+*.apks
+
+# Windows
+windows/flutter/
+**/x64/
+**/x86/
+*.exe
+*.msix
+*.msi
+
+# Node / relay
+node_modules/
+dist/
+npm-debug.log*
+
+# 本地日志与临时文件
+*.log
+.tmp/
+tmp/
+
+# OS
+.DS_Store
+Thumbs.db

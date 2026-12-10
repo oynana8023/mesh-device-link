@@ -1,0 +1,9 @@
+/// DeviceMesh 应用层状态仓与视图模型统一出口。
+library ds_app;
+
+export 'package:ds_control/ds_control.dart';
+export 'package:ds_control/peer_session.dart';
+
+export 'mesh_home.dart';
+export 'mesh_repository.dart';
+export 'touchpad_screen.dart';

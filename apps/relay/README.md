@@ -1,0 +1,43 @@
+# apps/relay · 信令与中继服务
+
+## 定位
+
+设备互联的服务端：设备注册/心跳、P2P 信令协商、打洞失败时的加密中继兜底。
+**零外部依赖**，仅用 Node.js 内置 `http`，可直接 `node src/index.js` 启动。
+
+## 职责边界
+
+| 职责 | 说明 |
+|---|---|
+| 设备注册 | 节点上线注册、心跳保活、离线判定（TTL 30s） |
+| 信令协商 | 交换 SDP / ICE，辅助 WebRTC 打洞（收件箱中转） |
+| 中继兜底 | P2P 不通时加密透传；**不解析、不落地**遥测与文件内容 |
+| 不做 | 账号体系、业务数据库、文件存储、设备数据持久化 |
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 健康检查与在线节点数 |
+| POST | `/register` | 注册设备 `{deviceId, info}` |
+| POST | `/heartbeat` | 心跳 `{deviceId, info?}` |
+| GET | `/peers?deviceId=` | 在线设备列表（排除自身） |
+| POST | `/signal` | 下发信令 `{from, to, payload}` |
+| GET | `/signal?deviceId=` | 长轮询拉取信令收件箱（挂起 25s） |
+| POST | `/relay` | 中继透传加密业务载荷 `{from, to, payload}` |
+| GET | `/relay?deviceId=` | 长轮询拉取中继收件箱 |
+
+> 生产可把长轮询替换为 WebSocket / MQTT，消息契约保持不变。
+
+## 本地运行
+
+```bash
+cd apps/relay
+node src/index.js          # 默认端口 8760，可用 PORT 环境变量覆盖
+```
+
+## 安全要求
+
+- 中继只转发加密载荷，无法解密内容。
+- 信令通道上线前走 TLS/WSS。
+- 业务数据不落云端，详见 `docs/08-security-permission-model.md`。

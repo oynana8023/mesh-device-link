@@ -1,0 +1,27 @@
+name: desktop
+description: "DeviceMesh Windows 客户端。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+  ds_protocol:
+    path: ../../packages/ds_protocol
+  ds_sensor:
+    path: ../../packages/ds_sensor
+  ds_control:
+    path: ../../packages/ds_control
+  ds_ui:
+    path: ../../packages/ds_ui
+  ds_app:
+    path: ../../packages/ds_app
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

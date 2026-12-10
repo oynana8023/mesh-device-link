@@ -1,0 +1,15 @@
+name: ds_sensor
+description: "DeviceMesh 采集抽象：端侧平台实现接口，输出标准遥测。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  ds_protocol:
+    path: ../ds_protocol
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

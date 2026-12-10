@@ -1,0 +1,32 @@
+name: analyze
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  analyze:
+    name: 格式检查 + 静态分析
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: 安装 Melos
+        run: dart pub global activate melos
+
+      - name: 引导工作区
+        run: melos bootstrap
+
+      - name: 格式化检查
+        run: melos exec -- dart format --output=none --set-exit-if-changed .
+
+      - name: 静态分析
+        run: melos exec -- flutter analyze

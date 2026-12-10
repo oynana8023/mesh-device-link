@@ -1,0 +1,40 @@
+name: build-desktop
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+# 注意：Flutter Windows 桌面包必须在 windows-latest 上构建，
+# Linux runner 不能交叉编译 Windows 应用。
+
+jobs:
+  build:
+    name: 构建 Windows Release
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter（与本地基线 3.50.2 对齐）
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.2
+          channel: stable
+
+      - name: 安装 Melos 并引导工作区
+        run: |
+          dart pub global activate melos
+          melos bootstrap
+
+      - name: 构建 Windows Release
+        working-directory: apps/desktop
+        run: flutter build windows --release
+
+      - name: 上传 Windows 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-mesh-windows
+          path: apps/desktop/build/windows/x64/runner/Release
+          retention-days: 30

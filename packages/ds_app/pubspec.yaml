@@ -1,0 +1,23 @@
+name: ds_app
+description: "DeviceMesh 应用层状态仓与视图模型，双端复用。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ds_protocol:
+    path: ../ds_protocol
+  ds_control:
+    path: ../ds_control
+  ds_sensor:
+    path: ../ds_sensor
+  ds_ui:
+    path: ../ds_ui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

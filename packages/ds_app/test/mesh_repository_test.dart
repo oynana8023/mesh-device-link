@@ -1,0 +1,246 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_app/ds_app.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_sensor/ds_sensor.dart';
+
+PeerDevice _peer(String id) => PeerDevice(
+      deviceId: id,
+      info: DeviceInfo(
+        deviceId: id,
+        displayName: '设备 $id',
+        type: DeviceType.android,
+        systemVersion: 'Android 14',
+      ),
+      online: true,
+      permissions: PermissionSet.defaults(),
+      channel: ChannelMode.lan,
+    );
+
+void main() {
+  test('会话增删与权限授予/撤销', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.peers.length, 1);
+
+    repo.grantPermission('p1', Permission.controlPhoneFlash);
+    var session = repo.peers.first;
+    expect(session.device.permissions.contains(Permission.controlPhoneFlash), true);
+
+    repo.revokePermission('p1', Permission.controlPhoneFlash);
+    session = repo.peers.first;
+    expect(session.device.permissions.contains(Permission.controlPhoneFlash), false);
+
+    repo.removePeer('p1');
+    expect(repo.peers, isEmpty);
+  });
+
+  test('遥测推送与进程/蓝牙替换', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 30, unit: '%')],
+    ));
+    expect(repo.metricsOf('p1').first.key, 'cpu.usage');
+
+    repo.replaceProcesses('p1', const [
+      ProcessEntry(name: '浏览器', pid: 1, cpuPercent: 2, memoryMb: 100),
+    ]);
+    expect(repo.processesOf('p1').single.name, '浏览器');
+
+    repo.replaceBluetooth('p1', const [
+      BluetoothDevice(name: '耳机', address: 'AA:BB', kind: BluetoothKind.headset, connected: true),
+    ]);
+    expect(repo.bluetoothOf('p1').single.name, '耳机');
+  });
+
+  test('无通道下发命令记失败并写入审计', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final receipt = await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    expect(receipt.success, false);
+    expect(receipt.errorCode, CommandError.failed);
+    expect(repo.audits, isNotEmpty);
+    expect(repo.audits.first.action, 'ringPhone');
+    expect(repo.audits.first.result, AuditResult.failed);
+  });
+
+  test('遥测进入历史缓冲并形成趋势序列', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 30, unit: '%')],
+    ));
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000010000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 45, unit: '%')],
+    ));
+
+    final series = repo.seriesOf('p1', 'cpu.usage');
+    expect(series.values, [30, 45]);
+  });
+
+  test('剪贴板 / 通知 / 媒体 / 概览 / 显示器 / 延迟入库', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.addClipboard(const ClipboardEntry(
+      timestamp: 1700000000000,
+      deviceId: 'p1',
+      kind: ClipboardKind.text,
+      text: 'hi',
+    ));
+    expect(repo.clipboard.single.text, 'hi');
+
+    repo.addNotification(const DeviceNotification(
+      timestamp: 1700000000000,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '提醒',
+    ));
+    expect(repo.notifications.single.title, '提醒');
+
+    repo.replaceMedia('p1', const MediaState(playing: true, title: '夜曲'));
+    expect(repo.mediaOf('p1')?.title, '夜曲');
+
+    repo.replaceSummary('p1', const SystemSummary(uptimeMs: 3600000));
+    expect(repo.summaryOf('p1')?.uptimeMs, 3600000);
+
+    repo.replaceDisplays('p1', const [
+      DisplayInfo(id: 'd1', name: '主屏', primary: true),
+    ]);
+    expect(repo.displaysOf('p1').single.name, '主屏');
+
+    repo.setLatency('p1', 23);
+    expect(repo.latencyOf('p1'), 23);
+  });
+
+  test('自定义快捷动作可追加与替换', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.addQuickAction(const QuickAction(
+      id: 'a1',
+      label: '复制',
+      kind: QuickActionKind.shortcut,
+      shortcut: ShortcutChord(ctrl: true, key: 'c'),
+    ));
+    expect(repo.quickActions.single.label, '复制');
+
+    repo.setQuickActions(const [
+      QuickAction(id: 'a2', label: '打开浏览器', kind: QuickActionKind.openUrl, target: 'https://example.com'),
+    ]);
+    expect(repo.quickActions.single.id, 'a2');
+  });
+
+  test('移除对端时清理其历史 / 媒体 / 显示器 / 延迟', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 30)],
+    ));
+    repo.replaceMedia('p1', const MediaState(playing: true));
+    repo.setLatency('p1', 18);
+
+    repo.removePeer('p1');
+    expect(repo.mediaOf('p1'), isNull);
+    expect(repo.latencyOf('p1'), isNull);
+    expect(repo.seriesOf('p1', 'cpu.usage').points, isEmpty);
+  });
+
+  test('未注入原生桥接时卸载返回 unsupported 失败', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final receipt = await repo.uninstallSelf();
+    expect(receipt.success, false);
+    expect(receipt.errorCode, CommandError.unsupported);
+  });
+
+  test('本机采集器读数进入本机分区，空采集项不编造', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: const _FakeCollector(),
+    );
+    repo.startLocalPolling();
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    expect(repo.metricsOf('local').single.key, 'battery.level');
+    expect(repo.processesOf('local').single.name, '系统界面');
+    expect(repo.bluetoothOf('local'), isEmpty);
+    repo.dispose();
+  });
+
+  test('切换权限档位后按等级收回敏感项', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.applyPermissionLevel('p1', PermissionLevel.full);
+    expect(repo.peers.first.device.permissions.contains(Permission.controlInput), true);
+
+    repo.applyPermissionLevel('p1', PermissionLevel.basic);
+    final perms = repo.peers.first.device.permissions;
+    expect(perms.contains(Permission.viewTelemetry), true);
+    expect(perms.contains(Permission.controlInput), false);
+    expect(perms.contains(Permission.controlPeripheral), false);
+    expect(perms.level, PermissionLevel.basic);
+  });
+
+  test('选中对端默认跟随首台，可手动切换，移除后清空', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    expect(repo.selectedPeerId, isNull);
+
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.selectedPeerId, 'p1');
+    expect(repo.selectedPeer?.device.deviceId, 'p1');
+
+    // 追加第二台不应抢走当前选中。
+    repo.upsertPeer(PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+    expect(repo.selectedPeerId, 'p1');
+
+    repo.selectPeer('p2');
+    expect(repo.selectedPeerId, 'p2');
+    expect(repo.selectedPeer?.device.deviceId, 'p2');
+
+    repo.removePeer('p2');
+    expect(repo.selectedPeerId, isNull);
+    expect(repo.selectedPeer, isNull);
+  });
+
+  test('命令完成后清除在途状态并记录最近回执', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    expect(repo.hasInFlight('p1'), isFalse);
+    final receipt = await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+
+    expect(receipt.success, false);
+    expect(repo.hasInFlight('p1'), isFalse);
+    expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.failed);
+  });
+}
+
+class _FakeCollector implements SensorCollector {
+  const _FakeCollector();
+
+  @override
+  List<String> supportedKeys() => const ['battery.level'];
+
+  @override
+  Future<List<TelemetryMetric>> collect() async => const [
+        TelemetryMetric(key: 'battery.level', value: 80, unit: '%', label: '电量'),
+      ];
+
+  @override
+  Future<List<ProcessEntry>> collectProcesses() async => const [
+        ProcessEntry(name: '系统界面', pid: 1, foreground: true),
+      ];
+
+  @override
+  Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+}

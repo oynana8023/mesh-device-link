@@ -1,0 +1,17 @@
+# Melos 工作区配置：统一管理 apps/* 与 packages/* 多包
+name: device_mesh
+
+packages:
+  - apps/*
+  - packages/*
+
+command:
+  bootstrap:
+    runPubGet: true
+  version:
+    linkToCommits: true
+
+scripts:
+  pubget:
+    description: "引导工作区并拉取所有包依赖"
+    run: melos bootstrap

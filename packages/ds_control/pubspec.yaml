@@ -1,0 +1,15 @@
+name: ds_control
+description: "DeviceMesh 控制通道抽象：会话状态、命令下发与回执。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  ds_protocol:
+    path: ../ds_protocol
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

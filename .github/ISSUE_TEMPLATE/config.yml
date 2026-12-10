@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 方案文档
+    url: https://github.com/your-org/device-mesh/tree/main/docs
+    about: 先阅读 PRD、架构与风险约束再提 Issue

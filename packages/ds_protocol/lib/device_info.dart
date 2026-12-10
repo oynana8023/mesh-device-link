@@ -1,0 +1,124 @@
+import 'channel.dart';
+import 'permission.dart';
+
+/// 设备类型（首发：Windows + Android）
+enum DeviceType {
+  windows,
+  android,
+  unknown,
+}
+
+/// 设备身份与基础信息。
+///
+/// [deviceId] 为本机安装后本地生成的稳定标识，不绑定个人信息。
+class DeviceInfo {
+  final String deviceId;
+  final String displayName;
+  final DeviceType type;
+  final String systemVersion;
+
+  const DeviceInfo({
+    required this.deviceId,
+    required this.displayName,
+    required this.type,
+    required this.systemVersion,
+  });
+
+  DeviceInfo copyWith({
+    String? deviceId,
+    String? displayName,
+    DeviceType? type,
+    String? systemVersion,
+  }) {
+    return DeviceInfo(
+      deviceId: deviceId ?? this.deviceId,
+      displayName: displayName ?? this.displayName,
+      type: type ?? this.type,
+      systemVersion: systemVersion ?? this.systemVersion,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'deviceId': deviceId,
+        'displayName': displayName,
+        'type': type.name,
+        'systemVersion': systemVersion,
+      };
+
+  factory DeviceInfo.fromJson(Map<String, dynamic> json) => DeviceInfo(
+        deviceId: json['deviceId'] as String,
+        displayName: json['displayName'] as String? ?? '',
+        type: DeviceType.values.byName(
+          json['type'] as String? ?? DeviceType.unknown.name,
+        ),
+        systemVersion: json['systemVersion'] as String? ?? '',
+      );
+}
+
+/// 本机视角下的一个对端设备会话视图。
+class PeerDevice {
+  /// 设备稳定标识。
+  final String deviceId;
+
+  /// 设备基础信息。
+  final DeviceInfo info;
+
+  /// 当前是否在线。
+  final bool online;
+
+  /// 本机已授予该对端的权限集合。
+  final PermissionSet permissions;
+
+  /// 最后一次心跳时间（Unix 毫秒），未知为 null。
+  final int? lastHeartbeatAt;
+
+  /// 当前连接通道类型。
+  final ChannelMode channel;
+
+  const PeerDevice({
+    required this.deviceId,
+    required this.info,
+    required this.online,
+    required this.permissions,
+    this.lastHeartbeatAt,
+    this.channel = ChannelMode.unknown,
+  });
+
+  PeerDevice copyWith({
+    bool? online,
+    PermissionSet? permissions,
+    int? lastHeartbeatAt,
+    ChannelMode? channel,
+  }) {
+    return PeerDevice(
+      deviceId: deviceId,
+      info: info,
+      online: online ?? this.online,
+      permissions: permissions ?? this.permissions,
+      lastHeartbeatAt: lastHeartbeatAt ?? this.lastHeartbeatAt,
+      channel: channel ?? this.channel,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'deviceId': deviceId,
+        'info': info.toJson(),
+        'online': online,
+        'permissions': permissions.toJson(),
+        'lastHeartbeatAt': lastHeartbeatAt,
+        'channel': channel.name,
+      };
+
+  factory PeerDevice.fromJson(Map<String, dynamic> json) => PeerDevice(
+        deviceId: json['deviceId'] as String,
+        info: DeviceInfo.fromJson(json['info'] as Map<String, dynamic>),
+        online: json['online'] as bool? ?? false,
+        permissions: json['permissions'] is Map<String, dynamic>
+            ? PermissionSet.fromJson(json['permissions'] as Map<String, dynamic>)
+            : PermissionSet.defaults(),
+        lastHeartbeatAt: json['lastHeartbeatAt'] as int?,
+        channel: ChannelMode.values.byName(
+          json['channel'] as String? ?? ChannelMode.unknown.name,
+        ),
+      );
+}

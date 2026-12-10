@@ -1,0 +1,10 @@
+name: device_mesh
+description: "DeviceMesh 多设备监控与互控网格 monorepo 根工程。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  melos: ^6.1.0

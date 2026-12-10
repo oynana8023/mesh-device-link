@@ -1,0 +1,189 @@
+import 'package:ds_protocol/ds_protocol.dart';
+
+import 'ds_control.dart';
+
+/// 命令执行器：由通道/原生侧实现，返回执行回执。
+typedef CommandExecutor = Future<CommandReceipt> Function(
+  DeviceCommand command,
+  Map<String, dynamic> args,
+);
+
+/// 审计回调：写入一条端侧审计记录。
+typedef AuditSink = void Function(AuditEntry entry);
+
+/// 命令调度器：权限校验 → 参数校验 → 执行 → 回执 + 审计。
+///
+/// 协议层禁止远程关机；关机命令根本不在枚举内，调度器不提供透传入口。
+class CommandDispatcher {
+  /// 本机授予该对端的权限集合。
+  final PermissionSet permissions;
+
+  /// 实际执行命令的执行器（通道 / 原生侧）。
+  final CommandExecutor executor;
+
+  /// 审计写入出口。
+  final AuditSink? onAudit;
+
+  /// 本机设备 ID（审计目标）。
+  final String localDeviceId;
+
+  /// 对端设备 ID（审计发起方）。
+  final String peerDeviceId;
+
+  CommandDispatcher({
+    required this.permissions,
+    required this.executor,
+    required this.localDeviceId,
+    required this.peerDeviceId,
+    this.onAudit,
+  });
+
+  /// 下发并调度一条命令。[requestId] 用于幂等与审计追溯。
+  Future<CommandReceipt> dispatch(
+    DeviceCommand command,
+    Map<String, dynamic> args,
+    String requestId,
+  ) async {
+    // 1. 权限校验。
+    final required = commandPermission[command];
+    if (required != null && !permissions.contains(required)) {
+      _audit(command, AuditResult.denied, CommandError.denied,
+          '未授予权限 ${required.name}', requestId);
+      return CommandReceipt.failed(
+          CommandError.denied, '未授予权限 ${required.name}');
+    }
+
+    // 2. 参数基础校验。
+    final argError = _validateArgs(command, args);
+    if (argError != null) {
+      _audit(command, AuditResult.denied, CommandError.invalidArg, argError, requestId);
+      return CommandReceipt.failed(CommandError.invalidArg, argError);
+    }
+
+    // 3. 执行并落审计。
+    try {
+      final receipt = await executor(command, args);
+      _audit(
+        command,
+        receipt.success ? AuditResult.success : AuditResult.failed,
+        receipt.errorCode,
+        receipt.message,
+        requestId,
+      );
+      return receipt;
+    } catch (error) {
+      _audit(command, AuditResult.failed, CommandError.failed,
+          error.toString(), requestId);
+      return CommandReceipt.failed(CommandError.failed, error.toString());
+    }
+  }
+
+  String? _validateArgs(DeviceCommand command, Map<String, dynamic> args) {
+    double? asNum(String key) => switch (args[key]) {
+          final num v => v.toDouble(),
+          _ => null,
+        };
+
+    switch (command) {
+      case DeviceCommand.volumeSet:
+        final v = asNum('volume');
+        if (v == null || v < 0 || v > 100) return '音量需在 0–100 之间';
+      case DeviceCommand.displayBrightnessSet:
+        final v = asNum('brightness');
+        if (v == null || v < 0 || v > 100) return '亮度需在 0–100 之间';
+      case DeviceCommand.sendShortcut:
+        final chord = args['chord'];
+        final key = args['key'];
+        if (chord is! Map && (key is! String || key.isEmpty)) {
+          return '快捷键缺少组合键定义';
+        }
+      case DeviceCommand.runQuickAction:
+        final id = args['actionId'];
+        final target = args['target'];
+        if ((id is! String || id.isEmpty) && (target is! String || target.isEmpty)) {
+          return '快捷动作缺少动作标识或目标';
+        }
+      case DeviceCommand.scheduleAction:
+        final delay = asNum('delayMs');
+        if (delay == null || delay <= 0) return '定时动作需给出正的延时（毫秒）';
+        if (args['action'] == null) return '定时动作缺少要执行的动作';
+      case DeviceCommand.displaySwitch:
+        final id = args['displayId'];
+        if (id is! String || id.isEmpty) return '切换显示器缺少显示器标识';
+      case DeviceCommand.pointerMove:
+        if (args['dx'] is! num || args['dy'] is! num) {
+          return '指针移动缺少位移 dx / dy';
+        }
+      case DeviceCommand.pointerTap:
+        final button = args['button'];
+        if (button is! String || !const {'left', 'right', 'middle'}.contains(button)) {
+          return '点击按键需为 left / right / middle';
+        }
+      case DeviceCommand.pointerScroll:
+        if (args['dx'] is! num || args['dy'] is! num) {
+          return '滚轮滚动缺少 dx / dy 滚动量';
+        }
+      case DeviceCommand.pointerDrag:
+        final button = args['button'];
+        final phase = args['phase'];
+        if (button is! String || !const {'left', 'right', 'middle'}.contains(button)) {
+          return '拖拽按键需为 left / right / middle';
+        }
+        if (phase is! String || !const {'start', 'move', 'end'}.contains(phase)) {
+          return '拖拽阶段需为 start / move / end';
+        }
+        if (args['dx'] is! num || args['dy'] is! num) {
+          return '拖拽缺少位移 dx / dy';
+        }
+      case DeviceCommand.keyText:
+        final text = args['text'];
+        if (text is! String || text.isEmpty) return '输入文本不能为空';
+      default:
+        break;
+    }
+    return null;
+  }
+
+  void _audit(
+    DeviceCommand command,
+    AuditResult result,
+    String? errorCode,
+    String? message,
+    String requestId,
+  ) {
+    onAudit?.call(
+      AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: peerDeviceId,
+        targetDeviceId: localDeviceId,
+        action: command.name,
+        permission: commandPermission[command]?.name,
+        result: result,
+        errorCode: errorCode,
+        channel: 'unknown',
+        summary: message,
+        requestId: requestId,
+      ),
+    );
+  }
+}
+
+/// 回执 → 可读提示文案；成功返回 null（不弹提示）。
+///
+/// 失败 / 超时 / 无响应 / 权限不足 / 不支持 / 参数越界分别给出对应文案，
+/// 供双端 UI 统一呈现可见反馈。
+String? receiptMessage(CommandReceipt receipt) {
+  if (receipt.success) return null;
+  switch (receipt.errorCode) {
+    case CommandError.timeout:
+      return '命令超时：对端无响应或网络延迟过高';
+    case CommandError.denied:
+      return '权限不足：尚未获得对应控制授权';
+    case CommandError.unsupported:
+      return '当前平台不支持该操作';
+    case CommandError.invalidArg:
+      return '参数无效：${receipt.message ?? ''}';
+    default:
+      return '操作失败：${receipt.message ?? '未知错误'}';
+  }
+}
