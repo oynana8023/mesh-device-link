@@ -15,8 +15,8 @@ const http = require('node:http');
 const { createServer } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
-async function withServer(fn) {
-  const server = createServer();
+async function withServer(fn, options) {
+  const server = createServer(options);
   await new Promise((resolve) => server.listen(0, resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -30,7 +30,7 @@ async function withServer(fn) {
 }
 
 /** 原生 http 请求；body 为字符串时原样发送，否则按 JSON 序列化。 */
-function request(method, base, path, body) {
+function request(method, base, path, body, headers = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(base + path);
     const payload =
@@ -41,12 +41,15 @@ function request(method, base, path, body) {
         hostname: url.hostname,
         port: url.port,
         path: url.pathname + url.search,
-        headers: payload
-          ? {
-              'Content-Type': 'application/json',
-              'Content-Length': Buffer.byteLength(payload),
-            }
-          : {},
+        headers: {
+          ...(payload
+            ? {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payload),
+              }
+            : {}),
+          ...headers,
+        },
       },
       (res) => {
         let raw = '';
@@ -201,5 +204,39 @@ test('非法 JSON 请求体返回 400，不回落为 500', async () => {
     const res = await post(base, '/register', '{"deviceId": "dev-a", broken');
     assert.equal(res.status, 400);
     assert.match(res.json.error, /invalid JSON/);
+  });
+});
+
+test('配置共享密钥后：缺 / 错 token 返回 401，正确 token 放行', async () => {
+  await withServer(async (base) => {
+    const noAuth = await request('GET', base, '/peers');
+    assert.equal(noAuth.status, 401);
+
+    const wrong = await request('GET', base, '/peers', null, {
+      Authorization: 'Bearer wrong',
+    });
+    assert.equal(wrong.status, 401);
+
+    const ok = await request('GET', base, '/peers', null, {
+      Authorization: 'Bearer secret',
+    });
+    assert.equal(ok.status, 200);
+  }, { token: 'secret' });
+});
+
+test('超长请求体被丢弃，不返回 200', async () => {
+  await withServer(async (base) => {
+    const big = JSON.stringify({
+      deviceId: 'dev-a',
+      blob: 'x'.repeat(300 * 1024),
+    });
+    let settled;
+    try {
+      const res = await request('POST', base, '/register', big);
+      settled = res.status;
+    } catch {
+      settled = 'destroyed';
+    }
+    assert.notEqual(settled, 200);
   });
 });

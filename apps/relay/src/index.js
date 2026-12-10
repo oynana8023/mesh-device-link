@@ -26,7 +26,7 @@ const LONG_POLL_MS = 25 * 1000;
 const CLEANUP_INTERVAL_MS = 15 * 1000;
 
 /** 可选共享密钥：设置后除 /health 外均需 `Authorization: Bearer <token>`。 */
-const RELAY_TOKEN = process.env.RELAY_TOKEN || '';
+const DEFAULT_RELAY_TOKEN = process.env.RELAY_TOKEN || '';
 /** 单请求体上限（字节），超出即丢弃连接。 */
 const MAX_BODY_BYTES = 256 * 1024;
 /** 单设备收件箱保留条数上限，超出丢弃最旧，防止内存膨胀。 */
@@ -49,10 +49,10 @@ function normalizeInfo(info) {
 }
 
 /** 鉴权校验；未配置密钥时放行。 */
-function isAuthorized(req) {
-  if (!RELAY_TOKEN) return true;
+function isAuthorized(req, token) {
+  if (!token) return true;
   const header = req.headers.authorization || '';
-  return header === `Bearer ${RELAY_TOKEN}`;
+  return header === `Bearer ${token}`;
 }
 
 function sendJson(res, code, obj) {
@@ -89,7 +89,9 @@ function readBody(req) {
 }
 
 /** 创建持有独立在线表的服务器实例；不自动监听端口。 */
-function createServer() {
+function createServer(options = {}) {
+  /** 实例级共享密钥；缺省回落环境变量，便于测试注入。 */
+  const relayToken = options.token || DEFAULT_RELAY_TOKEN;
   /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
   const peers = new Map();
   /** 当前挂起的长轮询定时器，关闭实例时统一清理，避免句柄泄漏。 */
@@ -165,7 +167,7 @@ function createServer() {
       return sendJson(res, 204, {});
     }
 
-    if (!isAuthorized(req)) {
+    if (!isAuthorized(req, relayToken)) {
       return sendJson(res, 401, { error: 'unauthorized' });
     }
 

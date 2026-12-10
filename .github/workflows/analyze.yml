@@ -33,3 +33,7 @@ jobs:
 
       - name: 单元测试
         run: melos exec -- flutter test
+
+      - name: Relay 服务端测试（Node）
+        working-directory: apps/relay
+        run: npm test
