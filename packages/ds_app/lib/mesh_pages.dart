@@ -819,6 +819,7 @@ class PairingDialog extends StatefulWidget {
 class _PairingDialogState extends State<PairingDialog> {
   late final String _myCode;
   final _controller = TextEditingController();
+  final _invited = <String>{};
   String? _error;
 
   @override
@@ -843,9 +844,15 @@ class _PairingDialogState extends State<PairingDialog> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _invite(String peerId) async {
+    await widget.repository.sendPairingInvite(peerId);
+    setState(() => _invited.add(peerId));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final peers = widget.repository.peers;
     return AlertDialog(
       title: const Text('配对设备'),
       content: Column(
@@ -856,7 +863,46 @@ class _PairingDialogState extends State<PairingDialog> {
           const SizedBox(height: 4),
           Text(_myCode, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 12),
-          const Text('在另一台设备上输入此码，或输入对端配对码发起邀请：'),
+          const Text('在在线设备中选择一台发起邀请，等待对端确认：'),
+          const SizedBox(height: 8),
+          if (peers.isEmpty)
+            const Text('暂无在线设备，等待局域网 / 中继发现…',
+                style: TextStyle(color: DSTheme.textSecondary))
+          else
+            ...peers.map((session) {
+              final peer = session.device;
+              final invited = _invited.contains(peer.deviceId);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.devices,
+                        color: session.online
+                            ? DSTheme.success
+                            : DSTheme.textSecondary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(peer.info.displayName,
+                              style: theme.textTheme.titleMedium),
+                          Text(peer.deviceId,
+                              style: theme.textTheme.labelSmall),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: invited ? null : () => _invite(peer.deviceId),
+                      child: Text(invited ? '已邀请' : '邀请'),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          const SizedBox(height: 12),
+          const Text('或输入对端配对码：'),
           const SizedBox(height: 8),
           TextField(
             controller: _controller,

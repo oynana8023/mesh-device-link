@@ -92,6 +92,8 @@ class _HomePageState extends State<HomePage> {
       lan: lan,
       channel: channel,
       capability: capability,
+      localDisplayName: 'Android 手机',
+      localType: DeviceType.android,
       settings: settings,
       settingsStore: const SettingsStore(),
       platformBridge: const MethodChannel('com.devicemesh/control'),

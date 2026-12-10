@@ -48,6 +48,8 @@ class MeshRepository extends ChangeNotifier {
     AppSettings? settings,
     SettingsStore? settingsStore,
     DeviceCapability? capability,
+    String? localDisplayName,
+    DeviceType? localType,
     this.platform = AppPlatformKind.mobile,
   })  : _channel = channel,
         _localCollector = localCollector,
@@ -55,6 +57,8 @@ class MeshRepository extends ChangeNotifier {
         _lan = lan,
         _platformBridge = platformBridge,
         _localCapability = capability,
+        _localDisplayName = localDisplayName,
+        _localType = localType,
         _settingsStore = settingsStore,
         _settings = settings ?? const AppSettings();
 
@@ -69,6 +73,12 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机对外声明的能力边界。
   final DeviceCapability? _localCapability;
+
+  /// 本机对外展示名（配对邀请使用）。
+  final String? _localDisplayName;
+
+  /// 本机设备类型（配对邀请使用）。
+  final DeviceType? _localType;
   final RelayClient? _relay;
   final LanDiscovery? _lan;
   final MethodChannel? _platformBridge;
@@ -247,37 +257,82 @@ class MeshRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 响应待确认邀请：接受则以 basic 权限纳入网格；拒绝则移除该邀请。
+  /// 响应待确认邀请：接受则以 basic 权限纳入网格；拒绝则移除该邀请，
+  /// 并把接受 / 拒绝结果经通道回送给邀请方。
   void respondPairing(String requestId, bool accepted) {
     final idx = _pendingPairings.indexWhere((r) => r.requestId == requestId);
     if (idx < 0) return;
     final req = _pendingPairings[idx];
     if (accepted) {
-      final device = PeerDevice(
-        deviceId: req.peerId,
-        info: DeviceInfo(
-          deviceId: req.peerId,
-          displayName: req.displayName,
-          type: req.deviceType,
-          systemVersion: '',
-        ),
-        online: true,
-        permissions: PermissionSet.fromLevel(PermissionLevel.basic),
-        channel: ChannelMode.unknown,
-      );
-      upsertPeer(
-          PeerSession(device: device, status: ConnectionStatus.connected));
+      _adoptPeer(req);
       _pendingPairings[idx] = req.copyWith(status: PairingStatus.accepted);
     } else {
       _pendingPairings.removeAt(idx);
     }
+    final channel = _channel;
+    if (channel != null) {
+      final status = accepted ? PairingStatus.accepted : PairingStatus.declined;
+      channel.sendTo(
+        req.peerId,
+        MeshMessageKind.pairing,
+        req.copyWith(status: status).toJson(),
+      );
+    }
     notifyListeners();
+  }
+
+  /// 以 basic 权限把邀请对端纳入网格。
+  void _adoptPeer(PairingRequest req) {
+    final device = PeerDevice(
+      deviceId: req.peerId,
+      info: DeviceInfo(
+        deviceId: req.peerId,
+        displayName: req.displayName,
+        type: req.deviceType,
+        systemVersion: '',
+      ),
+      online: true,
+      permissions: PermissionSet.fromLevel(PermissionLevel.basic),
+      channel: ChannelMode.unknown,
+    );
+    upsertPeer(PeerSession(device: device, status: ConnectionStatus.connected));
+  }
+
+  /// 向指定在线对端发起配对邀请；经通道投递，等待对端接受 / 拒绝响应。
+  Future<void> sendPairingInvite(String peerId) async {
+    final channel = _channel;
+    if (channel == null) return;
+    final request = PairingRequest(
+      requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
+      peerId: peerId,
+      displayName: _localDisplayName ?? '本机',
+      deviceType: _localType ?? DeviceType.unknown,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: PairingStatus.pending,
+      channelHint: 'relay',
+    );
+    await channel.sendTo(
+      peerId,
+      MeshMessageKind.pairing,
+      request.toJson(),
+    );
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: peerId,
+      action: 'pair.invite',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'pairing',
+      summary: '向 $peerId 发起配对邀请',
+      requestId: request.requestId,
+    ));
   }
 
   /// 输入对端配对码发起邀请。
   ///
-  /// 信令经中继 / 直连通道投递的握手环节随通道接入；当前先登记审计，
-  /// 不臆造对端设备条目。
+  /// 配对码到对端身份的映射随扫码 / 码表接入；当前先登记审计，不臆造对端条目。
   void inviteByPairingCode(String code) {
     if (!PairingCode.isValid(code)) return;
     addAudit(AuditEntry(
@@ -817,7 +872,21 @@ class MeshRepository extends ChangeNotifier {
     } catch (_) {
       return;
     }
-    submitPairingInvite(request);
+    switch (request.status) {
+      case PairingStatus.pending:
+        submitPairingInvite(request);
+      case PairingStatus.accepted:
+        // 对端接受了本机邀请：以 basic 权限纳入网格。
+        _adoptPeer(request);
+        _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
+        notifyListeners();
+      case PairingStatus.declined:
+        // 对端拒绝：清理本机对应邀请记录。
+        _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
+        notifyListeners();
+      default:
+        break;
+    }
   }
 
   void _handleCapability(String from, Map<String, dynamic> payload) {

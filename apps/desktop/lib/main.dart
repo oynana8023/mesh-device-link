@@ -91,6 +91,8 @@ class _HomePageState extends State<HomePage> {
       lan: lan,
       channel: channel,
       capability: capability,
+      localDisplayName: 'Windows 电脑',
+      localType: DeviceType.windows,
       settings: settings,
       settingsStore: const SettingsStore(),
     );

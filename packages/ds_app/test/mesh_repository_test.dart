@@ -361,6 +361,94 @@ void main() {
     final denied = repo.audits.firstWhere((a) => a.action == 'ringPhone');
     expect(denied.result, AuditResult.denied);
   });
+
+  test('定向邀请经通道投递，接受 / 拒绝响应回送邀请方', () async {
+    final calls = <(String, String, Map<String, dynamic>)>[];
+    final channel = RelayChannel(
+      deviceId: 'local',
+      sender: (peerId, kind, payload) async => calls.add((
+        peerId,
+        kind,
+        payload as Map<String, dynamic>,
+      )),
+    );
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+
+    await repo.sendPairingInvite('peer-1');
+    expect(calls, hasLength(1));
+    expect(calls.first.$2, MeshMessageKind.pairing);
+    expect(calls.first.$1, 'peer-1');
+    expect(calls.first.$3['status'], PairingStatus.pending.name);
+
+    // 接受：本地纳入并回送 accepted 响应。
+    final invite = PairingRequest(
+      requestId: 'req-1',
+      peerId: 'peer-1',
+      displayName: '我的手机',
+      deviceType: DeviceType.android,
+      createdAt: 1700000000000,
+    );
+    repo.submitPairingInvite(invite);
+    repo.respondPairing('req-1', true);
+    expect(repo.peers.single.device.deviceId, 'peer-1');
+    final accepted = calls.last.$3;
+    expect(accepted['status'], PairingStatus.accepted.name);
+    expect(accepted['peerId'], 'peer-1');
+
+    // 拒绝：移除邀请并回送 declined 响应。
+    final invite2 = PairingRequest(
+      requestId: 'req-2',
+      peerId: 'peer-2',
+      displayName: '另一台设备',
+      deviceType: DeviceType.windows,
+      createdAt: 1700000000000,
+    );
+    repo.submitPairingInvite(invite2);
+    repo.respondPairing('req-2', false);
+    expect(calls.last.$3['status'], PairingStatus.declined.name);
+    expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
+  });
+
+  test('收件箱配对响应：accepted 纳入网格，declined 清理邀请', () {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(
+        deviceId: 'local',
+        sender: (_, __, ___) async {},
+      ),
+    );
+
+    repo.handleInboxMessage({
+      'from': 'peer-1',
+      'kind': MeshMessageKind.pairing,
+      'payload': const PairingRequest(
+        requestId: 'req-1',
+        peerId: 'peer-1',
+        displayName: '我的手机',
+        deviceType: DeviceType.android,
+        createdAt: 1700000000000,
+        status: PairingStatus.accepted,
+      ).toJson(),
+    });
+    expect(repo.peers.single.device.deviceId, 'peer-1');
+    expect(repo.peers.single.device.permissions.values,
+        {Permission.viewTelemetry});
+
+    repo.handleInboxMessage({
+      'from': 'peer-2',
+      'kind': MeshMessageKind.pairing,
+      'payload': const PairingRequest(
+        requestId: 'req-2',
+        peerId: 'peer-2',
+        displayName: '另一台设备',
+        deviceType: DeviceType.windows,
+        createdAt: 1700000000000,
+        status: PairingStatus.declined,
+      ).toJson(),
+    });
+    expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
+    expect(repo.pendingPairings, isEmpty);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
