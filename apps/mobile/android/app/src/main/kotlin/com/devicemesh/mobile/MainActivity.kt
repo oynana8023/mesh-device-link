@@ -20,9 +20,7 @@ import android.bluetooth.BluetoothProfile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.BufferedReader
 import java.io.File
-import java.io.FileReader
 
 /// DeviceMesh Android 原生通道骨架。
 ///
@@ -186,7 +184,7 @@ class MainActivity : FlutterActivity() {
   /// 读取 /proc/stat 首行，返回 (总 jiffies, idle+jiffies)；不可读返回 null。
   private fun readCpuSnapshot(): Pair<Long, Long>? {
     return try {
-      BufferedReader(FileReader("/proc/stat")).use { br ->
+      File("/proc/stat").bufferedReader().use { br ->
         val line = br.readLine() ?: return null
         val parts = line.split(Regex("\\s+")).drop(1)
         if (parts.size < 5) return null
@@ -260,7 +258,6 @@ class MainActivity : FlutterActivity() {
   private fun bluetoothDevices(): List<Map<String, Any?>> {
     val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
       ?: return emptyList()
-    val adapter = manager.adapter ?: return emptyList()
     val profiles = listOf(
       BluetoothProfile.HEADSET,
       BluetoothProfile.A2DP,
@@ -270,7 +267,7 @@ class MainActivity : FlutterActivity() {
     val connected = LinkedHashMap<String, Pair<BluetoothDevice, Int>>()
     for (profile in profiles) {
       try {
-        val devices = adapter.getConnectedDevices(profile)
+        val devices: List<BluetoothDevice> = manager.getConnectedDevices(profile)
         for (device in devices) {
           connected.putIfAbsent(device.address, device to profile)
         }
@@ -306,15 +303,13 @@ class MainActivity : FlutterActivity() {
     am.getMemoryInfo(memoryInfo)
 
     val rawProcesses = am.runningAppProcesses ?: emptyList()
-    val pids = rawProcesses.map { it.pid }.toIntArray()
-    val memInfos = am.getProcessMemoryInfo(pids)
-    val processes = rawProcesses.mapIndexed { index, info ->
-      val pssMb = memInfos.getOrNull(index)?.pss?.let { it / 1024.0 } ?: 0.0
+    // 进程 PSS 内存 / CPU 占用待真机确认字段后接入；当前不编造读数，置 0。
+    val processes = rawProcesses.map { info ->
       mapOf(
         "name" to info.processName,
         "pid" to info.pid,
         "foreground" to (info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
-        "memoryMb" to pssMb,
+        "memoryMb" to 0.0,
       )
     }
 
