@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
@@ -96,7 +97,8 @@ class _HomePageState extends State<HomePage> {
     );
 
     final localCollector = DesktopSensorCollector();
-    // Windows 原生侧车尚未落地：暂不声明可执行命令。
+    // 桌面端双向定位：既作为控制端下发命令，也作为被控端执行本机命令。
+    // 可执行命令仅按 Windows 侧车真实落地情况声明；未落地命令不进入对端可用入口。
     final capability = DeviceCapability(
       supportedMetrics: localCollector.supportedKeys(),
       supportedCommands: const [],
@@ -120,6 +122,8 @@ class _HomePageState extends State<HomePage> {
       lan: lan,
       channel: channel,
       capability: capability,
+      // 被控命令经同一 MethodChannel 交 Windows 侧车；未实现命令回执 unsupported。
+      platformBridge: const MethodChannel('com.devicemesh/control'),
       localDisplayName: 'Windows 电脑',
       localType: DeviceType.windows,
       settings: settings,
