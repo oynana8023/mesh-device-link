@@ -347,6 +347,126 @@ void main() {
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
+  test('业务消息经收件箱分发入库：剪贴板/通知/媒体/显示器/摘要', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.applyPermissionLevel('p1', PermissionLevel.full);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.clipboard,
+      'payload': const ClipboardEntry(
+        timestamp: 1700000000000,
+        deviceId: 'p1',
+        kind: ClipboardKind.text,
+        text: 'hi',
+      ).toJson(),
+    });
+    expect(repo.clipboard.single.text, 'hi');
+    expect(repo.clipboard.single.deviceId, 'p1');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.notification,
+      'payload': const DeviceNotification(
+        timestamp: 1700000000000,
+        deviceId: 'p1',
+        appName: '消息',
+        title: '提醒',
+      ).toJson(),
+    });
+    expect(repo.notifications.single.title, '提醒');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.media,
+      'payload': const MediaState(playing: true, title: '夜曲').toJson(),
+    });
+    expect(repo.mediaOf('p1')?.title, '夜曲');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {
+        'displays': [
+          const DisplayInfo(id: 'd1', name: '主屏', primary: true).toJson()
+        ],
+      },
+    });
+    expect(repo.displaysOf('p1').single.name, '主屏');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.summary,
+      'payload': const SystemSummary(uptimeMs: 3600000).toJson(),
+    });
+    expect(repo.summaryOf('p1')?.uptimeMs, 3600000);
+  });
+
+  test('未授权时剪贴板 / 通知不入库并记 denied 审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.clipboard,
+      'payload': const ClipboardEntry(
+        timestamp: 1700000000000,
+        deviceId: 'p1',
+        text: 'secret',
+      ).toJson(),
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.notification,
+      'payload': const DeviceNotification(
+        timestamp: 1700000000000,
+        deviceId: 'p1',
+        appName: '消息',
+        title: '提醒',
+      ).toJson(),
+    });
+
+    expect(repo.clipboard, isEmpty);
+    expect(repo.notifications, isEmpty);
+    final denied = repo.audits.where((a) => a.result == AuditResult.denied);
+    expect(denied.length, 2);
+  });
+
+  test('sendClipboard 经通道投递给对端并回写本机身份', () async {
+    final calls = <(String, String, Map<String, dynamic>)>[];
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(
+        deviceId: 'local',
+        sender: (peerId, kind, payload) async => calls.add((
+          peerId,
+          kind,
+          payload as Map<String, dynamic>,
+        )),
+      ),
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.sendClipboard(
+      'p1',
+      const ClipboardEntry(
+        timestamp: 1700000000000,
+        deviceId: 'stale',
+        text: 'hi',
+      ),
+    );
+
+    expect(calls, hasLength(1));
+    expect(calls.first.$1, 'p1');
+    expect(calls.first.$2, MeshMessageKind.clipboard);
+    expect(calls.first.$3['deviceId'], 'local');
+    expect(calls.first.$3['text'], 'hi');
+  });
+
   test('被控端拒绝越权命令并记录审计', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

@@ -28,6 +28,23 @@ class ClipboardEntry {
     this.preview,
   });
 
+  ClipboardEntry copyWith({
+    int? timestamp,
+    String? deviceId,
+    ClipboardKind? kind,
+    String? text,
+    String? imageRef,
+    String? preview,
+  }) =>
+      ClipboardEntry(
+        timestamp: timestamp ?? this.timestamp,
+        deviceId: deviceId ?? this.deviceId,
+        kind: kind ?? this.kind,
+        text: text ?? this.text,
+        imageRef: imageRef ?? this.imageRef,
+        preview: preview ?? this.preview,
+      );
+
   Map<String, dynamic> toJson() => {
         'timestamp': timestamp,
         'deviceId': deviceId,

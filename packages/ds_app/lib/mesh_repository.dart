@@ -436,6 +436,46 @@ class MeshRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 把本机剪贴板条目推送给指定对端。
+  Future<void> sendClipboard(String peerId, ClipboardEntry entry) async {
+    final channel = _channel;
+    if (channel == null || _sessionOf(peerId) == null) return;
+    final outgoing = entry.copyWith(deviceId: localDeviceId);
+    await channel.sendTo(peerId, MeshMessageKind.clipboard, outgoing.toJson());
+  }
+
+  /// 把本机通知推送给指定对端（只读流转）。
+  Future<void> sendNotification(
+      String peerId, DeviceNotification notification) async {
+    final channel = _channel;
+    if (channel == null || _sessionOf(peerId) == null) return;
+    final outgoing = notification.copyWith(deviceId: localDeviceId);
+    await channel.sendTo(
+        peerId, MeshMessageKind.notification, outgoing.toJson());
+  }
+
+  /// 把本机媒体状态推送给指定对端。
+  Future<void> sendMedia(String peerId, MediaState state) async {
+    final channel = _channel;
+    if (channel == null || _sessionOf(peerId) == null) return;
+    await channel.sendTo(peerId, MeshMessageKind.media, state.toJson());
+  }
+
+  /// 把本机显示器清单推送给指定对端。
+  Future<void> sendDisplays(String peerId, List<DisplayInfo> displays) async {
+    final channel = _channel;
+    if (channel == null || _sessionOf(peerId) == null) return;
+    final payload = {'displays': displays.map((d) => d.toJson()).toList()};
+    await channel.sendTo(peerId, MeshMessageKind.displays, payload);
+  }
+
+  /// 把本机系统摘要推送给指定对端。
+  Future<void> sendSummary(String peerId, SystemSummary summary) async {
+    final channel = _channel;
+    if (channel == null || _sessionOf(peerId) == null) return;
+    await channel.sendTo(peerId, MeshMessageKind.summary, summary.toJson());
+  }
+
   /// 替换本机自定义快捷动作。
   void setQuickActions(List<QuickAction> actions) {
     _quickActions
@@ -698,6 +738,16 @@ class MeshRepository extends ChangeNotifier {
         _handlePairing(from, payload);
       case MeshMessageKind.capability:
         _handleCapability(from, payload);
+      case MeshMessageKind.clipboard:
+        _handleClipboard(from, payload);
+      case MeshMessageKind.notification:
+        _handleNotification(from, payload);
+      case MeshMessageKind.media:
+        _handleMedia(from, payload);
+      case MeshMessageKind.displays:
+        _handleDisplays(from, payload);
+      case MeshMessageKind.summary:
+        _handleSummary(from, payload);
       default:
         addAudit(AuditEntry(
           timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -743,6 +793,91 @@ class MeshRepository extends ChangeNotifier {
         .map((e) => BluetoothDevice.fromJson(e.cast<String, dynamic>()))
         .toList();
     replaceBluetooth(from, devices);
+  }
+
+  PeerSession? _sessionOf(String peerId) {
+    for (final p in _peers) {
+      if (p.device.deviceId == peerId) return p;
+    }
+    return null;
+  }
+
+  PermissionSet _permissionsOf(String peerId) =>
+      _sessionOf(peerId)?.device.permissions ?? PermissionSet.defaults();
+
+  void _handleClipboard(String from, Map<String, dynamic> payload) {
+    if (!_permissionsOf(from).contains(Permission.clipboardSync)) {
+      _recordDeniedInbox(from, 'clipboardSync', MeshMessageKind.clipboard);
+      return;
+    }
+    ClipboardEntry entry;
+    try {
+      entry = ClipboardEntry.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    addClipboard(entry.copyWith(deviceId: from));
+  }
+
+  void _handleNotification(String from, Map<String, dynamic> payload) {
+    if (!_permissionsOf(from).contains(Permission.readNotification)) {
+      _recordDeniedInbox(
+          from, 'readNotification', MeshMessageKind.notification);
+      return;
+    }
+    DeviceNotification notification;
+    try {
+      notification = DeviceNotification.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    addNotification(notification.copyWith(deviceId: from));
+  }
+
+  void _handleMedia(String from, Map<String, dynamic> payload) {
+    MediaState state;
+    try {
+      state = MediaState.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    replaceMedia(from, state);
+  }
+
+  void _handleDisplays(String from, Map<String, dynamic> payload) {
+    final raw = payload['displays'];
+    if (raw is! List) return;
+    final displays = raw
+        .whereType<Map>()
+        .map((e) => DisplayInfo.fromJson(e.cast<String, dynamic>()))
+        .toList();
+    replaceDisplays(from, displays);
+  }
+
+  void _handleSummary(String from, Map<String, dynamic> payload) {
+    SystemSummary summary;
+    try {
+      summary = SystemSummary.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    replaceSummary(from, summary);
+  }
+
+  /// 记录一条收件箱越权审计（业务消息不入库）。
+  void _recordDeniedInbox(String from, String permission, String kind) {
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: from,
+      targetDeviceId: localDeviceId,
+      action: kind,
+      permission: permission,
+      result: AuditResult.denied,
+      errorCode: CommandError.denied,
+      channel: 'relay',
+      summary: '未授予 $permission，拒绝接收 $kind',
+      requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+    ));
   }
 
   void _handleIncomingAck(Map<String, dynamic> payload) {

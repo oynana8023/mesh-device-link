@@ -24,6 +24,23 @@ class DeviceNotification {
     this.kind = NotificationKind.other,
   });
 
+  DeviceNotification copyWith({
+    int? timestamp,
+    String? deviceId,
+    String? appName,
+    String? title,
+    String? body,
+    NotificationKind? kind,
+  }) =>
+      DeviceNotification(
+        timestamp: timestamp ?? this.timestamp,
+        deviceId: deviceId ?? this.deviceId,
+        appName: appName ?? this.appName,
+        title: title ?? this.title,
+        body: body ?? this.body,
+        kind: kind ?? this.kind,
+      );
+
   Map<String, dynamic> toJson() => {
         'timestamp': timestamp,
         'deviceId': deviceId,
