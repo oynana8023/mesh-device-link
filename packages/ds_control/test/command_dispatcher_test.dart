@@ -110,6 +110,43 @@ void main() {
     expect(high.errorCode, CommandError.invalidArg);
   });
 
+  test('饱和度越界被参数校验拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlDisplay),
+    );
+    const args = {'saturation': 101};
+    final receipt = await repo.dispatch(
+      DeviceCommand.displaySaturationSet,
+      args,
+      'r15',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
+  test('剪贴板空内容被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.clipboardSync),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.clipboardPush,
+      {'text': ''},
+      'r16',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
+  test('闪光灯开关参数非布尔被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlPhoneFlash),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.flashlightToggle,
+      {'on': 'yes'},
+      'r17',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
   test('定时动作缺正延时或缺动作被拒绝', () async {
     final repo = _dispatcher(
       PermissionSet.defaults().grant(Permission.controlInput),

@@ -101,6 +101,15 @@ class CommandDispatcher {
       case DeviceCommand.displayBrightnessSet:
         final v = asNum('brightness');
         if (v == null || v < 0 || v > 100) return '亮度需在 0–100 之间';
+      case DeviceCommand.displaySaturationSet:
+        final v = asNum('saturation');
+        if (v == null || v < 0 || v > 100) return '饱和度需在 0–100 之间';
+      case DeviceCommand.flashlightToggle:
+        final on = args['on'];
+        if (on != null && on is! bool) return '闪光灯开关 on 需为布尔值';
+      case DeviceCommand.clipboardPush:
+        final text = args['text'] ?? args['content'];
+        if (text is! String || text.isEmpty) return '剪贴板内容不能为空';
       case DeviceCommand.sendShortcut:
         final chord = args['chord'];
         final key = args['key'];

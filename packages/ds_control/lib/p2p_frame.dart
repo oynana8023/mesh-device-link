@@ -1,12 +1,16 @@
 import 'dart:convert';
 
+/// 单帧字节上限（16 KiB）；超出即视为脏帧丢弃，避免异常大帧撑内存。
+const int maxFrameBytes = 16 * 1024;
+
 /// 编码一帧：JSON 文本 + 换行分隔，作为 TCP 流式传输的帧边界。
 String encodeFrame(Map<String, dynamic> payload) => '${jsonEncode(payload)}\n';
 
-/// 解码一帧文本；空串、非 JSON、非对象均返回 null，不抛异常。
+/// 解码一帧文本；空串、非 JSON、非对象、超长帧均返回 null，不抛异常。
 Map<String, dynamic>? decodeFrame(String line) {
   final trimmed = line.trim();
   if (trimmed.isEmpty) return null;
+  if (trimmed.length > maxFrameBytes) return null;
   try {
     final decoded = jsonDecode(trimmed);
     if (decoded is Map) return decoded.cast<String, dynamic>();

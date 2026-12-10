@@ -31,6 +31,11 @@ void main() {
       expect(frames, hasLength(1));
       expect(frames.first['ok'], isTrue);
     });
+
+    test('超长帧（超 16 KiB）被丢弃', () {
+      final big = '{"blob":"${'x' * (maxFrameBytes + 1)}"}';
+      expect(decodeFrame(big), isNull);
+    });
   });
 
   group('P2pDirectChannel', () {
