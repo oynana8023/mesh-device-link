@@ -64,6 +64,19 @@ void main() {
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
+  test('局域网直连优先，中继结果不覆盖已有 LAN 对端', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    // 同一设备又经中继被发现，不应把直连条目降级为中继。
+    final relayPeer = _peer('p1').copyWith(channel: ChannelMode.relay);
+    repo.upsertPeer(
+        PeerSession(device: relayPeer, status: ConnectionStatus.relay));
+
+    expect(repo.peers.single.device.channel, ChannelMode.lan);
+  });
+
   test('无通道下发命令记失败并写入审计', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

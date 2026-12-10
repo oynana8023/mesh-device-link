@@ -596,6 +596,13 @@ class SettingsPage extends StatelessWidget {
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(notifySync: v)),
         ),
+        const SizedBox(height: 12),
+        RelayUrlField(
+          initialValue: settings.relayBaseUrl,
+          onSubmitted: (url) => repository.updateSettings(
+            settings.copyWith(relayBaseUrl: url.trim()),
+          ),
+        ),
         const SectionHeader(title: '维护'),
         GlassPanel(
           padding: const EdgeInsets.all(16),
@@ -657,6 +664,64 @@ class SettingsPage extends StatelessWidget {
               }
             },
             child: const Text('确认卸载'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 中继 / 信令服务地址输入框：跨网互联时填写，留空仅走局域网自动发现。
+class RelayUrlField extends StatefulWidget {
+  final String initialValue;
+  final ValueChanged<String> onSubmitted;
+
+  const RelayUrlField({
+    super.key,
+    required this.initialValue,
+    required this.onSubmitted,
+  });
+
+  @override
+  State<RelayUrlField> createState() => _RelayUrlFieldState();
+}
+
+class _RelayUrlFieldState extends State<RelayUrlField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassPanel(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('中继 / 信令服务', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 2),
+          Text('跨网互联时填写；留空仅走局域网自动发现', style: theme.textTheme.labelSmall),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              hintText: 'http://192.168.1.10:8760',
+              isDense: true,
+            ),
+            onSubmitted: widget.onSubmitted,
           ),
         ],
       ),

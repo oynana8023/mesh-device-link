@@ -1,0 +1,92 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_control/ds_control.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+Uint8List _announce(Map<String, dynamic> body) =>
+    Uint8List.fromList(utf8.encode(jsonEncode(body)));
+
+void main() {
+  test('解析合法宣告包：携带身份与直连地址，通道为局域网', () {
+    final peer = LanDiscovery.parseAnnounce(
+      _announce({
+        'type': 'announce',
+        'deviceId': 'dev-b',
+        'info': {
+          'displayName': 'Android 手机',
+          'type': 'android',
+          'systemVersion': 'Android 14',
+        },
+        'ts': 1700000000000,
+      }),
+      '192.168.1.20:37911',
+      'dev-a',
+    );
+
+    expect(peer, isNotNull);
+    expect(peer!.deviceId, 'dev-b');
+    expect(peer.info.displayName, 'Android 手机');
+    expect(peer.info.type, DeviceType.android);
+    expect(peer.channel, ChannelMode.lan);
+    expect(peer.address, '192.168.1.20:37911');
+    expect(peer.online, isTrue);
+    // 新发现对端默认仅查看遥测，不臆造扩展权限。
+    expect(peer.permissions.values, {Permission.viewTelemetry});
+  });
+
+  test('本机包 / 非法 JSON / 缺字段 / 非宣告类型均被忽略', () {
+    // 本机自身宣告不计入对端。
+    expect(
+      LanDiscovery.parseAnnounce(
+        _announce({'type': 'announce', 'deviceId': 'self'}),
+        '127.0.0.1:1',
+        'self',
+      ),
+      isNull,
+    );
+    // 非法 JSON。
+    expect(
+      LanDiscovery.parseAnnounce(Uint8List.fromList([1, 2, 3]), 'x:1', 's'),
+      isNull,
+    );
+    // 缺 deviceId。
+    expect(
+      LanDiscovery.parseAnnounce(
+        _announce({'type': 'announce'}),
+        'x:1',
+        's',
+      ),
+      isNull,
+    );
+    // 非宣告类型。
+    expect(
+      LanDiscovery.parseAnnounce(
+        _announce({'type': 'heartbeat', 'deviceId': 'b'}),
+        'x:1',
+        's',
+      ),
+      isNull,
+    );
+  });
+
+  test('info 缺字段时兜底为未知设备，不抛异常', () {
+    final peer = LanDiscovery.parseAnnounce(
+      _announce({'type': 'announce', 'deviceId': 'b'}),
+      'x:1',
+      's',
+    );
+    expect(peer, isNotNull);
+    expect(peer!.info.type, DeviceType.unknown);
+    expect(peer.info.displayName, isEmpty);
+  });
+
+  test('心跳在 TTL 内视为新鲜，超出 TTL 判为过期', () {
+    const ttl = Duration(milliseconds: 300);
+    const now = 1000;
+    expect(LanDiscovery.isFresh(700, ttl, now), isTrue);
+    expect(LanDiscovery.isFresh(699, ttl, now), isFalse);
+    expect(LanDiscovery.isFresh(600, ttl, now), isFalse);
+  });
+}

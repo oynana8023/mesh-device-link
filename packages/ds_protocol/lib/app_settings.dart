@@ -18,6 +18,9 @@ class AppSettings {
   /// 是否在局域网内可被发现。
   final bool discoverable;
 
+  /// 云端中继 / 信令服务地址（跨网兜底）；为空表示不接入中继，仅走局域网发现。
+  final String relayBaseUrl;
+
   const AppSettings({
     this.autoStart = false,
     this.sharedDirs = const [],
@@ -25,6 +28,7 @@ class AppSettings {
     this.notifySync = false,
     this.telemetryShare = true,
     this.discoverable = true,
+    this.relayBaseUrl = '',
   });
 
   AppSettings copyWith({
@@ -34,6 +38,7 @@ class AppSettings {
     bool? notifySync,
     bool? telemetryShare,
     bool? discoverable,
+    String? relayBaseUrl,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -42,6 +47,7 @@ class AppSettings {
         notifySync: notifySync ?? this.notifySync,
         telemetryShare: telemetryShare ?? this.telemetryShare,
         discoverable: discoverable ?? this.discoverable,
+        relayBaseUrl: relayBaseUrl ?? this.relayBaseUrl,
       );
 
   Map<String, dynamic> toJson() => {
@@ -51,6 +57,7 @@ class AppSettings {
         'notifySync': notifySync,
         'telemetryShare': telemetryShare,
         'discoverable': discoverable,
+        'relayBaseUrl': relayBaseUrl,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -62,5 +69,6 @@ class AppSettings {
         notifySync: json['notifySync'] as bool? ?? false,
         telemetryShare: json['telemetryShare'] as bool? ?? true,
         discoverable: json['discoverable'] as bool? ?? true,
+        relayBaseUrl: json['relayBaseUrl'] as String? ?? '',
       );
 }

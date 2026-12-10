@@ -9,6 +9,8 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
+import 'settings_store.dart';
+
 /// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
 enum MeshLinkStatus {
   /// 未启动连接。
@@ -41,13 +43,17 @@ class MeshRepository extends ChangeNotifier {
     ControlChannel? channel,
     SensorCollector? localCollector,
     RelayClient? relay,
+    LanDiscovery? lan,
     MethodChannel? platformBridge,
     AppSettings? settings,
+    SettingsStore? settingsStore,
     this.platform = AppPlatformKind.mobile,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
+        _lan = lan,
         _platformBridge = platformBridge,
+        _settingsStore = settingsStore,
         _settings = settings ?? const AppSettings();
 
   /// 本机设备 ID。
@@ -59,7 +65,9 @@ class MeshRepository extends ChangeNotifier {
   ControlChannel? _channel;
   final SensorCollector? _localCollector;
   final RelayClient? _relay;
+  final LanDiscovery? _lan;
   final MethodChannel? _platformBridge;
+  final SettingsStore? _settingsStore;
 
   AppSettings _settings;
   AppSettings get settings => _settings;
@@ -112,6 +120,7 @@ class MeshRepository extends ChangeNotifier {
 
   Timer? _localTimer;
   Timer? _relayTimer;
+  Timer? _lanTimer;
 
   /// 在途命令去重表：同一对端 + 命令 + 参数的请求合并，防止重复提交。
   final Map<String, Future<CommandReceipt>> _inFlight = {};
@@ -162,15 +171,33 @@ class MeshRepository extends ChangeNotifier {
 
   void updateSettings(AppSettings settings) {
     _settings = settings;
+    _settingsStore?.save(settings);
     notifyListeners();
   }
 
   /// 新增或更新对端会话。
+  ///
+  /// 双通道合并：同一设备同时被局域网与中继发现时，直连（lan）优先，
+  /// 中继结果不覆盖已有直连条目；合并时保留本机已授予的权限，避免被
+  /// 新一轮发现重置为默认档位。
   void upsertPeer(PeerSession session) {
     final index =
         _peers.indexWhere((p) => p.device.deviceId == session.device.deviceId);
     if (index >= 0) {
-      _peers[index] = session;
+      final old = _peers[index];
+      if (old.device.channel == ChannelMode.lan &&
+          session.device.channel == ChannelMode.relay) {
+        return;
+      }
+      final merged =
+          session.device.copyWith(permissions: old.device.permissions);
+      _peers[index] = PeerSession(
+        device: merged,
+        capability: session.capability,
+        status: session.status,
+        peripheral: session.peripheral,
+        lastHeartbeatAt: session.lastHeartbeatAt,
+      );
     } else {
       _peers.add(session);
     }
@@ -411,9 +438,11 @@ class MeshRepository extends ChangeNotifier {
           lastHeartbeatAt: DateTime.now().millisecondsSinceEpoch,
         ));
       }
-      // 以中继列表为准：本轮未再出现的本地对端移除，避免离线设备误显在线。
+      // 以中继列表为准：本轮未再出现的中继对端移除；局域网直连对端由
+      // 发现服务按心跳新鲜度单独管理，此处不连带删除。
       for (final existing in [..._peers]) {
-        if (!discoveredIds.contains(existing.device.deviceId)) {
+        if (existing.device.channel == ChannelMode.relay &&
+            !discoveredIds.contains(existing.device.deviceId)) {
           removePeer(existing.device.deviceId);
         }
       }
@@ -425,6 +454,59 @@ class MeshRepository extends ChangeNotifier {
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       _setLink(MeshLinkStatus.offline, '中继心跳 / 发现失败：$e');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 局域网自动发现（同网段广播宣告 + 监听，无需手动填 IP）
+  // ---------------------------------------------------------------------------
+
+  /// 启动局域网宣告与监听，周期刷新同网可达对端。未注入发现服务时直接返回。
+  Future<void> startLanDiscovery({
+    Duration interval = const Duration(seconds: 3),
+  }) async {
+    final lan = _lan;
+    if (lan == null) return;
+    try {
+      await lan.start();
+      _lanTick();
+      _lanTimer?.cancel();
+      _lanTimer = Timer.periodic(interval, (_) => _lanTick());
+    } catch (e) {
+      // 局域网发现失败不覆盖中继链路状态；记录审计，后续重试。
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: localDeviceId,
+        action: 'lan.discovery',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'lan-error',
+        channel: 'lan',
+        summary: '局域网发现启动失败：$e',
+        requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+    }
+  }
+
+  void _lanTick() {
+    final lan = _lan;
+    if (lan == null) return;
+    final peers = lan.discoverPeers();
+    final discoveredIds = peers.map((p) => p.deviceId).toSet();
+    for (final peer in peers) {
+      upsertPeer(PeerSession(
+        device: peer,
+        status: ConnectionStatus.connected,
+        lastHeartbeatAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    }
+    // 超过 TTL 未再宣告的局域网对端移除。
+    for (final existing in [..._peers]) {
+      if (existing.device.channel == ChannelMode.lan &&
+          !discoveredIds.contains(existing.device.deviceId)) {
+        removePeer(existing.device.deviceId);
+      }
     }
   }
 
@@ -554,7 +636,9 @@ class MeshRepository extends ChangeNotifier {
   void dispose() {
     _localTimer?.cancel();
     _relayTimer?.cancel();
+    _lanTimer?.cancel();
     _relay?.dispose();
+    _lan?.dispose();
     _inFlight.clear();
     super.dispose();
   }

@@ -219,11 +219,13 @@ void main() {
         autoStart: false,
         sharedDirs: ['/shared'],
         telemetryShare: true,
+        relayBaseUrl: 'http://192.168.1.10:8760',
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
       expect(restored.sharedDirs, ['/shared']);
       expect(restored.telemetryShare, true);
+      expect(restored.relayBaseUrl, 'http://192.168.1.10:8760');
     });
 
     test('配对请求往返一致', () {

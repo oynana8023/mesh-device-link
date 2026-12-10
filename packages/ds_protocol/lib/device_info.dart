@@ -75,6 +75,9 @@ class PeerDevice {
   /// 当前连接通道类型。
   final ChannelMode channel;
 
+  /// 对端直连地址（`host:port`），仅局域网直连发现时携带；中继对端为 null。
+  final String? address;
+
   const PeerDevice({
     required this.deviceId,
     required this.info,
@@ -82,6 +85,7 @@ class PeerDevice {
     required this.permissions,
     this.lastHeartbeatAt,
     this.channel = ChannelMode.unknown,
+    this.address,
   });
 
   PeerDevice copyWith({
@@ -89,6 +93,7 @@ class PeerDevice {
     PermissionSet? permissions,
     int? lastHeartbeatAt,
     ChannelMode? channel,
+    String? address,
   }) {
     return PeerDevice(
       deviceId: deviceId,
@@ -97,6 +102,7 @@ class PeerDevice {
       permissions: permissions ?? this.permissions,
       lastHeartbeatAt: lastHeartbeatAt ?? this.lastHeartbeatAt,
       channel: channel ?? this.channel,
+      address: address ?? this.address,
     );
   }
 
@@ -107,6 +113,7 @@ class PeerDevice {
         'permissions': permissions.toJson(),
         'lastHeartbeatAt': lastHeartbeatAt,
         'channel': channel.name,
+        'address': address,
       };
 
   factory PeerDevice.fromJson(Map<String, dynamic> json) => PeerDevice(
@@ -121,5 +128,6 @@ class PeerDevice {
         channel: ChannelMode.values.byName(
           json['channel'] as String? ?? ChannelMode.unknown.name,
         ),
+        address: json['address'] as String?,
       );
 }

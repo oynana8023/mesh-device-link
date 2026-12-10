@@ -2,6 +2,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 export 'command_dispatcher.dart';
 export 'relay_client.dart';
+export 'lan_discovery.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {

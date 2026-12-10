@@ -1,19 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:ds_app/ds_app.dart';
+import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
 
 import 'android_sensor_collector.dart';
 
 /// DeviceMesh Android 客户端入口。
 ///
-/// 本机读数由 [AndroidSensorCollector] 经原生通道采集；对端设备与信令
-/// 经中继（[RelayClient]）发现。未配置中继地址时仅展示本机真实状态，
-/// 不回填演示数据。
-void main() => runApp(const DeviceMeshApp());
+/// 本机读数由 [AndroidSensorCollector] 经原生通道采集；同网设备经局域网
+/// 广播自动发现，跨网互联可在设置页配置中继 / 信令服务地址。未配置中继
+/// 时仅走局域网发现与本机真实状态，不回填演示数据。
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = await const SettingsStore().load();
+  runApp(DeviceMeshApp(settings: settings));
+}
 
 class DeviceMeshApp extends StatelessWidget {
-  const DeviceMeshApp({super.key});
+  final AppSettings settings;
+
+  const DeviceMeshApp({super.key, required this.settings});
 
   @override
   Widget build(BuildContext context) {
@@ -22,13 +29,15 @@ class DeviceMeshApp extends StatelessWidget {
       theme: DSTheme.light(),
       darkTheme: DSTheme.dark(),
       themeMode: ThemeMode.system,
-      home: const HomePage(),
+      home: HomePage(settings: settings),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final AppSettings settings;
+
+  const HomePage({super.key, required this.settings});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -37,33 +46,42 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final MeshRepository _repo;
 
-  /// 中继服务地址；留空表示不接入中继，仅本机采集。
-  /// 联调时填同一局域网内运行 `apps/relay` 的地址，如 `http://192.168.1.10:8760`。
-  static const String _relayBaseUrl = '';
+  static const String _deviceId = 'phone-local';
+
+  static const Map<String, dynamic> _localInfo = {
+    'displayName': 'Android 手机',
+    'type': 'android',
+  };
 
   @override
   void initState() {
     super.initState();
-    final relay = _relayBaseUrl.isEmpty
+    final settings = widget.settings;
+
+    final relay = settings.relayBaseUrl.isEmpty
         ? null
         : RelayClient(
-            baseUrl: _relayBaseUrl,
-            deviceId: 'phone-local',
-            info: const <String, dynamic>{
-              'displayName': 'Android 手机',
-              'type': 'android',
-            },
+            baseUrl: settings.relayBaseUrl,
+            deviceId: _deviceId,
+            info: _localInfo,
           );
 
+    final lan = LanDiscovery(deviceId: _deviceId, info: _localInfo);
+
     _repo = MeshRepository(
-      localDeviceId: 'phone-local',
+      localDeviceId: _deviceId,
       platform: AppPlatformKind.mobile,
       localCollector: AndroidSensorCollector(),
       relay: relay,
+      lan: lan,
+      settings: settings,
+      settingsStore: const SettingsStore(),
       platformBridge: const MethodChannel('com.devicemesh/control'),
     );
 
     _repo.startLocalPolling();
+    // 同网段自动发现，无需手动填写 IP。
+    _repo.startLanDiscovery();
     if (relay != null) {
       _repo.startRelayDiscovery();
     }
