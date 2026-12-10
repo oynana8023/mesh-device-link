@@ -35,11 +35,22 @@
   - `battery.level`（%）→ 指标键 `battery.level`
   - `battery.temperature`（°C）→ 指标键 `battery.temperature`
   - `memory.total` / `memory.available`（字节）→ `memory.used`、`memory.available`（GB）
-- 进程：`{name, pid, foreground}` → `ProcessEntry`；未取到系统 CPU / 内存读数时 `cpuPercent`、`memoryMb` 置 0，不估算。
+- 进程：`{name, pid, foreground}` → `ProcessEntry`；本进程 PSS 经 `Debug.getPss` 取真实内存，其余进程无逐进程 PSS 接口，`memoryMb` 置 0；`cpuPercent` 无两次采样读数时置 0，不估算。
 - 蓝牙：原生侧尚未枚举已连接蓝牙，返回空列表，不编造条目。
+- 通知：`NotificationListenerService` 读取活跃通知；未授予通知使用权或服务未连接时返回空列表。
+- 剪贴板：`ClipboardManager` 主动读取主剪贴板文本 / 链接；Android 12+ 后台读取受限，读不到返回空，不编造内容。
+- 媒体：`MediaSessionManager` 读取当前活跃会话的播放状态、标题、作者、位置与时长；无会话返回空。
+- 权限：`requestRuntimePermissions` 拉起系统危险权限弹窗并回传授权结果；`getPermissionStatus` 查询当前授权；通知使用权走系统设置查询与跳转。
 - 通道缺失 / 平台异常（`MissingPluginException`、`PlatformException`）时返回空快照，不抛崩。
 
-### 3.2 relay 中继客户端（`RelayClient`）
+### 3.2 Windows 本机采集（`DesktopSensorCollector` / `mesh_platform_handler`）
+
+- 经同一 MethodChannel `com.devicemesh/control` 接 Win32 侧车（`windows/runner/mesh_platform_handler.cpp`）。
+- 已落地真实读数：电池 `GetSystemPowerStatus`、内存 `GlobalMemoryStatusEx`、存储 `GetDiskFreeSpaceEx`、CPU 占用 `GetSystemTimes` 两次采样。
+- 蓝牙枚举、进程列表在侧车侧尚未接入，返回空 / 置 0，不编造。
+- 该侧车为 Win32 C++，需在 Windows 机器编译运行；云端 Linux 无法编译验证。
+
+### 3.3 relay 中继客户端（`RelayClient`）
 
 - 零依赖 `dart:io HttpClient`，与服务端契约对称：`/register`、`/heartbeat`、`/peers`、`/signal`、`/signal`（长轮询收件箱）。
 - 普通请求 8s 超时；收件箱长轮询放宽到 28s，避免在服务端 25s 窗口内被本地中断。
@@ -47,7 +58,7 @@
 - 在线列表解析为 `PeerDevice`；新配对默认仅 `viewTelemetry` 权限，不臆造扩展授权。
 - 周期心跳 / 发现 / 收件箱轮询；心跳超时落 `offline`，连接 / 采集失败落 `error` 并保留错误文案。
 
-### 3.3 命令真实失败与防护
+### 3.4 命令真实失败与防护
 
 - 未连接通道：返回失败回执，不再报成功。
 - 执行超时（10s）：错误码 `timeout`。
@@ -95,10 +106,13 @@
 
 | 遗留项 | 约束 |
 |---|---|
-| 运行时权限申请与被拒引导 | 蓝牙 / 系统控制 / 后台运行权限的原生申请弹窗与被拒引导需 Android 通道落地，真机验收 |
+| 真机权限被拒引导 | 运行时权限申请与状态查询通道已落地（`requestRuntimePermissions` / `getPermissionStatus`）；被拒后的二次引导文案与流程待真机验收补全 |
+| 通知 / 剪贴板 / 媒体真机读数 | 对应原生读取通道与 Dart 采集出口已落地；需在真机授予通知使用权、前台读取后核对真实条目 |
+| 输入注入 / 外设串流 / 拍照 / 锁屏重启 | 需辅助功能 / 设备管理员等特殊权限，真机逐项验收；不在普通应用内强制执行关机 |
+| Windows 蓝牙与进程枚举 | 侧车已接电池 / 内存 / 存储 / CPU；蓝牙枚举与进程列表待 Win32 实现，需 Windows 编译运行 |
+| LAN P2P 直连 | 当前仅 UDP 发现；TCP / WebRTC 直连数据通道待建，需真机对端联调 |
+| 中继密钥加密 | `relayToken` 现明文存 `shared_preferences`；需 Keystore / EncryptedSharedPreferences 原生加密 |
 | 多语言（i18n） | 界面文案当前为硬编码中文，未抽离多语言层；需引入文案骨架后逐屏迁移 |
-| 开关 / 图标按钮键盘焦点 | 自定义开关当前为手势节点，未暴露焦点顺序与焦点轮廓；需补可聚焦节点与焦点可见态 |
-| 暗色下细颗粒调色 | 部分 chip / 按钮背景仍引用浅色玻璃常量，暗色下需逐组件替换为深色变体 |
 
 ## 6. 联调步骤（本机 relay 链路）
 
