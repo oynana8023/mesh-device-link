@@ -4,12 +4,21 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.TrafficStats
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileReader
 
 /// DeviceMesh Android 原生通道骨架。
 ///
@@ -27,14 +36,26 @@ class MainActivity : FlutterActivity() {
   /// 持有锁后才能稳定收到同网段 UDP 宣告包。
   private var multicastLock: WifiManager.MulticastLock? = null
 
+  /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
+  private var lastCpuTotal: Long = 0
+  private var lastCpuIdle: Long = 0
+
+  /// 上一次 TrafficStats 累计基线，用于计算网络速率。
+  private var lastRxBytes: Long = 0
+  private var lastTxBytes: Long = 0
+  private var lastNetAt: Long = 0
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
     acquireMulticastLock()
     channel.setMethodCallHandler { call, result ->
       when (call.method) {
-        // 采集：电池 / 内存 / 进程概览
+        // 采集：电池 / 内存 / CPU / 存储 / 网络 / 进程概览
         "getTelemetry" -> result.success(telemetry())
+
+        // 采集：已连接蓝牙设备枚举
+        "getBluetooth" -> result.success(bluetoothDevices())
 
         // 控制：音量 / 亮度
         "setVolume" -> {
@@ -151,6 +172,116 @@ class MainActivity : FlutterActivity() {
     super.onDestroy()
   }
 
+  /// 读取 /proc/stat 首行，返回 (总 jiffies, idle+jiffies)；不可读返回 null。
+  private fun readCpuSnapshot(): Pair<Long, Long>? {
+    return try {
+      BufferedReader(FileReader("/proc/stat")).use { br ->
+        val line = br.readLine() ?: return null
+        val parts = line.split(Regex("\\s+")).drop(1)
+        if (parts.size < 5) return null
+        val nums = parts.map { it.toLongOrNull() ?: 0L }
+        val total = nums.sum()
+        val idle = nums[3] + nums[4]
+        total to idle
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /// 两次采样间的 CPU 占用百分比；首次调用无基线返回 null。
+  private fun cpuUsagePercent(): Double? {
+    val (total, idle) = readCpuSnapshot() ?: return null
+    if (lastCpuTotal == 0L) {
+      lastCpuTotal = total
+      lastCpuIdle = idle
+      return null
+    }
+    val totalDelta = total - lastCpuTotal
+    val idleDelta = idle - lastCpuIdle
+    lastCpuTotal = total
+    lastCpuIdle = idle
+    if (totalDelta <= 0) return null
+    val usage = 100.0 * (1.0 - idleDelta.toDouble() / totalDelta.toDouble())
+    usage.coerceIn(0.0, 100.0)
+  }
+
+  /// 当前 CPU 频率（MHz）；节点不可读返回 null。
+  private fun cpuFrequencyMhz(): Double? {
+    return try {
+      val freqKhz = File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        .readText().trim().toLongOrNull() ?: return null
+      freqKhz / 1000.0
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /// 存储 (总容量 GB, 可用 GB)。
+  private fun storageStats(): Pair<Double, Double> {
+    val stat = StatFs(Environment.getDataDirectory())
+    val totalBytes = stat.blockSizeLong * stat.blockCountLong
+    val availBytes = stat.blockSizeLong * stat.availableBlocksLong
+    return totalBytes / 1e9 to availBytes / 1e9
+  }
+
+  /// 网络 (下行 KB/s, 上行 KB/s)；首次采样无基线返回 0。
+  private fun networkRates(): Pair<Double, Double> {
+    val rx = TrafficStats.getTotalRxBytes()
+    val tx = TrafficStats.getTotalTxBytes()
+    val now = System.currentTimeMillis()
+    if (lastRxBytes == 0L) {
+      lastRxBytes = rx
+      lastTxBytes = tx
+      lastNetAt = now
+      return 0.0 to 0.0
+    }
+    val deltaSec = (now - lastNetAt) / 1000.0
+    val downKb = if (deltaSec > 0) ((rx - lastRxBytes) / 1024.0) / deltaSec else 0.0
+    val upKb = if (deltaSec > 0) ((tx - lastTxBytes) / 1024.0) / deltaSec else 0.0
+    lastRxBytes = rx
+    lastTxBytes = tx
+    lastNetAt = now
+    return downKb.coerceAtLeast(0.0) to upKb.coerceAtLeast(0.0)
+  }
+
+  /// 枚举已连接的蓝牙设备；缺少 BLUETOOTH_CONNECT 或无连接时返回空列表。
+  private fun bluetoothDevices(): List<Map<String, Any?>> {
+    val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      ?: return emptyList()
+    val adapter = manager.adapter ?: return emptyList()
+    val profiles = listOf(
+      BluetoothProfile.HEADSET,
+      BluetoothProfile.A2DP,
+      BluetoothProfile.GATT,
+    )
+    // address → (device, 连接的首个 profile)；不同 profile 重复出现时保留首条。
+    val connected = LinkedHashMap<String, Pair<BluetoothDevice, Int>>()
+    for (profile in profiles) {
+      try {
+        val devices = adapter.getConnectedDevices(profile)
+        for (device in devices) {
+          connected.putIfAbsent(device.address, device to profile)
+        }
+      } catch (_: Exception) {
+        // 权限缺失 / 该 profile 无设备：跳过，不抛异常。
+      }
+    }
+    return connected.values.map { (device, profile) ->
+      val kind = when (profile) {
+        BluetoothProfile.HEADSET -> "headset"
+        BluetoothProfile.A2DP -> "speaker"
+        else -> "other"
+      }
+      mapOf(
+        "name" to (device.name ?: "未命名设备"),
+        "address" to device.address,
+        "kind" to kind,
+        "connected" to true,
+      )
+    }
+  }
+
   /// 采集本机遥测快照（读不到的字段返回 null，不编造读数）。
   private fun telemetry(): Map<String, Any?> {
     val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -163,19 +294,33 @@ class MainActivity : FlutterActivity() {
     val memoryInfo = ActivityManager.MemoryInfo()
     am.getMemoryInfo(memoryInfo)
 
-    val processes = am.runningAppProcesses?.map {
+    val rawProcesses = am.runningAppProcesses ?: emptyList()
+    val pids = rawProcesses.map { it.pid }.toIntArray()
+    val memInfos = am.getProcessMemoryInfo(pids)
+    val processes = rawProcesses.mapIndexed { index, info ->
+      val pssMb = memInfos.getOrNull(index)?.pss?.let { it / 1024.0 } ?: 0.0
       mapOf(
-        "name" to it.processName,
-        "pid" to it.pid,
-        "foreground" to (it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+        "name" to info.processName,
+        "pid" to info.pid,
+        "foreground" to (info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+        "memoryMb" to pssMb,
       )
-    } ?: emptyList()
+    }
+
+    val (storageTotal, storageAvail) = storageStats()
+    val (netDown, netUp) = networkRates()
 
     return mapOf(
       "battery.level" to batteryPct,
       "battery.temperature" to if (temp >= 0) temp / 10.0 else null,
       "memory.total" to memoryInfo.totalMem,
       "memory.available" to memoryInfo.availMem,
+      "cpu.usage" to cpuUsagePercent(),
+      "cpu.frequency" to cpuFrequencyMhz(),
+      "storage.total" to storageTotal,
+      "storage.used" to (storageTotal - storageAvail),
+      "network.down" to netDown,
+      "network.up" to netUp,
       "processes" to processes,
     )
   }

@@ -4,9 +4,9 @@ import 'package:ds_sensor/ds_sensor.dart';
 
 /// Android 本机采集器：经 MethodChannel 读取系统真实读数，映射为协议模型。
 ///
-/// 读数来源为 Kotlin 侧 `MainActivity.telemetry()`（BatteryManager / ActivityManager）。
-/// 平台读不到或未授权的字段直接不返回；进程的 CPU 占用 / 内存占用在未取到
-/// 系统读数时记 0，不做估算填充。
+/// 读数来源为 Kotlin 侧 `MainActivity.telemetry()`（BatteryManager /
+/// ActivityManager / StatFs / TrafficStats / /proc/stat）。平台读不到或未授权
+/// 的字段直接不返回；进程的 CPU 占用在未取到系统两次采样读数时记 0，不做估算填充。
 class AndroidSensorCollector implements SensorCollector {
   /// 与 Kotlin 侧 `MainActivity.CHANNEL` 保持一致。
   static const MethodChannel _channel = MethodChannel('com.devicemesh/control');
@@ -16,6 +16,12 @@ class AndroidSensorCollector implements SensorCollector {
     'battery.temperature',
     'memory.used',
     'memory.available',
+    'cpu.usage',
+    'cpu.frequency',
+    'storage.used',
+    'storage.total',
+    'network.up',
+    'network.down',
   ];
 
   @override
@@ -78,6 +84,64 @@ class AndroidSensorCollector implements SensorCollector {
       ));
     }
 
+    final cpuUsage = telemetry['cpu.usage'];
+    if (cpuUsage is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.usage',
+        value: cpuUsage.toDouble(),
+        unit: '%',
+        label: 'CPU 占用',
+      ));
+    }
+
+    final cpuFreq = telemetry['cpu.frequency'];
+    if (cpuFreq is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.frequency',
+        value: cpuFreq.toDouble(),
+        unit: 'MHz',
+        label: 'CPU 频率',
+      ));
+    }
+
+    final storageTotal = telemetry['storage.total'];
+    final storageUsed = telemetry['storage.used'];
+    if (storageTotal is num) {
+      metrics.add(TelemetryMetric(
+        key: 'storage.total',
+        value: storageTotal.toDouble(),
+        unit: 'GB',
+        label: '存储总容量',
+      ));
+    }
+    if (storageUsed is num) {
+      metrics.add(TelemetryMetric(
+        key: 'storage.used',
+        value: storageUsed.toDouble(),
+        unit: 'GB',
+        label: '已用存储',
+      ));
+    }
+
+    final netDown = telemetry['network.down'];
+    if (netDown is num) {
+      metrics.add(TelemetryMetric(
+        key: 'network.down',
+        value: netDown.toDouble(),
+        unit: 'KB/s',
+        label: '下行速率',
+      ));
+    }
+    final netUp = telemetry['network.up'];
+    if (netUp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'network.up',
+        value: netUp.toDouble(),
+        unit: 'KB/s',
+        label: '上行速率',
+      ));
+    }
+
     return metrics;
   }
 
@@ -93,12 +157,13 @@ class AndroidSensorCollector implements SensorCollector {
           final name = p['name'] as String? ?? '';
           final pid = p['pid'] as int?;
           final foreground = p['foreground'] as bool? ?? false;
+          final memoryMb = (p['memoryMb'] as num? ?? 0).toDouble();
           return ProcessEntry(
             name: name,
             pid: pid,
-            // 未取到系统 CPU / 内存读数，置 0，不估算。
+            // 未取到系统 CPU 两次采样读数，置 0，不估算。
             cpuPercent: 0,
-            memoryMb: 0,
+            memoryMb: memoryMb,
             foreground: foreground,
           );
         })
@@ -108,7 +173,46 @@ class AndroidSensorCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async {
-    // Android 原生侧尚未枚举已连接蓝牙；不编造蓝牙条目，返回空列表。
-    return const [];
+    List<dynamic> raw;
+    try {
+      raw =
+          await _channel.invokeListMethod<dynamic>('getBluetooth') ?? const [];
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
+    }
+
+    return raw
+        .whereType<Map>()
+        .map((p) {
+          final name = p['name'] as String? ?? '';
+          final address = p['address'] as String? ?? '';
+          final kind = _kindFromString(p['kind'] as String?);
+          final connected = p['connected'] as bool? ?? false;
+          return BluetoothDevice(
+            name: name,
+            address: address,
+            kind: kind,
+            connected: connected,
+          );
+        })
+        .where((d) => d.address.isNotEmpty)
+        .toList();
+  }
+
+  BluetoothKind _kindFromString(String? raw) {
+    switch (raw) {
+      case 'headset':
+        return BluetoothKind.headset;
+      case 'speaker':
+        return BluetoothKind.speaker;
+      case 'input':
+        return BluetoothKind.input;
+      case 'other':
+        return BluetoothKind.other;
+      default:
+        return BluetoothKind.unknown;
+    }
   }
 }
