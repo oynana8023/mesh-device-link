@@ -79,7 +79,9 @@ function readBody(req) {
       try {
         resolve(JSON.parse(raw));
       } catch (e) {
-        reject(e);
+        const bad = new Error('invalid JSON body');
+        bad.status = 400;
+        reject(bad);
       }
     });
     req.on('error', reject);
@@ -247,7 +249,8 @@ function createServer() {
 
       sendJson(res, 404, { error: 'not found' });
     } catch (e) {
-      sendJson(res, 500, { error: String((e && e.message) || e) });
+      const code = e.status || 500;
+      sendJson(res, code, { error: String((e && e.message) || e) });
     }
   });
 

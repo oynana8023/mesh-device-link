@@ -29,11 +29,12 @@ async function withServer(fn) {
   }
 }
 
-/** 原生 http 请求；默认 Agent 不池化 keep-alive，响应结束即销毁 socket。 */
+/** 原生 http 请求；body 为字符串时原样发送，否则按 JSON 序列化。 */
 function request(method, base, path, body) {
   return new Promise((resolve, reject) => {
     const url = new URL(base + path);
-    const payload = body ? JSON.stringify(body) : null;
+    const payload =
+      typeof body === 'string' ? body : body ? JSON.stringify(body) : null;
     const req = http.request(
       {
         method,
@@ -192,5 +193,13 @@ test('健康检查返回 200 与当前在线条目数', async () => {
     assert.equal(health.status, 200);
     assert.equal(health.json.ok, true);
     assert.equal(health.json.peers, 1);
+  });
+});
+
+test('非法 JSON 请求体返回 400，不回落为 500', async () => {
+  await withServer(async (base) => {
+    const res = await post(base, '/register', '{"deviceId": "dev-a", broken');
+    assert.equal(res.status, 400);
+    assert.match(res.json.error, /invalid JSON/);
   });
 });
