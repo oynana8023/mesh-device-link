@@ -109,6 +109,7 @@
 | 直连链路仓库装配 | `MeshRepository.attachDirectLink` 把 `P2pTcpLink` 装配为 `P2pDirectChannel`：入站帧回灌收件箱（缺 `from` 按装配 `peerId` 回填），链路状态映射 online / connecting / offline 并同步通道状态；释放旧链路并在 `dispose` 收口；补回灌与身份回填单测 |
 | 审计渠道标签区分 | 命令调度、未知信令、越权收件箱三处审计的渠道标签按会话 `channel` 映射 `lan` / `relay`，无会话回落 `unknown`，不再硬编码 `relay`；越权回执与未知信令的 requestId 前缀跟随渠道标签 |
 | 入站路径补测 | 补未知信令审计标签 / 前缀、入站配对回包（accepted 纳入网格、declined 清理待确认）、入站 capability 更新会话能力、入站 ack 唤醒在途命令并写最近回执的仓库单测；relay 补收件箱超上限丢弃最旧、`payload` 缺省回落 `data` 的边界用例 |
+| 命令校验边界回归 | 调度器补亮度 / 显示器切换 / 指针移动 / 滚轮 / 拖拽 / 文本输入 / 外设停止 / 剪贴板 content 兜底 / 进程结束 / 快捷键缺定义等未覆盖校验分支的单测；31 条命令权限映射经遍历测试守住，无悬空命令 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 

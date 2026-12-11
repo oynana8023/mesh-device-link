@@ -322,4 +322,107 @@ void main() {
     await repo.dispatch(DeviceCommand.volumeSet, {'volume': 1}, 'r14');
     expect(audits.last.result, AuditResult.denied);
   });
+
+  test('亮度缺值 / 越界被拒绝，合法亮度通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlDisplay),
+    );
+    final missing =
+        await repo.dispatch(DeviceCommand.displayBrightnessSet, {}, 'b1');
+    final low = await repo.dispatch(
+        DeviceCommand.displayBrightnessSet, {'brightness': -5}, 'b2');
+    final high = await repo.dispatch(
+        DeviceCommand.displayBrightnessSet, {'brightness': 120}, 'b3');
+    expect(
+      [missing, low, high].every((r) => r.errorCode == CommandError.invalidArg),
+      true,
+    );
+    final ok = await repo.dispatch(
+        DeviceCommand.displayBrightnessSet, {'brightness': 60}, 'b4');
+    expect(ok.success, true);
+  });
+
+  test('切换显示器缺标识被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlDisplaySwitch),
+    );
+    final receipt = await repo.dispatch(DeviceCommand.displaySwitch, {}, 'b5');
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
+  test('指针移动 / 滚轮缺位移被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final move =
+        await repo.dispatch(DeviceCommand.pointerMove, {'dx': 1}, 'b6');
+    final scroll =
+        await repo.dispatch(DeviceCommand.pointerScroll, {'dy': -2}, 'b7');
+    expect(move.errorCode, CommandError.invalidArg);
+    expect(scroll.errorCode, CommandError.invalidArg);
+  });
+
+  test('指针拖拽合法通过，按键 / 位移非法被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.pointerDrag,
+      {'button': 'left', 'phase': 'start', 'dx': 0, 'dy': 0},
+      'b8',
+    );
+    expect(ok.success, true);
+    final badButton = await repo.dispatch(
+      DeviceCommand.pointerDrag,
+      {'button': 'side', 'phase': 'start', 'dx': 0, 'dy': 0},
+      'b9',
+    );
+    final badDelta = await repo.dispatch(
+      DeviceCommand.pointerDrag,
+      {'button': 'left', 'phase': 'start'},
+      'b10',
+    );
+    expect(badButton.errorCode, CommandError.invalidArg);
+    expect(badDelta.errorCode, CommandError.invalidArg);
+  });
+
+  test('输入文本非字符串被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final receipt =
+        await repo.dispatch(DeviceCommand.keyText, {'text': 123}, 'b11');
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
+  test('外设停止非法类型被拒绝，剪贴板 content 兜底通过', () async {
+    final stop = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlPeripheral),
+    );
+    final bad = await stop.dispatch(
+        DeviceCommand.peripheralStop, {'peripheral': 'camera2'}, 'b12');
+    expect(bad.errorCode, CommandError.invalidArg);
+
+    final clip = _dispatcher(
+      PermissionSet.defaults().grant(Permission.clipboardSync),
+    );
+    final ok = await clip.dispatch(
+        DeviceCommand.clipboardPush, {'content': '来自 content 字段'}, 'b13');
+    expect(ok.success, true);
+  });
+
+  test('结束进程带应用名通过，快捷键缺组合定义被拒绝', () async {
+    final proc = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlProcess),
+    );
+    final ok = await proc.dispatch(
+        DeviceCommand.processTerminate, {'name': '浏览器'}, 'b14');
+    expect(ok.success, true);
+
+    final shortcut = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final bad = await shortcut.dispatch(DeviceCommand.sendShortcut, {}, 'b15');
+    expect(bad.errorCode, CommandError.invalidArg);
+  });
 }
