@@ -130,7 +130,19 @@ class CommandDispatcher {
       case DeviceCommand.peripheralStop:
         final peripheral = args['peripheral'];
         if (peripheral is! String || !peripherals.contains(peripheral)) {
-          return '外设类型需为 camera / microphone / speaker / radio';
+          return '外设类型需为 camera / microphone / speaker / radio / extendedScreen';
+        }
+        final direction = args['direction'];
+        if (direction != null) {
+          final dirValid = direction is String &&
+              PeripheralStreamDirection.values.any((e) => e.name == direction);
+          if (!dirValid) return '方向需为 source / sink';
+        }
+        for (final specKey in const ['spec', 'videoSpec']) {
+          final spec = args[specKey];
+          if (spec != null && spec is! Map) {
+            return '$specKey 需为音频 / 视频规范对象';
+          }
         }
       case DeviceCommand.clipboardPush:
         final text = args['text'] ?? args['content'];

@@ -38,6 +38,9 @@ node_modules/
 dist/
 npm-debug.log*
 
+# melos 本地生成的 path 覆盖（不入库）
+pubspec_overrides.yaml
+
 # 本地日志与临时文件
 *.log
 .tmp/

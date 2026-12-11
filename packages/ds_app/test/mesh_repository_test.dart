@@ -1148,6 +1148,263 @@ void main() {
     expect(repo.lastReceiptOf('p1')?.success, isTrue);
     channel.dispose();
   });
+
+  test('外设串流：回执成功后置 active 会话', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, true);
+    final session = repo.peripheralSession;
+    expect(session?.state, PeripheralStreamState.active);
+    expect(session?.role, PeripheralRole.speaker);
+    expect(session?.direction, PeripheralStreamDirection.source);
+  });
+
+  test('外设串流：回执失败落 error 态', () async {
+    final channel = _StubControlChannel(
+        () => CommandReceipt.failed(CommandError.unsupported, '不支持'));
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, false);
+    expect(repo.peripheralSession?.state, PeripheralStreamState.error);
+  });
+
+  test('外设串流：停止后会话清空', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    expect(repo.peripheralSession, isNotNull);
+
+    await repo.stopPeripheral();
+    expect(repo.peripheralSession, isNull);
+  });
+
+  test('外设串流：未选对端返回失败回执，不建会话', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.source,
+    );
+
+    expect(receipt.success, false);
+    expect(repo.peripheralSession, isNull);
+  });
+
+  test('外设串流：摄像头会话携带视频规范并透传到信令', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    const videoSpec = VideoStreamSpec(width: 960, height: 540, fps: 25);
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: videoSpec,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, true);
+    final session = repo.peripheralSession;
+    expect(session?.videoSpec?.width, 960);
+    expect(session?.videoSpec?.height, 540);
+    expect(session?.videoSpec?.fps, 25);
+    final start = channel.sent.firstWhere(
+      (e) => e['command'] == DeviceCommand.peripheralStart.name,
+    );
+    expect(start['videoSpec'], videoSpec.toJson());
+  });
+
+  test('外设串流：麦克风会话携带音频规范并透传到信令', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    const audioSpec = AudioStreamSpec(
+      sampleRate: 48000,
+      channels: 1,
+      encoding: AudioEncoding.opus,
+    );
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      spec: audioSpec,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, true);
+    final session = repo.peripheralSession;
+    expect(session?.spec?.sampleRate, 48000);
+    expect(session?.spec?.encoding, AudioEncoding.opus);
+    expect(session?.videoSpec, isNull);
+    final start = channel.sent.firstWhere(
+      (e) => e['command'] == DeviceCommand.peripheralStart.name,
+    );
+    expect(start['spec'], audioSpec.toJson());
+  });
+
+  test('外设串流：副屏会话为接收方向并携带视频规范', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    const videoSpec = VideoStreamSpec(width: 1920, height: 1080, fps: 60);
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.sink,
+      videoSpec: videoSpec,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, true);
+    final session = repo.peripheralSession;
+    expect(session?.role, PeripheralRole.extendedScreen);
+    expect(session?.direction, PeripheralStreamDirection.sink);
+    expect(session?.videoSpec?.width, 1920);
+    expect(session?.spec, isNull);
+    final start = channel.sent.firstWhere(
+      (e) => e['command'] == DeviceCommand.peripheralStart.name,
+    );
+    expect(start['videoSpec'], videoSpec.toJson());
+  });
+
+  test('入站外设：登记为待接纳，同意后进入协商', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: channel,
+      localExecutor: (c, a) async => CommandReceipt.ok(),
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.grantPermission('p1', Permission.controlPeripheral);
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': {
+        'command': DeviceCommand.peripheralStart.name,
+        'requestId': 'in-1',
+        'args': {
+          'peripheral': PeripheralRole.microphone.name,
+          'direction': PeripheralStreamDirection.source.name,
+          'spec': const AudioStreamSpec(encoding: AudioEncoding.opus).toJson(),
+        },
+      },
+    });
+
+    final inbound = repo.peripheralSessionOf('p1', PeripheralRole.microphone);
+    expect(inbound?.consent, PeripheralConsent.pending);
+    expect(inbound?.spec?.encoding, AudioEncoding.opus);
+
+    repo.acceptInboundPeripheral('p1', PeripheralRole.microphone);
+    final accepted = repo.peripheralSessionOf('p1', PeripheralRole.microphone);
+    expect(accepted?.consent, PeripheralConsent.accepted);
+    expect(accepted?.state, PeripheralStreamState.negotiating);
+  });
+
+  test('入站外设：拒绝后落终态并回停止信令，停止信令移除会话', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: channel,
+      localExecutor: (c, a) async => CommandReceipt.ok(),
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.grantPermission('p1', Permission.controlPeripheral);
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': {
+        'command': DeviceCommand.peripheralStart.name,
+        'requestId': 'in-2',
+        'args': {
+          'peripheral': PeripheralRole.camera.name,
+          'direction': PeripheralStreamDirection.source.name,
+        },
+      },
+    });
+    expect(repo.peripheralSessionOf('p1', PeripheralRole.camera), isNotNull);
+
+    await repo.rejectInboundPeripheral('p1', PeripheralRole.camera, '用户拒绝');
+    final rejected = repo.peripheralSessionOf('p1', PeripheralRole.camera);
+    expect(rejected?.consent, PeripheralConsent.rejected);
+    expect(rejected?.state, PeripheralStreamState.stopped);
+    expect(rejected?.errorMessage, '用户拒绝');
+    expect(
+      channel.sent.any((e) =>
+          e['command'] == DeviceCommand.peripheralStop.name &&
+          e['peripheral'] == PeripheralRole.camera.name),
+      isTrue,
+    );
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': {
+        'command': DeviceCommand.peripheralStop.name,
+        'requestId': 'in-3',
+        'args': {'peripheral': PeripheralRole.camera.name},
+      },
+    });
+    expect(repo.peripheralSessionOf('p1', PeripheralRole.camera), isNull);
+  });
+
+  test('入站外设：未授予 controlPeripheral 时不登记待接纳会话', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: channel,
+      localExecutor: (c, a) async => CommandReceipt.ok(),
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    // 注意：刻意不授予 Permission.controlPeripheral。
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': {
+        'command': DeviceCommand.peripheralStart.name,
+        'requestId': 'in-4',
+        'args': {
+          'peripheral': PeripheralRole.microphone.name,
+          'direction': PeripheralStreamDirection.source.name,
+        },
+      },
+    });
+
+    expect(repo.peripheralSessionOf('p1', PeripheralRole.microphone), isNull);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
@@ -1232,4 +1489,31 @@ class _ScriptedRelay extends RelayClient {
 
   @override
   Future<List<Map<String, dynamic>>> pollInbox() async => const [];
+}
+
+/// 测试桩控制通道：按工厂回执返回结果，记录已下发命令。
+class _StubControlChannel extends ControlChannel {
+  final CommandReceipt Function() receiptBuilder;
+  final List<Map<String, dynamic>> sent = [];
+
+  _StubControlChannel(this.receiptBuilder);
+
+  @override
+  Stream<ConnectionStatus> get status => const Stream.empty();
+
+  @override
+  Stream<TelemetryPacket> get telemetry => const Stream.empty();
+
+  @override
+  Future<CommandReceipt> sendCommand(
+    DeviceCommand command,
+    Map<String, dynamic> args,
+    String peerId,
+  ) async {
+    sent.add({'command': command.name, ...args});
+    return receiptBuilder();
+  }
+
+  @override
+  Future<void> sendTo(String peerId, String kind, Object? payload) async {}
 }

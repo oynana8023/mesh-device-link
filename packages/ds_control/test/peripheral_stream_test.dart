@@ -1,0 +1,199 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_control/ds_control.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+void main() {
+  group('PeripheralStreamController 状态机', () {
+    test('合法流转 idle → negotiating → active', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.source,
+      );
+      expect(c.state, PeripheralStreamState.idle);
+
+      c.negotiate();
+      expect(c.state, PeripheralStreamState.negotiating);
+
+      c.activate();
+      expect(c.state, PeripheralStreamState.active);
+      expect(c.isActive, true);
+    });
+
+    test('未协商直接激活被忽略，保持 idle', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.activate();
+      expect(c.state, PeripheralStreamState.idle);
+    });
+
+    test('停止后为终态，再次协商不生效', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.negotiate();
+      c.stop('对端离开');
+      expect(c.state, PeripheralStreamState.stopped);
+      expect(c.session.errorMessage, '对端离开');
+
+      c.negotiate();
+      expect(c.state, PeripheralStreamState.stopped);
+    });
+
+    test('失败进入 error 并记录错误信息', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.negotiate();
+      c.fail('音频设备被占用');
+      expect(c.state, PeripheralStreamState.error);
+      expect(c.session.errorMessage, '音频设备被占用');
+    });
+
+    test('error 态再停止不覆盖错误信息', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.radio,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.fail('初始化失败');
+      c.stop();
+      expect(c.state, PeripheralStreamState.error);
+      expect(c.session.errorMessage, '初始化失败');
+    });
+  });
+
+  group('AudioStreamSpec 序列化与兜底', () {
+    test('默认值与往返一致', () {
+      const spec = AudioStreamSpec();
+      final restored = AudioStreamSpec.fromJson(spec.toJson());
+      expect(restored.sampleRate, 44100);
+      expect(restored.channels, 1);
+      expect(restored.bitDepth, 16);
+      expect(restored.encoding, AudioEncoding.pcm16);
+      expect(restored.bytesPerSample, 2);
+    });
+
+    test('脏编码回落 pcm16，越界采样率被 clamp', () {
+      final spec = AudioStreamSpec.fromJson({
+        'sampleRate': 999999,
+        'channels': 9,
+        'bitDepth': 128,
+        'encoding': 'unknown',
+        'targetBufferMs': 5000,
+      });
+      expect(spec.sampleRate, 192000);
+      expect(spec.channels, 2);
+      expect(spec.bitDepth, 32);
+      expect(spec.encoding, AudioEncoding.pcm16);
+      expect(spec.targetBufferMs, 1000);
+    });
+
+    test('会话 JSON 缺字段回落默认值，不抛异常', () {
+      final session = PeripheralStreamSession.fromJson(const {});
+      expect(session.sessionId, '');
+      expect(session.role, PeripheralRole.speaker);
+      expect(session.direction, PeripheralStreamDirection.sink);
+      expect(session.state, PeripheralStreamState.idle);
+      expect(session.spec, isNull);
+      expect(session.videoSpec, isNull);
+    });
+  });
+
+  group('VideoStreamSpec 序列化与兜底', () {
+    test('默认值与往返一致', () {
+      const spec = VideoStreamSpec();
+      final restored = VideoStreamSpec.fromJson(spec.toJson());
+      expect(restored.width, 1280);
+      expect(restored.height, 720);
+      expect(restored.fps, 30);
+      expect(restored.encoding, VideoEncoding.h264);
+      expect(restored.bitrateKbps, 2000);
+      expect(restored.pixels, 1280 * 720);
+    });
+
+    test('脏编码回落 h264，越界分辨率 / 帧率 / 码率被 clamp', () {
+      final spec = VideoStreamSpec.fromJson({
+        'width': 99999,
+        'height': 0,
+        'fps': 1000,
+        'encoding': 'unknown',
+        'bitrateKbps': 999999,
+      });
+      expect(spec.width, 4096);
+      expect(spec.height, 16);
+      expect(spec.fps, 120);
+      expect(spec.encoding, VideoEncoding.h264);
+      expect(spec.bitrateKbps, 20000);
+    });
+
+    test('会话携带视频规范 JSON 往返一致', () {
+      const session = PeripheralStreamSession(
+        sessionId: 'cam-1',
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        videoSpec: VideoStreamSpec(width: 960, height: 540, fps: 25),
+      );
+      final restored = PeripheralStreamSession.fromJson(session.toJson());
+      expect(restored.videoSpec?.width, 960);
+      expect(restored.videoSpec?.height, 540);
+      expect(restored.videoSpec?.fps, 25);
+      expect(restored.videoSpec?.encoding, VideoEncoding.h264);
+    });
+  });
+
+  group('入站会话接纳决策', () {
+    test('出站默认 accepted，入站初始 pending', () {
+      final outbound = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+      );
+      final inbound = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+        inbound: true,
+      );
+      expect(outbound.session.consent, PeripheralConsent.accepted);
+      expect(inbound.session.consent, PeripheralConsent.pending);
+      expect(inbound.session.isPending, true);
+    });
+
+    test('同意入站：accepted 并进入协商', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        inbound: true,
+      );
+      c.acceptInbound();
+      expect(c.session.consent, PeripheralConsent.accepted);
+      expect(c.session.state, PeripheralStreamState.negotiating);
+    });
+
+    test('拒绝入站：rejected + stopped，重复拒绝不覆盖原因', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+        inbound: true,
+      );
+      c.rejectInbound('用户拒绝');
+      expect(c.session.consent, PeripheralConsent.rejected);
+      expect(c.session.state, PeripheralStreamState.stopped);
+      expect(c.session.errorMessage, '用户拒绝');
+      c.rejectInbound('再次拒绝');
+      expect(c.session.errorMessage, '用户拒绝');
+    });
+
+    test('入站会话 consent JSON 往返一致', () {
+      const session = PeripheralStreamSession(
+        sessionId: 'in-1',
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+        consent: PeripheralConsent.pending,
+      );
+      final restored = PeripheralStreamSession.fromJson(session.toJson());
+      expect(restored.consent, PeripheralConsent.pending);
+    });
+  });
+}

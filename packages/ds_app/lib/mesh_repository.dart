@@ -51,6 +51,7 @@ class MeshRepository extends ChangeNotifier {
     String? localDisplayName,
     DeviceType? localType,
     this.platform = AppPlatformKind.mobile,
+    CommandExecutor? localExecutor,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
@@ -60,6 +61,7 @@ class MeshRepository extends ChangeNotifier {
         _localDisplayName = localDisplayName,
         _localType = localType,
         _settingsStore = settingsStore,
+        _localExecutor = localExecutor,
         _settings = settings ?? const AppSettings() {
     _bootstrapQuickActions();
   }
@@ -88,6 +90,7 @@ class MeshRepository extends ChangeNotifier {
   final RelayClient? _relay;
   final LanDiscovery? _lan;
   final MethodChannel? _platformBridge;
+  final CommandExecutor? _localExecutor;
   final SettingsStore? _settingsStore;
 
   AppSettings _settings;
@@ -104,6 +107,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机展示名（回落「本机」），供统一设备网格置顶卡片使用。
   String get localDisplayName => _localDisplayName ?? '本机';
+
+  /// 本机对外声明的能力边界。
+  DeviceCapability? get localCapability => _localCapability;
 
   /// 本机设备类型；未声明时回落 unknown。
   DeviceType get localType => _localType ?? DeviceType.unknown;
@@ -188,6 +194,11 @@ class MeshRepository extends ChangeNotifier {
 
   /// 同规则上次触发时间戳（冷却去重，避免周期采集刷屏）。
   final Map<String, int> _lastAlertAt = {};
+
+  /// 外设串流会话表：key = `peerId:role`，支持多角色并发；无会话为空。
+  final Map<String, PeripheralStreamController> _peripheralControllers = {};
+
+  String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
   /// 该对端是否有在途命令。
   bool hasInFlight(String peerId) =>
@@ -345,6 +356,7 @@ class MeshRepository extends ChangeNotifier {
     _latencyMs.remove(peerId);
     _inFlightByPeer.remove(peerId);
     _lastReceipt.remove(peerId);
+    _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _clipboard.removeWhere((e) => e.deviceId == peerId);
     _notifications.removeWhere((e) => e.deviceId == peerId);
     _alerts.removeWhere((e) => e.deviceId == peerId);
@@ -996,11 +1008,11 @@ class MeshRepository extends ChangeNotifier {
   }
 
   /// 处理一条来自对端的通道消息（中继 / 直连通用入口）。
-  void handleInboxMessage(Map<String, dynamic> message) =>
+  Future<void> handleInboxMessage(Map<String, dynamic> message) =>
       _handleInboxMessage(message);
 
   /// 处理收件箱消息：按 kind 分发到遥测 / 进程 / 蓝牙 / 命令回执 / 配对 / 能力。
-  void _handleInboxMessage(Map<String, dynamic> message) {
+  Future<void> _handleInboxMessage(Map<String, dynamic> message) async {
     final from = asStringOrNull(message['from']);
     final kind = asStringOrNull(message['kind']);
     if (from == null || kind == null) return;
@@ -1016,7 +1028,7 @@ class MeshRepository extends ChangeNotifier {
       case MeshMessageKind.bluetooth:
         _handleBluetooth(from, payload);
       case MeshMessageKind.command:
-        _handleIncomingCommand(from, payload);
+        await _handleIncomingCommand(from, payload);
       case MeshMessageKind.ack:
         _handleIncomingAck(payload);
       case MeshMessageKind.pairing:
@@ -1228,13 +1240,18 @@ class MeshRepository extends ChangeNotifier {
     // 权限校验 / 参数校验 / 执行 / 审计统一走 CommandDispatcher，避免双份口径。
     final dispatcher = CommandDispatcher(
       permissions: _permissionsOf(from),
-      executor: _executeLocal,
+      executor: _localExecutor ?? _executeLocal,
       localDeviceId: localDeviceId,
       peerDeviceId: from,
       channelLabel: _channelLabelOf(from),
       onAudit: addAudit,
     );
     final receipt = await dispatcher.dispatch(command, args, requestId);
+    // 仅在权限 / 参数 / 执行通过后登记入站外设会话（待接纳）；
+    // 未授权、参数非法或不支持的请求不进入待接纳表。
+    if (receipt.success) {
+      _registerInboundPeripheral(from, command, args);
+    }
     _replyAck(from, requestId, receipt);
   }
 
@@ -1481,6 +1498,179 @@ class MeshRepository extends ChangeNotifier {
     ));
   }
 
+  /// 当前选中对端的首条外设会话快照；无会话为 null（兼容单会话视图）。
+  PeripheralStreamSession? get peripheralSession {
+    final pid = selectedPeerId;
+    if (pid == null) return null;
+    for (final entry in _peripheralControllers.entries) {
+      if (entry.key.startsWith('$pid:')) return entry.value.session;
+    }
+    return null;
+  }
+
+  /// 全部外设串流会话快照（多角色并发）。
+  List<PeripheralStreamSession> get peripheralSessions =>
+      _peripheralControllers.values.map((c) => c.session).toList();
+
+  /// 查询指定对端 + 角色的会话；无会话为 null。
+  PeripheralStreamSession? peripheralSessionOf(
+          String peerId, PeripheralRole role) =>
+      _peripheralControllers[_peripheralKey(peerId, role)]?.session;
+
+  PeripheralStreamDirection _defaultInboundDirection(PeripheralRole role) =>
+      defaultDirectionFor(role);
+
+  /// 登记一条入站外设会话（对端调用本机外设）。会话先置待接纳；
+  /// 重复登记同一会话不覆盖，停止信令则移除并落 stopped。
+  void _registerInboundPeripheral(
+      String from, DeviceCommand command, Map<String, dynamic> args) {
+    if (command != DeviceCommand.peripheralStart &&
+        command != DeviceCommand.peripheralStop) {
+      return;
+    }
+    final role = decodeEnumOrNull(
+      PeripheralRole.values,
+      asStringOrNull(args['peripheral']),
+    );
+    if (role == null) return;
+    final key = _peripheralKey(from, role);
+
+    if (command == DeviceCommand.peripheralStop) {
+      final removed = _peripheralControllers.remove(key);
+      removed?.stop('对端停止串流');
+      _notify();
+      return;
+    }
+
+    if (_peripheralControllers.containsKey(key)) return;
+
+    final direction = decodeEnum(
+      PeripheralStreamDirection.values,
+      asStringOrNull(args['direction']),
+      _defaultInboundDirection(role),
+    );
+    final spec = args['spec'] is Map<String, dynamic>
+        ? AudioStreamSpec.fromJson(args['spec'] as Map<String, dynamic>)
+        : null;
+    final videoSpec = args['videoSpec'] is Map<String, dynamic>
+        ? VideoStreamSpec.fromJson(args['videoSpec'] as Map<String, dynamic>)
+        : null;
+
+    final controller = PeripheralStreamController(
+      role: role,
+      direction: direction,
+      spec: spec,
+      videoSpec: videoSpec,
+      peerId: from,
+      inbound: true,
+    );
+    _peripheralControllers[key] = controller;
+    _notify();
+  }
+
+  /// 同意一条入站外设会话（本地决策）；真实采集 / 播放由侧车激活。
+  void acceptInboundPeripheral(String peerId, PeripheralRole role) {
+    _peripheralControllers[_peripheralKey(peerId, role)]?.acceptInbound();
+    _notify();
+  }
+
+  /// 拒绝一条入站外设会话，回停止信令并落 rejected 终态。
+  Future<void> rejectInboundPeripheral(
+    String peerId,
+    PeripheralRole role, [
+    String? reason,
+  ]) async {
+    final controller = _peripheralControllers[_peripheralKey(peerId, role)];
+    controller?.rejectInbound(reason);
+    if (controller != null) {
+      await sendCommand(peerId, DeviceCommand.peripheralStop, {
+        'peripheral': role.name,
+      });
+    }
+    _notify();
+  }
+
+  /// 发起一条外设串流（扬声器 / 麦克风 / 摄像头 / 收音机 / 副屏）。
+  ///
+  /// 先与对端协商、下发 `peripheralStart`；回执成功才把会话置为 active，
+  /// 失败落 error 态。真实采集、编码与播放由平台侧车承接，本方法只管理
+  /// 会话状态与信令，不伪造可运行码流。
+  Future<CommandReceipt> startPeripheral({
+    required PeripheralRole role,
+    required PeripheralStreamDirection direction,
+    AudioStreamSpec? spec,
+    VideoStreamSpec? videoSpec,
+    String? peerId,
+  }) async {
+    final targetId = peerId ?? selectedPeerId;
+    if (targetId == null) {
+      return CommandReceipt.failed(CommandError.failed, '未选择对端设备');
+    }
+    final session = _sessionOf(targetId);
+    if (session == null || !session.online) {
+      return CommandReceipt.failed(CommandError.failed, '对端不可达，无法发起串流');
+    }
+
+    final old = _peripheralControllers[_peripheralKey(targetId, role)];
+    old?.stop('重新发起串流');
+
+    final controller = PeripheralStreamController(
+      role: role,
+      direction: direction,
+      spec: spec,
+      videoSpec: videoSpec,
+      peerId: targetId,
+    );
+    controller.negotiate();
+
+    final receipt = await sendCommand(targetId, DeviceCommand.peripheralStart, {
+      'peripheral': role.name,
+      'direction': direction.name,
+      if (spec != null) 'spec': spec.toJson(),
+      if (videoSpec != null) 'videoSpec': videoSpec.toJson(),
+    });
+
+    if (receipt.success) {
+      controller.activate();
+    } else {
+      controller.fail(receipt.message ?? '外设启动失败');
+    }
+    // 失败同样保留 error 会话，便于 UI 呈现可读错误；停止时统一清空。
+    _peripheralControllers[_peripheralKey(targetId, role)] = controller;
+    _notify();
+    return receipt;
+  }
+
+  /// 停止外设串流会话并下发 `peripheralStop`，释放本地状态。
+  ///
+  /// 指定 [peerId] + [role] 只停对应会话；仅传 [peerId] 停该对端全部会话；
+  /// 都不传则停当前选中对端全部会话。
+  Future<void> stopPeripheral({String? peerId, PeripheralRole? role}) async {
+    final targetId = peerId ?? selectedPeerId;
+    if (targetId == null) {
+      _peripheralControllers.clear();
+      _notify();
+      return;
+    }
+
+    Iterable<MapEntry<String, PeripheralStreamController>> entries() =>
+        _peripheralControllers.entries
+            .where((e) => e.key.startsWith('$targetId:'));
+
+    final toStop = role != null
+        ? entries().where((e) => e.value.session.role == role).toList()
+        : entries().toList();
+
+    for (final entry in toStop) {
+      final controller = _peripheralControllers.remove(entry.key)!;
+      controller.stop('用户停止串流');
+      await sendCommand(targetId, DeviceCommand.peripheralStop, {
+        'peripheral': controller.session.role.name,
+      });
+    }
+    _notify();
+  }
+
   /// 释放周期定时器与中继连接。
   void dispose() {
     _disposed = true;
@@ -1497,6 +1687,7 @@ class MeshRepository extends ChangeNotifier {
     _inFlightByPeer.clear();
     _lastReceipt.clear();
     _lastAlertAt.clear();
+    _peripheralControllers.clear();
     _relayRegistered = false;
     _relayFailures = 0;
     super.dispose();

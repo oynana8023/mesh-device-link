@@ -13,6 +13,9 @@ enum PeripheralRole {
 
   /// 收音 / 收音机扩展。
   radio,
+
+  /// 副屏扩展：桌面画面推送到本机屏幕（本机为接收渲染方）。
+  extendedScreen,
 }
 
 /// 某一端对某个外设角色的能力声明。

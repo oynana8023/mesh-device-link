@@ -22,6 +22,7 @@ export 'pairing.dart';
 export 'pairing_code.dart';
 export 'packet.dart';
 export 'peripheral.dart';
+export 'peripheral_stream.dart';
 export 'permission.dart';
 export 'process_entry.dart';
 export 'quick_action.dart';

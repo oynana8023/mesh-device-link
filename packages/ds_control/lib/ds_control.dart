@@ -10,6 +10,7 @@ export 'peer_session.dart';
 export 'p2p_frame.dart';
 export 'p2p_direct_channel.dart';
 export 'p2p_tcp_link.dart';
+export 'peripheral_stream.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {

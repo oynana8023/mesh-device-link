@@ -187,6 +187,7 @@ class OverviewPage extends StatelessWidget {
                 context, repository, peerId, DeviceCommand.mediaMuteToggle)
             : null,
       ),
+      ..._peripheralSection(context, repository, peerId),
       SectionHeader(
         title: '快捷动作',
         trailing: IconButton(
@@ -323,6 +324,64 @@ class OverviewPage extends StatelessWidget {
   static String? _receiptMessage(CommandReceipt receipt) =>
       receiptMessage(receipt);
 }
+
+/// 外设复用分区：喇叭 / 麦克风 / 摄像头 / 收音机。
+///
+/// 采集、编码与播放尚未落地，卡片按能力声明与对端在线情况置可用 / 禁用；
+/// 未接入角色的开关禁用，不展示假成功。
+List<Widget> _peripheralSection(
+    BuildContext context, MeshRepository repository, String? peerId) {
+  Widget cardFor(PeripheralRole role) {
+    final declared =
+        repository.localCapability?.peripheralRoles.contains(role) ?? false;
+    final available = declared && peerId != null;
+    final session =
+        peerId == null ? null : repository.peripheralSessionOf(peerId, role);
+    final active = session?.isActive ?? false;
+    final pending = session?.isPending ?? false;
+    return PeripheralCard(
+      role: role,
+      available: available,
+      active: active,
+      pending: pending,
+      onAccept: pending
+          ? () => repository.acceptInboundPeripheral(peerId!, role)
+          : null,
+      onReject: pending
+          ? () => repository.rejectInboundPeripheral(peerId!, role)
+          : null,
+      onToggle: available
+          ? (on) {
+              if (on) {
+                final isVideo = role == PeripheralRole.camera ||
+                    role == PeripheralRole.extendedScreen;
+                repository.startPeripheral(
+                  role: role,
+                  direction: _peripheralDirection(role),
+                  spec: isVideo ? null : const AudioStreamSpec(),
+                  videoSpec: isVideo ? const VideoStreamSpec() : null,
+                  peerId: peerId,
+                );
+              } else {
+                repository.stopPeripheral(peerId: peerId, role: role);
+              }
+            }
+          : null,
+    );
+  }
+
+  return [
+    const SectionHeader(title: '外设复用'),
+    for (final role in PeripheralRole.values)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: cardFor(role),
+      ),
+  ];
+}
+
+PeripheralStreamDirection _peripheralDirection(PeripheralRole role) =>
+    defaultDirectionFor(role);
 
 /// 关键指标趋势曲线区块：仅展示已有样本的指标。
 class _TrendSection extends StatelessWidget {

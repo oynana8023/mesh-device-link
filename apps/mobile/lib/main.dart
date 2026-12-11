@@ -113,6 +113,10 @@ class _HomePageState extends State<HomePage> {
         DeviceCommand.mediaMuteToggle,
       ],
       features: const ['telemetry', 'bluetooth'],
+      // 外设复用角色：待原生采集 / 播放（AudioRecord / AudioTrack / CameraX /
+      // 虚拟设备）落地后在此声明本机支持的角色；未落地前保持空，卡片禁用，
+      // 不把未接通的外设暴露为可用入口。
+      peripheralRoles: const [],
     );
     final channel = relay == null
         ? null

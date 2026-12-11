@@ -103,6 +103,9 @@ class _HomePageState extends State<HomePage> {
       supportedMetrics: localCollector.supportedKeys(),
       supportedCommands: const [],
       features: const [],
+      // 外设复用角色：待原生采集 / 播放（WASAPI loopback / 桌面捕获 / 虚拟设备）
+      // 落地后在此声明本机支持的角色；未落地前保持空，卡片禁用，不造假可用。
+      peripheralRoles: const [],
     );
     final channel = relay == null
         ? null

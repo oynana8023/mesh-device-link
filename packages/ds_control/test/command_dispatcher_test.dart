@@ -276,6 +276,34 @@ void main() {
     expect(ok.success, true);
   });
 
+  test('外设方向与规范字段非法被拒绝，合法通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlPeripheral),
+    );
+    final badDir = await repo.dispatch(
+      DeviceCommand.peripheralStart,
+      {'peripheral': 'microphone', 'direction': 'broadcast'},
+      'r31',
+    );
+    final badSpec = await repo.dispatch(
+      DeviceCommand.peripheralStart,
+      {'peripheral': 'camera', 'spec': 'not-a-map'},
+      'r32',
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.peripheralStart,
+      {
+        'peripheral': 'extendedScreen',
+        'direction': 'sink',
+        'videoSpec': {'width': 1920, 'height': 1080, 'fps': 60},
+      },
+      'r33',
+    );
+    expect(badDir.errorCode, CommandError.invalidArg);
+    expect(badSpec.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
   test('快捷键修饰键非字符串列表被拒绝', () async {
     final repo = _dispatcher(
       PermissionSet.defaults().grant(Permission.controlInput),
