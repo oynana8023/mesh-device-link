@@ -439,9 +439,26 @@ class MeshRepository extends ChangeNotifier {
   }
 
   /// 向指定在线对端发起配对邀请；经通道投递，等待对端接受 / 拒绝响应。
-  Future<void> sendPairingInvite(String peerId) async {
+  ///
+  /// 返回是否成功投递。无控制通道（仅被局域网发现、未接中继 / 直连）时
+  /// 记审计失败并返回 false，不静默假成功。
+  Future<bool> sendPairingInvite(String peerId) async {
     final channel = _channel;
-    if (channel == null) return;
+    if (channel == null) {
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: peerId,
+        action: 'pair.invite',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'no-channel',
+        channel: 'unknown',
+        summary: '无可用控制通道，无法向 $peerId 发起邀请（仅局域网发现，需中继或直连）',
+        requestId: 'pair-noc-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      return false;
+    }
     final request = PairingRequest(
       requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
       peerId: peerId,
@@ -468,6 +485,7 @@ class MeshRepository extends ChangeNotifier {
       summary: '向 $peerId 发起配对邀请',
       requestId: request.requestId,
     ));
+    return true;
   }
 
   /// 授予对端某权限位。

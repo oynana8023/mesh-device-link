@@ -904,6 +904,19 @@ void main() {
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
   });
 
+  test('无控制通道时邀请返回 false 并记失败审计，不假投递', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    expect(repo.hasControlChannel, false);
+
+    final delivered = await repo.sendPairingInvite('peer-x');
+
+    expect(delivered, isFalse);
+    final audit = repo.audits.lastWhere((a) => a.action == 'pair.invite');
+    expect(audit.result, AuditResult.failed);
+    expect(audit.errorCode, 'no-channel');
+    expect(repo.pendingPairings, isEmpty);
+  });
+
   test('收件箱配对响应：accepted 纳入网格，declined 清理邀请', () {
     final repo = MeshRepository(
       localDeviceId: 'local',

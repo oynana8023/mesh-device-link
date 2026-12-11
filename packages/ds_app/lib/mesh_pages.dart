@@ -1224,14 +1224,22 @@ class _PairingDialogState extends State<PairingDialog> {
   final _invited = <String>{};
 
   Future<void> _invite(String peerId) async {
-    await widget.repository.sendPairingInvite(peerId);
-    setState(() => _invited.add(peerId));
+    final delivered = await widget.repository.sendPairingInvite(peerId);
+    if (!mounted) return;
+    if (delivered) {
+      setState(() => _invited.add(peerId));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无可用控制通道：仅局域网发现，需连接中继或直连后才能配对')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final peers = widget.repository.peers;
+    final channelAvailable = widget.repository.hasControlChannel;
     return AlertDialog(
       title: const Text('配对设备'),
       content: Column(
@@ -1240,6 +1248,14 @@ class _PairingDialogState extends State<PairingDialog> {
         children: [
           const Text('选择在线设备发起邀请：'),
           const SizedBox(height: 8),
+          if (!channelAvailable)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '当前仅局域网发现，未连接中继或直连通道，暂不能发起配对。',
+                style: TextStyle(color: DSTheme.textSecondary),
+              ),
+            ),
           if (peers.isEmpty)
             const Text('暂无在线设备，等待局域网 / 中继发现…',
                 style: TextStyle(color: DSTheme.textSecondary))
@@ -1269,8 +1285,11 @@ class _PairingDialogState extends State<PairingDialog> {
                       ),
                     ),
                     TextButton(
-                      onPressed: invited ? null : () => _invite(peer.deviceId),
-                      child: Text(invited ? '已邀请' : '邀请'),
+                      onPressed: (!channelAvailable || invited)
+                          ? null
+                          : () => _invite(peer.deviceId),
+                      child: Text(
+                          channelAvailable ? (invited ? '已邀请' : '邀请') : '不可用'),
                     ),
                   ],
                 ),
