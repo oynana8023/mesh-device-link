@@ -37,6 +37,7 @@ class LanDiscovery {
     required this.deviceId,
     required this.info,
     this.port = 37021,
+    this.directTcpPort = 37022,
     this.announceInterval = const Duration(seconds: 3),
     this.onlineTtl = const Duration(seconds: 10),
     bool announceEnabled = true,
@@ -50,6 +51,9 @@ class LanDiscovery {
 
   /// 宣告与监听共用的 UDP 端口。
   final int port;
+
+  /// 局域网 TCP 直连监听端口；宣告包携带该端口，供对端主动建链。
+  final int directTcpPort;
 
   /// 宣告包发送周期。
   final Duration announceInterval;
@@ -99,6 +103,7 @@ class LanDiscovery {
       'type': 'announce',
       'deviceId': deviceId,
       'info': info,
+      'tcpPort': directTcpPort,
       'ts': DateTime.now().millisecondsSinceEpoch,
     });
     socket.send(utf8.encode(payload), InternetAddress('255.255.255.255'), port);
@@ -124,12 +129,14 @@ class LanDiscovery {
 
   /// 解析一条局域网宣告包；返回对端设备信息，无法识别 / 本机包返回 null。
   ///
-  /// 纯函数便于离线单测；[address] 为数据报来源 `host:port`。
+  /// 纯函数便于离线单测；[address] 为数据报来源 `host:udpPort`，解析后
+  /// 直连地址改写为 `host:tcpPort`（tcpPort 取自宣告包，缺省 [defaultTcpPort]）。
   static PeerDevice? parseAnnounce(
     Uint8List data,
     String address,
-    String selfId,
-  ) {
+    String selfId, {
+    int defaultTcpPort = 37022,
+  }) {
     Map<String, dynamic> body;
     try {
       final decoded = jsonDecode(utf8.decode(data));
@@ -149,6 +156,10 @@ class LanDiscovery {
     infoMap['deviceId'] = peerId;
     final ts =
         asNumOr(body['ts'], DateTime.now().millisecondsSinceEpoch).toInt();
+    final tcpPort = asNumOr(body['tcpPort'], defaultTcpPort).toInt();
+    final host = address.contains(':')
+        ? address.substring(0, address.lastIndexOf(':'))
+        : address;
     return PeerDevice(
       deviceId: peerId,
       info: DeviceInfo.fromJson(infoMap),
@@ -156,7 +167,7 @@ class LanDiscovery {
       permissions: PermissionSet.defaults(),
       lastHeartbeatAt: ts,
       channel: ChannelMode.lan,
-      address: address,
+      address: '$host:$tcpPort',
     );
   }
 

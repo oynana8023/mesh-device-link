@@ -74,8 +74,11 @@ class MeshRepository extends ChangeNotifier {
 
   ControlChannel? _channel;
 
-  /// 当前挂载的局域网直连链路；无直连时为 null。
+  /// 当前挂载的局域网直连链路（主动连出 / 测试注入）；无直连时为 null。
   P2pTcpLink? _directLink;
+
+  /// 常驻局域网 TCP 监听：接受同网段对端主动连入，入站帧回灌收件箱。
+  P2pTcpLink? _directServer;
 
   final SensorCollector? _localCollector;
 
@@ -292,6 +295,78 @@ class MeshRepository extends ChangeNotifier {
     );
 
     attachChannel(directChannel);
+  }
+
+  /// 局域网 TCP 直连默认监听端口（与 [LanDiscovery.directTcpPort] 对齐）。
+  static const int defaultDirectTcpPort = 37022;
+
+  /// 启动常驻局域网 TCP 监听，接受同网段对端主动连入。
+  ///
+  /// 入站帧直接回灌收件箱；监听失败记审计但不阻断本机采集与发现。
+  Future<void> startDirectServer({int port = defaultDirectTcpPort}) async {
+    if (_disposed || _directServer != null) return;
+    final server = P2pTcpLink.server(port: port);
+    server.bindHandlers(
+      onFrame: (frame) {
+        if (_disposed) return;
+        handleInboxMessage(Map<String, dynamic>.of(frame));
+      },
+      onStatus: (status) {
+        if (_disposed) return;
+        switch (status) {
+          case ConnectionStatus.connected:
+          case ConnectionStatus.relay:
+            _setLink(MeshLinkStatus.online, null);
+          case ConnectionStatus.connecting:
+            _setLink(MeshLinkStatus.connecting, null);
+          case ConnectionStatus.disconnected:
+            _setLink(MeshLinkStatus.offline, '直连监听已断开');
+        }
+      },
+    );
+    _directServer = server;
+    try {
+      await server.start();
+    } catch (e) {
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: localDeviceId,
+        action: 'direct.server',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'direct-server-error',
+        channel: 'direct',
+        summary: '局域网直连监听启动失败：$e',
+        requestId: 'dserver-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+    }
+  }
+
+  /// 局域网发现对端后，在未接中继、尚无活动直连时主动建链。
+  ///
+  /// 两端按设备 ID 字典序由较小一方主动连出，避免双向同时建链；地址
+  /// 解析失败或已存在通道时静默跳过，交由本机监听侧等待入站。
+  void maybeConnectDirect(PeerDevice peer) {
+    if (_disposed || _channel != null || _directLink != null) return;
+    final hostPort = _splitHostPort(peer.address);
+    if (hostPort == null) return;
+    if (localDeviceId.compareTo(peer.deviceId) >= 0) return;
+
+    final client = P2pTcpLink.client(host: hostPort.$1, port: hostPort.$2);
+    attachDirectLink(client, peerId: peer.deviceId);
+    client.start();
+  }
+
+  /// 解析 `host:port` 直连地址；非法格式返回 null。
+  (String, int)? _splitHostPort(String? address) {
+    if (address == null || address.isEmpty) return null;
+    final idx = address.lastIndexOf(':');
+    if (idx <= 0 || idx == address.length - 1) return null;
+    final host = address.substring(0, idx);
+    final port = int.tryParse(address.substring(idx + 1));
+    if (host.isEmpty || port == null) return null;
+    return (host, port);
   }
 
   /// 是否存在可用控制通道（中继 / 直连）。
@@ -1017,6 +1092,7 @@ class MeshRepository extends ChangeNotifier {
         status: ConnectionStatus.connected,
         lastHeartbeatAt: DateTime.now().millisecondsSinceEpoch,
       ));
+      maybeConnectDirect(peer);
     }
     // 超过 TTL 未再宣告的局域网对端移除。
     for (final existing in [..._peers]) {
@@ -1703,6 +1779,8 @@ class MeshRepository extends ChangeNotifier {
     _lan?.dispose();
     _directLink?.dispose();
     _directLink = null;
+    _directServer?.dispose();
+    _directServer = null;
     _channel?.dispose();
     _channel = null;
     _inFlight.clear();

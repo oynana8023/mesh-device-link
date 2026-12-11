@@ -917,6 +917,35 @@ void main() {
     expect(repo.pendingPairings, isEmpty);
   });
 
+  test('直连建链守卫：中继优先、字典序较小方主动连出、非法地址跳过', () {
+    // 已接中继：出站走中继，不另挂直连通道。
+    final relayRepo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(deviceId: 'local', sender: (_, __, ___) async {}),
+    );
+    relayRepo.maybeConnectDirect(
+        _peer('peer-x').copyWith(address: '10.0.0.5:37022'));
+    expect(relayRepo.hasControlChannel, isTrue);
+
+    // 无中继：本机 ID 字典序较大，只监听等入站，不主动连出。
+    final passive = MeshRepository(localDeviceId: 'b');
+    passive.maybeConnectDirect(_peer('a').copyWith(address: '10.0.0.5:37022'));
+    expect(passive.hasControlChannel, isFalse);
+
+    // 地址缺失 / 非法时跳过，不建链、不抛异常。
+    final repo = MeshRepository(localDeviceId: 'a');
+    repo.maybeConnectDirect(_peer('b'));
+    repo.maybeConnectDirect(_peer('b').copyWith(address: 'bad-address'));
+    expect(repo.hasControlChannel, isFalse);
+
+    // 本机 ID 较小且地址合法：主动连出并接入通道（连接失败由退避重连兜底）。
+    final active = MeshRepository(localDeviceId: 'a');
+    active.maybeConnectDirect(_peer('b').copyWith(address: '127.0.0.1:37022'));
+    expect(active.hasControlChannel, isTrue);
+    active.dispose();
+    relayRepo.dispose();
+  });
+
   test('收件箱配对响应：accepted 纳入网格，declined 清理邀请', () {
     final repo = MeshRepository(
       localDeviceId: 'local',

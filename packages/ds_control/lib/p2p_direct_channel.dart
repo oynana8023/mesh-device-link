@@ -41,6 +41,9 @@ class P2pDirectChannel implements ControlChannel {
 
   ConnectionStatus _status = ConnectionStatus.disconnected;
 
+  /// 是否已释放；释放后状态 / 遥测回调静默忽略，不再向已关流投递。
+  bool _disposed = false;
+
   @override
   Stream<ConnectionStatus> get status => _statusController.stream;
 
@@ -106,17 +109,21 @@ class P2pDirectChannel implements ControlChannel {
   }
 
   /// 透出一条收到的对端遥测。
-  void emitTelemetry(TelemetryPacket packet) =>
-      _telemetryController.add(packet);
+  void emitTelemetry(TelemetryPacket packet) {
+    if (_disposed) return;
+    _telemetryController.add(packet);
+  }
 
   /// 更新连接状态并通知状态流。
   void setStatus(ConnectionStatus status) {
+    if (_disposed) return;
     _status = status;
     _statusController.add(status);
   }
 
   /// 释放流与在途命令。
   void dispose() {
+    _disposed = true;
     for (final completer in _pending.values) {
       completer.complete(
         CommandReceipt.failed(CommandError.failed, '通道已释放'),

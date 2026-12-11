@@ -30,10 +30,27 @@ void main() {
     expect(peer.info.displayName, 'Android 手机');
     expect(peer.info.type, DeviceType.android);
     expect(peer.channel, ChannelMode.lan);
-    expect(peer.address, '192.168.1.20:37911');
+    // 未带 tcpPort 时回落到默认直连端口 37022，不再沿用 UDP 来源端口。
+    expect(peer.address, '192.168.1.20:37022');
     expect(peer.online, isTrue);
     // 新发现对端默认仅查看遥测，不臆造扩展权限。
     expect(peer.permissions.values, {Permission.viewTelemetry});
+  });
+
+  test('宣告包携带 tcpPort 时直连地址使用该端口', () {
+    final peer = LanDiscovery.parseAnnounce(
+      _announce({
+        'type': 'announce',
+        'deviceId': 'dev-b',
+        'info': {'displayName': 'Android 手机'},
+        'tcpPort': 39000,
+        'ts': 1700000000000,
+      }),
+      '192.168.1.20:37911',
+      'dev-a',
+    );
+    expect(peer, isNotNull);
+    expect(peer!.address, '192.168.1.20:39000');
   });
 
   test('本机包 / 非法 JSON / 缺字段 / 非宣告类型均被忽略', () {
