@@ -126,12 +126,21 @@ class MainActivity : FlutterActivity() {
   }
 
   /// 申请组播锁：非引用计数模式，重复持锁不会叠加；onDestroy 统一释放。
+  /// 缺权限或被 ROM 限制时降级为不持锁，不阻断应用启动（局域网发现可能不可用）。
   private fun acquireMulticastLock() {
     if (multicastLock?.isHeld == true) return
     val wifi = getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-    multicastLock = wifi.createMulticastLock("devicemesh-lan-discovery").apply {
-      setReferenceCounted(false)
-      acquire()
+    try {
+      multicastLock = wifi.createMulticastLock("devicemesh-lan-discovery").apply {
+        setReferenceCounted(false)
+        acquire()
+      }
+    } catch (_: SecurityException) {
+      // 未声明 / 未授予 CHANGE_WIFI_MULTICAST_STATE：放弃持锁，继续运行。
+      multicastLock = null
+    } catch (_: Exception) {
+      // 其他系统侧异常同样不阻断启动。
+      multicastLock = null
     }
   }
 

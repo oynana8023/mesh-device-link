@@ -115,6 +115,7 @@
 | 界面文案收敛 | 移除设置页纯解释性副标题与冗长空态 / 引导说明，仅保留禁用状态与权限边界提示；空态统一为短句，降低模板化观感 |
 | 外设串流会话骨架 | 协议层外设串流会话模型：方向 source/sink、音频规范采样率/声道/位宽/编码/缓冲、视频规范分辨率/帧率/编码/码率、状态机 idle/negotiating/active/stopped/error、入站接纳状态 pending/accepted/rejected、错误信息；角色含摄像头/麦克风/喇叭/收音机/副屏扩展，副屏与喇叭为本机接收（sink）方向；控制层提供 `StreamChannel` 二进制流通道抽象与会话控制器（含入站同意 / 拒绝迁移）；仓库按 `peerId:role` 会话表管理多角色并发，`startPeripheral` / `stopPeripheral` 启停并下发 `peripheralStart` / `peripheralStop`，视频角色携带视频规范、音频角色携带音频规范透传信令；入站 `peripheralStart` 经权限 / 参数 / 执行回执通过后才登记待接纳会话（未授权、参数非法或不支持的请求不进入待接纳表），提供同意 / 拒绝入口并回停止信令；`handleInboxMessage` 返回 Future 以便等待命令回执落定；重复发起同角色会话先释放旧控制器；`dispose` 清空外设会话表；角色→方向映射收敛到协议层 `defaultDirectionFor` 单一来源；仓库可注入本地执行器便于边界单测；调度器补齐外设角色、方向合法性与规范字段类型校验；概览挂出五类卡片，未接入角色开关禁用；双端 `main.dart` 预留 `peripheralRoles` 接入点（原生未落地前保持空）；补状态机、音频/视频规范兜底、接纳决策、会话 JSON 往返与仓库启停/方向透传/入站接纳/未授权不登记单测。原生采集编码播放、副屏触摸回传与虚拟设备挂载为待侧车接入项 |
 | 代码质量收口 | 移除零引用的旧 `PeripheralCapability` 死类；relay 请求体超限显式回执 413 并修 Promise 悬挂，补离线目标 `delivered:false` 与超身体用例；解绑对端时清理在途命令映射、不回写孤儿回执；补对应仓库与服务端单测 |
+| 启动闪退与图标打包修复 | Android Manifest 补 `CHANGE_WIFI_MULTICAST_STATE` 组播权限，原生组播锁 `acquire` 包 `SecurityException` 降级守卫，缺权限不阻断启动；双端 `pubspec.yaml` 补 `uses-material-design: true`，否则 release 包不打包内置 `MaterialIcons-Regular.otf`，所有图标渲染成缺字形方框；APK 解包确认 `assets/flutter_assets/fonts/MaterialIcons-Regular.otf` 与字体清单已落包 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 

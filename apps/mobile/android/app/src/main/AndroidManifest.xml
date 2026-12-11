@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 局域网自动发现（UDP 广播）与中继 / 信令通道 -->
+    <!-- 局域网自动发现（UDP 广播 / 组播接收锁）与中继 / 信令通道 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- 闪光灯（手电筒）控制 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- 蓝牙探测与连接（Android 12+） -->

@@ -25,3 +25,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+# 内置 Material Icons 字体（Icons.xxx）需声明后才会打进 release 包，
+# 否则图标渲染成缺字形方框。
+flutter:
+  uses-material-design: true
