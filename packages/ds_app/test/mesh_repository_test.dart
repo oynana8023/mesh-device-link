@@ -318,6 +318,22 @@ void main() {
     repo.dispose();
   });
 
+  test('冷却窗口内重复超阈不重复入库告警', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _ConfigCollector(const [
+        TelemetryMetric(key: 'cpu.usage', value: 95, unit: '%'),
+      ]),
+    );
+    repo.startLocalPolling(interval: const Duration(milliseconds: 20));
+    // 多轮采集均落在冷却窗口内，同一指标只保留首条告警。
+    await Future.delayed(const Duration(milliseconds: 70));
+
+    final cpuAlerts = repo.alerts.where((e) => e.key == 'cpu.usage').toList();
+    expect(cpuAlerts.length, 1);
+    repo.dispose();
+  });
+
   test('切换权限档位后按等级收回敏感项', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
@@ -750,6 +766,34 @@ void main() {
       await repo.sendSummary('ghost', const SystemSummary(uptimeMs: 1));
 
       expect(calls, isEmpty);
+    });
+
+    test('遥测共享关闭时不上报读数，能力声明仍照常发送', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        settings: const AppSettings(telemetryShare: false),
+        channel: RelayChannel(
+          deviceId: 'local',
+          sender: (peerId, kind, payload) async =>
+              calls.add((peerId, kind, payload as Map<String, dynamic>)),
+        ),
+        localCollector: const _FakeCollector(),
+        capability: const DeviceCapability(),
+      );
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      repo.startLocalPolling(interval: const Duration(milliseconds: 20));
+      await Future.delayed(const Duration(milliseconds: 60));
+
+      final kinds = calls.map((c) => c.$2).toSet();
+      expect(kinds.contains(MeshMessageKind.telemetry), isFalse);
+      expect(kinds.contains(MeshMessageKind.processes), isFalse);
+      expect(kinds.contains(MeshMessageKind.bluetooth), isFalse);
+      // 能力声明不受遥测共享开关影响，便于对端展示可用入口。
+      expect(kinds.contains(MeshMessageKind.capability), isTrue);
+      repo.dispose();
     });
   });
 
