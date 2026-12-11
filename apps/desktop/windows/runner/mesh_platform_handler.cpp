@@ -8,23 +8,33 @@
 
 namespace {
 
+// 宽字符转 UTF-8 窄串；入参为空或转换失败时返回空串，不编造名称。
+std::string WideToUtf8(const WCHAR* wide) {
+  if (wide == nullptr) return {};
+  int needed = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+  if (needed <= 1) return {};
+  std::string result(needed - 1, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide, -1, result.data(), needed, nullptr, nullptr);
+  return result;
+}
+
 // 枚举当前进程快照；读不到快照时返回空列表，不编造进程条目。
 flutter::EncodableList ProcessList() {
   flutter::EncodableList out;
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshot == INVALID_HANDLE_VALUE) return out;
 
-  PROCESSENTRY32 entry;
+  PROCESSENTRY32W entry;
   entry.dwSize = sizeof(entry);
-  if (Process32First(snapshot, &entry)) {
+  if (Process32FirstW(snapshot, &entry)) {
     do {
       flutter::EncodableMap item;
-      item.emplace("name", std::string(entry.szExeFile));
+      item.emplace("name", WideToUtf8(entry.szExeFile));
       item.emplace("pid", static_cast<int64_t>(entry.th32ProcessID));
       // 前台进程需遍历窗口归属，快照本身不可靠；置 false，不估算。
       item.emplace("foreground", false);
-      out.emplace(flutter::EncodableValue(std::move(item)));
-    } while (Process32Next(snapshot, &entry));
+      out.push_back(flutter::EncodableValue(std::move(item)));
+    } while (Process32NextW(snapshot, &entry));
   }
   CloseHandle(snapshot);
   return out;
@@ -106,7 +116,8 @@ void MeshPlatformHandler::HandleMethodCall(
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;
-    if (const auto* args = std::get_if<flutter::EncodableMap>(&call.arguments())) {
+    const flutter::EncodableValue arguments = call.arguments();
+    if (const auto* args = std::get_if<flutter::EncodableMap>(&arguments)) {
       if (auto it = args->find(flutter::EncodableValue("command")); it != args->end()) {
         if (const auto* name = std::get_if<std::string>(&it->second)) {
           command = *name;
