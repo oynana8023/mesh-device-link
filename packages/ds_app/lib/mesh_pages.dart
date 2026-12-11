@@ -84,43 +84,38 @@ class OverviewPage extends StatelessWidget {
     final info = context.responsive(repository.platform);
     final peer = repository.selectedPeer;
     final peerId = peer?.device.deviceId;
-    // 本机指标来自本机采集分区；对端进程 / 蓝牙 / 媒体跟随当前选中对端。
-    final metrics = repository
-        .metricsOf(repository.localDeviceId)
-        .map(_toMetricData)
+    // 概览跟随当前选中设备：选中本机看本机，选中对端看对端；未选中时回落本机。
+    final activeId = peerId ?? repository.localDeviceId;
+    final metrics = repository.metricsOf(activeId).map(_toMetricData).toList();
+    final processes = repository
+        .processesOf(activeId)
+        .map((p) => ProcessData(
+              name: p.name,
+              pid: p.pid,
+              cpuPercent: p.cpuPercent,
+              memoryMb: p.memoryMb,
+              foreground: p.foreground,
+              packageName: p.packageName,
+            ))
         .toList();
-    final processes = peer == null
-        ? <ProcessData>[]
-        : repository
-            .processesOf(peer.device.deviceId)
-            .map((p) => ProcessData(
-                  name: p.name,
-                  pid: p.pid,
-                  cpuPercent: p.cpuPercent,
-                  memoryMb: p.memoryMb,
-                  foreground: p.foreground,
-                  packageName: p.packageName,
-                ))
-            .toList();
-    final bluetooth = peer == null
-        ? <BluetoothData>[]
-        : repository
-            .bluetoothOf(peer.device.deviceId)
-            .map((b) => BluetoothData(
-                  name: b.name,
-                  kind: _bluetoothKindLabel(b.kind),
-                  connected: b.connected,
-                  batteryPercent: b.batteryPercent,
-                ))
-            .toList();
-    final displays = peer == null
-        ? <DisplayInfo>[]
-        : repository.displaysOf(peer.device.deviceId);
-    final summary = peerId == null ? null : repository.summaryOf(peerId);
-    final media = peerId == null ? null : repository.mediaOf(peerId);
+    final bluetooth = repository
+        .bluetoothOf(activeId)
+        .map((b) => BluetoothData(
+              name: b.name,
+              kind: _bluetoothKindLabel(b.kind),
+              connected: b.connected,
+              batteryPercent: b.batteryPercent,
+            ))
+        .toList();
+    final displays = repository.displaysOf(activeId);
+    final summary = repository.summaryOf(activeId);
+    final media = repository.mediaOf(activeId);
     bool canRun(DeviceCommand command) =>
         repository.commandAvailable(peerId, command);
     final busy = peerId != null && repository.hasInFlight(peerId);
+    final activeName = peerId == null
+        ? repository.localDisplayName
+        : peer?.device.info.displayName ?? '设备';
 
     final sideBySide = info.twoColumnContent;
     // 双栏时主列收窄，网格最多两列，避免卡片被挤扁。
@@ -129,6 +124,7 @@ class OverviewPage extends StatelessWidget {
 
     final mainChildren = <Widget>[
       _LinkBanner(repository: repository),
+      _DeviceSwitchBar(repository: repository),
       if (peer != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -145,9 +141,9 @@ class OverviewPage extends StatelessWidget {
             ],
           ),
         ),
-      const SectionHeader(title: '本机概览'),
+      SectionHeader(title: activeName),
       if (metrics.isEmpty)
-        const _EmptyHint(text: '暂无遥测数据，接入采集通道后展示')
+        const _EmptyHint(text: '暂无遥测数据')
       else
         GridView.count(
           crossAxisCount: mainColumns,
@@ -353,7 +349,7 @@ class _TrendSection extends StatelessWidget {
         .where((s) => s.points.isNotEmpty)
         .toList();
     if (series.isEmpty) {
-      return const _EmptyHint(text: '采集一段时间后展示趋势曲线');
+      return const _EmptyHint(text: '暂无趋势数据');
     }
     return Column(
       children: [
@@ -408,6 +404,12 @@ String _formatUptime(int ms) {
   return '运行 ${hours} 小时 ${rest} 分';
 }
 
+IconData _typeIcon(DeviceType type) => switch (type) {
+      DeviceType.windows => Icons.desktop_windows_outlined,
+      DeviceType.android => Icons.smartphone_outlined,
+      DeviceType.unknown => Icons.devices_outlined,
+    };
+
 class DevicesPage extends StatelessWidget {
   final MeshRepository repository;
 
@@ -417,6 +419,8 @@ class DevicesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final peers = repository.peers;
     final pending = repository.pendingPairings;
+    final selectedId = repository.selectedPeerId;
+
     return Column(
       children: [
         SectionHeader(
@@ -434,97 +438,29 @@ class DevicesPage extends StatelessWidget {
                 onDecline: () =>
                     repository.respondPairing(req.requestId, false),
               )),
-        if (peers.isEmpty)
-          const Expanded(
-            child: _CenterEmpty(
-              icon: Icons.devices,
-              title: '还没有已配对设备',
-              hint: '点右上角按钮，从在线设备中选择一台发起邀请',
-            ),
-          )
-        else
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: peers.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final session = peers[index];
-                final peer = session.device;
-                final selected = repository.selectedPeerId == peer.deviceId;
-                final hasCaps =
-                    (session.capability?.peripheralRoles.isNotEmpty ?? false) ||
-                        (session.capability?.features.isNotEmpty ?? false);
-                return GlassPanel(
-                  onTap: () => repository.selectPeer(peer.deviceId),
-                  accent: selected ? DSTheme.primary : null,
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            peer.online
-                                ? Icons.devices
-                                : Icons.devices_outlined,
-                            color: peer.online
-                                ? DSTheme.success
-                                : DSTheme.textSecondary,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(peer.info.displayName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium),
-                                Text(
-                                    peer.info.systemVersion.isEmpty
-                                        ? _deviceTypeLabel(peer.info.type)
-                                        : '${_deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
-                                    style:
-                                        Theme.of(context).textTheme.labelSmall),
-                              ],
-                            ),
-                          ),
-                          if (selected)
-                            Icon(Icons.check_circle,
-                                color: DSTheme.primary, size: 20),
-                          ConnectionBadge(
-                            online: session.online,
-                            channel: peer.channel,
-                            latencyMs: repository.latencyOf(peer.deviceId),
-                          ),
-                          IconButton(
-                            tooltip: '解除配对',
-                            icon: const Icon(Icons.link_off, size: 18),
-                            onPressed: () => _confirmRemovePeer(
-                                context, peer.deviceId, peer.info.displayName),
-                          ),
-                        ],
-                      ),
-                      if (hasCaps) ...[
-                        const SizedBox(height: 12),
-                        _CapabilityChips(capability: session.capability),
-                      ],
-                      _PeerReceiptLine(
-                          receipt: repository.lastReceiptOf(peer.deviceId)),
-                      const SizedBox(height: 12),
-                      PermissionPanel(
-                        granted: peer.permissions,
-                        onApplyLevel: (level) => repository
-                            .applyPermissionLevel(peer.deviceId, level),
-                      ),
-                    ],
-                  ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: peers.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _LocalDeviceCard(
+                  repository: repository,
+                  selected: selectedId == null,
                 );
-              },
-            ),
+              }
+              final session = peers[index - 1];
+              return _PeerDeviceCard(
+                repository: repository,
+                session: session,
+                selected: selectedId == session.device.deviceId,
+                onRemove: () => _confirmRemovePeer(context,
+                    session.device.deviceId, session.device.info.displayName),
+              );
+            },
           ),
+        ),
       ],
     );
   }
@@ -556,6 +492,189 @@ class DevicesPage extends StatelessWidget {
       ),
     );
     if (confirmed ?? false) repository.removePeer(peerId);
+  }
+}
+
+/// 本机置顶卡片：展示本机在线态与关键读数，不提供自控 / 解除配对入口。
+class _LocalDeviceCard extends StatelessWidget {
+  final MeshRepository repository;
+  final bool selected;
+
+  const _LocalDeviceCard({
+    required this.repository,
+    required this.selected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final online = repository.linkStatus == MeshLinkStatus.online;
+    final metrics = repository.metricsOf(repository.localDeviceId);
+
+    return GlassPanel(
+      accent: selected ? DSTheme.primary : null,
+      onTap: () => repository.selectPeer(null),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(_typeIcon(repository.localType),
+                  color: online ? DSTheme.success : DSTheme.textSecondary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(repository.localDisplayName,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: DSTheme.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('本机',
+                              style: theme.textTheme.labelSmall
+                                  ?.copyWith(color: DSTheme.primary)),
+                        ),
+                      ],
+                    ),
+                    Text(_deviceTypeLabel(repository.localType),
+                        style: theme.textTheme.labelSmall),
+                  ],
+                ),
+              ),
+              ConnectionBadge(online: online, channel: ChannelMode.unknown),
+            ],
+          ),
+          if (metrics.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: metrics
+                  .take(4)
+                  .map((m) => _LocalMetricChip(metric: m))
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LocalMetricChip extends StatelessWidget {
+  final TelemetryMetric metric;
+
+  const _LocalMetricChip({required this.metric});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final unit = (metric.unit ?? '').isEmpty ? '' : ' ${metric.unit}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: DSTheme.seedColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        '${metric.label ?? metric.key} ${_formatValue(metric.value)}$unit',
+        style: theme.textTheme.labelSmall,
+      ),
+    );
+  }
+}
+
+/// 对端设备卡片：选中态、连接徽标、能力标记、最近回执与权限面板。
+class _PeerDeviceCard extends StatelessWidget {
+  final MeshRepository repository;
+  final PeerSession session;
+  final bool selected;
+  final VoidCallback onRemove;
+
+  const _PeerDeviceCard({
+    required this.repository,
+    required this.session,
+    required this.selected,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final peer = session.device;
+    final hasCaps = (session.capability?.peripheralRoles.isNotEmpty ?? false) ||
+        (session.capability?.features.isNotEmpty ?? false);
+
+    return GlassPanel(
+      onTap: () => repository.selectPeer(peer.deviceId),
+      accent: selected ? DSTheme.primary : null,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                peer.online ? Icons.devices : Icons.devices_outlined,
+                color: peer.online ? DSTheme.success : DSTheme.textSecondary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(peer.info.displayName,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                        peer.info.systemVersion.isEmpty
+                            ? _deviceTypeLabel(peer.info.type)
+                            : '${_deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
+                        style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              ),
+              if (selected)
+                Icon(Icons.check_circle, color: DSTheme.primary, size: 20),
+              ConnectionBadge(
+                online: session.online,
+                channel: peer.channel,
+                latencyMs: repository.latencyOf(peer.deviceId),
+              ),
+              IconButton(
+                tooltip: '解除配对',
+                icon: const Icon(Icons.link_off, size: 18),
+                onPressed: onRemove,
+              ),
+            ],
+          ),
+          if (hasCaps) ...[
+            const SizedBox(height: 12),
+            _CapabilityChips(capability: session.capability),
+          ],
+          _PeerReceiptLine(receipt: repository.lastReceiptOf(peer.deviceId)),
+          const SizedBox(height: 12),
+          PermissionPanel(
+            granted: peer.permissions,
+            onApplyLevel: (level) =>
+                repository.applyPermissionLevel(peer.deviceId, level),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -710,7 +829,7 @@ class FilesPage extends StatelessWidget {
         children: [
           const SectionHeader(title: '共享目录（只读）'),
           if (dir == null || dir.entries.isEmpty)
-            const _EmptyHint(text: '暂无目录内容，选择对端设备后浏览共享文件')
+            const _EmptyHint(text: '暂无目录内容')
           else
             ...dir.entries.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -752,7 +871,7 @@ class FilesPage extends StatelessWidget {
                 )),
           const SectionHeader(title: '剪贴板'),
           if (repository.clipboard.isEmpty)
-            const _EmptyHint(text: '跨设备复制的文本 / 链接会出现在这里')
+            const _EmptyHint(text: '暂无剪贴板内容')
           else
             ...repository.clipboard.map((c) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -781,7 +900,6 @@ class AlertsPage extends StatelessWidget {
       return const _CenterEmpty(
         icon: Icons.notifications_none,
         title: '暂无提醒',
-        hint: '过热、占用异常、电量异常等提醒会出现在这里',
       );
     }
 
@@ -832,14 +950,13 @@ class SettingsPage extends StatelessWidget {
         const SectionHeader(title: '通用'),
         SettingsTile(
           title: '开机自动启动',
-          subtitle: '暂未接入系统，配置暂不生效',
+          subtitle: '暂未接入',
           value: settings.autoStart,
           onChanged: null,
         ),
         const SizedBox(height: 12),
         SettingsTile(
           title: '遥测共享',
-          subtitle: '允许对端查看本机状态指标',
           value: settings.telemetryShare,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(telemetryShare: v)),
@@ -847,7 +964,6 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         SettingsTile(
           title: '局域网可发现',
-          subtitle: '允许同网设备搜索到本机',
           value: settings.discoverable,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(discoverable: v)),
@@ -855,7 +971,6 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         SettingsTile(
           title: '剪贴板同步',
-          subtitle: '跨设备共享剪贴板内容',
           value: settings.clipboardSync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(clipboardSync: v)),
@@ -863,7 +978,6 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         SettingsTile(
           title: '通知流转',
-          subtitle: '通知跨设备转发',
           value: settings.notifySync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(notifySync: v)),
@@ -895,8 +1009,8 @@ class SettingsPage extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
                       repository.platform == AppPlatformKind.desktop
-                          ? '桌面卸载随原生侧车落地，当前暂不可用'
-                          : '将移除应用、配置与配对记录，并调起系统卸载',
+                          ? '当前暂不可用'
+                          : '移除应用、配置与配对记录',
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                   ],
@@ -1007,7 +1121,7 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
         children: [
           Text('中继 / 信令服务', style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text('跨网互联时填写；留空仅走局域网自动发现', style: theme.textTheme.labelSmall),
+          Text('留空仅走局域网发现', style: theme.textTheme.labelSmall),
           const SizedBox(height: 12),
           TextField(
             controller: _controller,
@@ -1065,7 +1179,7 @@ class _PairingDialogState extends State<PairingDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('从在线设备中选择一台发起邀请，等待对端确认：'),
+          const Text('选择在线设备发起邀请：'),
           const SizedBox(height: 8),
           if (peers.isEmpty)
             const Text('暂无在线设备，等待局域网 / 中继发现…',
@@ -1145,6 +1259,57 @@ class _BluetoothRow extends StatelessWidget {
               style: theme.textTheme.bodyMedium?.copyWith(
                 color:
                     device.connected ? DSTheme.success : DSTheme.textSecondary,
+              )),
+        ],
+      ),
+    );
+  }
+}
+
+/// 设备切换条：本机置顶，其后为已配对对端；点选切换概览查看对象。
+class _DeviceSwitchBar extends StatelessWidget {
+  final MeshRepository repository;
+
+  const _DeviceSwitchBar({required this.repository});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final selectedId = repository.selectedPeerId;
+    final peers = repository.peers;
+
+    Widget chip(
+        {required String id, required String label, required bool local}) {
+      final selected = local ? selectedId == null : selectedId == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8, bottom: 4),
+        child: ChoiceChip(
+          label: Text(label,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall),
+          selected: selected,
+          onSelected: (_) => repository.selectPeer(local ? null : id),
+          selectedColor: DSTheme.primary.withValues(alpha: 0.18),
+          backgroundColor: DSTheme.glass,
+          side: BorderSide(
+            color: selected ? DSTheme.primary : DSTheme.glassBorder,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        children: [
+          chip(
+              id: repository.localDeviceId,
+              label: repository.localDisplayName,
+              local: true),
+          ...peers.map((p) => chip(
+                id: p.device.deviceId,
+                label: p.device.info.displayName,
+                local: false,
               )),
         ],
       ),
@@ -1513,12 +1678,10 @@ class _ModifierCheck extends StatelessWidget {
 class _CenterEmpty extends StatelessWidget {
   final IconData icon;
   final String title;
-  final String hint;
 
   const _CenterEmpty({
     required this.icon,
     required this.title,
-    required this.hint,
   });
 
   @override
@@ -1531,8 +1694,6 @@ class _CenterEmpty extends StatelessWidget {
           Icon(icon, size: 48, color: DSTheme.textSecondary),
           const SizedBox(height: 16),
           Text(title, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Text(hint, style: theme.textTheme.bodyMedium),
         ],
       ),
     );

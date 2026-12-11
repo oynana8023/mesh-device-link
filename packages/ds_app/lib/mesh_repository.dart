@@ -102,6 +102,12 @@ class MeshRepository extends ChangeNotifier {
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
+  /// 本机展示名（回落「本机」），供统一设备网格置顶卡片使用。
+  String get localDisplayName => _localDisplayName ?? '本机';
+
+  /// 本机设备类型；未声明时回落 unknown。
+  DeviceType get localType => _localType ?? DeviceType.unknown;
+
   /// 待本机确认的配对邀请。
   final List<PairingRequest> _pendingPairings = [];
   List<PairingRequest> get pendingPairings =>
@@ -119,8 +125,13 @@ class MeshRepository extends ChangeNotifier {
     return index < 0 ? null : _peers[index];
   }
 
-  /// 切换当前选中对端；ID 不在列表中时忽略。
-  void selectPeer(String peerId) {
+  /// 切换当前选中设备；[peerId] 为 null 表示选中本机，ID 不在列表中时忽略。
+  void selectPeer(String? peerId) {
+    if (peerId == null) {
+      _selectedPeerId = null;
+      _notify();
+      return;
+    }
     if (!_peers.any((p) => p.device.deviceId == peerId)) return;
     _selectedPeerId = peerId;
     _notify();

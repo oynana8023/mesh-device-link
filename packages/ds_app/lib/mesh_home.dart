@@ -55,6 +55,16 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
       ),
     );
 
+    // 订阅仓库：对端上线 / 遥测 / 回执 / 告警等变更驱动骨架重建，避免界面停留在
+    // 首次快照。仓库未注入监听者时，上层通知不会刷新任何视图（卡屏观感）。
+    return ListenableBuilder(
+      listenable: repo,
+      builder: (context, _) => _navigationBody(context, info, body),
+    );
+  }
+
+  Widget _navigationBody(
+      BuildContext context, ResponsiveInfo info, Widget body) {
     switch (info.navigation) {
       case NavigationKind.bottomBar:
         return Scaffold(

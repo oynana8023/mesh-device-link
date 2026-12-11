@@ -5,6 +5,7 @@ export 'package:ds_control/ds_control.dart';
 export 'package:ds_control/peer_session.dart';
 
 export 'mesh_home.dart';
+export 'mesh_pages.dart';
 export 'mesh_repository.dart';
 export 'secret_store.dart';
 export 'settings_store.dart';
