@@ -70,11 +70,23 @@ function sendJson(res, code, obj) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
+    let settled = false;
+    const fail = (status, message) => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(message);
+      err.status = status;
+      reject(err);
+    };
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > MAX_BODY_BYTES) req.destroy();
+      if (raw.length > MAX_BODY_BYTES) {
+        fail(413, 'request body exceeds size limit');
+        req.destroy();
+      }
     });
     req.on('end', () => {
+      if (settled) return;
       if (!raw) return resolve({});
       try {
         resolve(JSON.parse(raw));
@@ -84,7 +96,7 @@ function readBody(req) {
         reject(bad);
       }
     });
-    req.on('error', reject);
+    req.on('error', (e) => fail(e.status || 500, String((e && e.message) || e)));
   });
 }
 

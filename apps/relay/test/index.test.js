@@ -212,6 +212,20 @@ test('payload 缺省时回落 data 字段，身份与载荷回写', async () => 
   });
 });
 
+test('投递到离线 / 未注册设备时回执 delivered=false，不冒充投递成功', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+
+    const res = await post(base, '/signal', {
+      from: 'dev-a',
+      to: 'ghost',
+      payload: { x: 1 },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.delivered, false);
+  });
+});
+
 test('未注册设备长轮询返回空，且不会被自动登记进在线表', async () => {
   await withServer(async (base) => {
     await post(base, '/register', { deviceId: 'dev-a' });
@@ -276,6 +290,7 @@ test('超长请求体被丢弃，不返回 200', async () => {
     } catch {
       settled = 'destroyed';
     }
+    assert.ok(settled === 413 || settled === 'destroyed');
     assert.notEqual(settled, 200);
   });
 });

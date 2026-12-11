@@ -18,40 +18,6 @@ enum PeripheralRole {
   extendedScreen,
 }
 
-/// 某一端对某个外设角色的能力声明。
-class PeripheralCapability {
-  final PeripheralRole role;
-
-  /// 当前设备是否支持该角色。
-  final bool available;
-
-  /// 不可用原因 / 备注（如"无后置摄像头""音频通道受限"）。
-  final String? note;
-
-  const PeripheralCapability({
-    required this.role,
-    this.available = false,
-    this.note,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'role': role.name,
-        'available': available,
-        'note': note,
-      };
-
-  factory PeripheralCapability.fromJson(Map<String, dynamic> json) =>
-      PeripheralCapability(
-        role: decodeEnum(
-          PeripheralRole.values,
-          asStringOrNull(json['role']),
-          PeripheralRole.camera,
-        ),
-        available: asBoolOr(json['available'], false),
-        note: asStringOrNull(json['note']),
-      );
-}
-
 /// 一条外设角色会话：某端把自己的某角色提供给对端使用。
 class PeripheralSession {
   /// 会话 ID。

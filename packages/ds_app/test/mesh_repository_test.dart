@@ -409,6 +409,29 @@ void main() {
     expect(identical(receipts[0], receipts[1]), isTrue);
   });
 
+  test('解绑时清理在途命令映射，不残留控制中状态与孤儿回执', () async {
+    final channel = RelayChannel(
+      deviceId: 'local',
+      commandTimeout: const Duration(milliseconds: 200),
+      sender: (_, __, ___) async {},
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final pending = repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    await Future.delayed(const Duration(milliseconds: 10));
+    expect(repo.hasInFlight('p1'), isTrue);
+
+    repo.removePeer('p1');
+    expect(repo.hasInFlight('p1'), isFalse);
+    expect(repo.lastReceiptOf('p1'), isNull);
+
+    await pending; // 收尾等待超时回执，守卫不回写孤儿
+    expect(repo.lastReceiptOf('p1'), isNull);
+  });
+
   test('回执超时归为 timeout 分类并记录最近回执', () async {
     final channel = RelayChannel(
       deviceId: 'local',

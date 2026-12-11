@@ -354,7 +354,10 @@ class MeshRepository extends ChangeNotifier {
     _media.remove(peerId);
     _summary.remove(peerId);
     _latencyMs.remove(peerId);
-    _inFlightByPeer.remove(peerId);
+    final inflightKeys = _inFlightByPeer.remove(peerId);
+    if (inflightKeys != null) {
+      for (final key in inflightKeys) _inFlight.remove(key);
+    }
     _lastReceipt.remove(peerId);
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _clipboard.removeWhere((e) => e.deviceId == peerId);
@@ -1433,7 +1436,8 @@ class MeshRepository extends ChangeNotifier {
     }
 
     // 记录最近回执，供 UI 呈现失败 / 超时 / 无响应；完成后刷新控制中状态。
-    _lastReceipt[peerId] = receipt;
+    // 若等待期间对端已解绑，不回写孤儿回执。
+    if (_sessionOf(peerId) != null) _lastReceipt[peerId] = receipt;
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
       actorDeviceId: localDeviceId,
