@@ -116,11 +116,13 @@ void MeshPlatformHandler::HandleMethodCall(
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;
-    const flutter::EncodableValue arguments = call.arguments();
-    if (const auto* args = std::get_if<flutter::EncodableMap>(&arguments)) {
-      if (auto it = args->find(flutter::EncodableValue("command")); it != args->end()) {
-        if (const auto* name = std::get_if<std::string>(&it->second)) {
-          command = *name;
+    const flutter::EncodableValue* arguments = call.arguments();
+    if (arguments != nullptr) {
+      if (const auto* args = std::get_if<flutter::EncodableMap>(arguments)) {
+        if (auto it = args->find(flutter::EncodableValue("command")); it != args->end()) {
+          if (const auto* name = std::get_if<std::string>(&it->second)) {
+            command = *name;
+          }
         }
       }
     }
