@@ -1222,6 +1222,13 @@ class PairingDialog extends StatefulWidget {
 
 class _PairingDialogState extends State<PairingDialog> {
   final _invited = <String>{};
+  final _manualController = TextEditingController();
+
+  @override
+  void dispose() {
+    _manualController.dispose();
+    super.dispose();
+  }
 
   Future<void> _invite(String peerId) async {
     final delivered = await widget.repository.sendPairingInvite(peerId);
@@ -1233,6 +1240,17 @@ class _PairingDialogState extends State<PairingDialog> {
         const SnackBar(content: Text('无可用控制通道：仅局域网发现，需连接中继或直连后才能配对')),
       );
     }
+  }
+
+  void _connectManual() {
+    final ok = widget.repository.connectToHost(_manualController.text);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content:
+            Text(ok ? '已发起直连，等待对端响应…' : '地址格式应为 IP:端口，例如 192.168.1.20:37022'),
+      ),
+    );
   }
 
   @override
@@ -1295,6 +1313,39 @@ class _PairingDialogState extends State<PairingDialog> {
                 ),
               );
             }),
+          const SizedBox(height: 12),
+          if (widget.repository.lanStatus != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                widget.repository.lanStatus!,
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: DSTheme.textSecondary),
+              ),
+            ),
+          Text('手动直连（自动发现失败时）', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _manualController,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    hintText: '192.168.1.20:37022',
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _connectManual(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _connectManual,
+                child: const Text('连接'),
+              ),
+            ],
+          ),
         ],
       ),
       actions: [

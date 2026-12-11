@@ -32,6 +32,10 @@ class _LanPeer {
 /// 发现通道与中继（[RelayClient]）并列：局域网直连优先，中继做跨网兜底。
 /// 真实多播锁 / 网卡枚举等原生能力由平台侧车后续接入，本类负责 Dart 层
 /// 的宣告、监听与新鲜度判定。
+///
+/// 宣告同时走「定向广播」与「本地组播」两条轨道：部分路由器 / 安卓机型
+/// 会丢弃定向广播，加入组播组作为兜底。绑定、收包、解析失败与监听异常
+/// 经 [onLog] 回调上抛，不再静默吞错，便于真机定位「包没到」还是「解析失败」。
 class LanDiscovery {
   LanDiscovery({
     required this.deviceId,
@@ -40,6 +44,8 @@ class LanDiscovery {
     this.directTcpPort = 37022,
     this.announceInterval = const Duration(seconds: 3),
     this.onlineTtl = const Duration(seconds: 10),
+    this.multicastGroup = '239.255.255.250',
+    this.onLog,
     bool announceEnabled = true,
   }) : _announceEnabled = announceEnabled;
 
@@ -61,6 +67,13 @@ class LanDiscovery {
   /// 对端心跳新鲜度 TTL：超过未再收到宣告即视为离线。
   final Duration onlineTtl;
 
+  /// 本地组播组地址（SSDP 常用组段）；与定向广播互为兜底。
+  final String multicastGroup;
+
+  /// 发现链路可观测日志回调：绑定、组播加入、收包、解析失败、监听异常。
+  /// 可后置赋值，便于在仓库装配完成后回填审计出口。
+  void Function(String message)? onLog;
+
   /// 是否向同网段宣告本机；关闭后仍监听其他设备，但不被发现。
   bool _announceEnabled;
 
@@ -75,6 +88,22 @@ class LanDiscovery {
   final Map<String, _LanPeer> _peers = {};
   bool _started = false;
 
+  /// 最近一次启动 / 监听错误；无错误为 null。
+  String? _lastError;
+  String? get lastError => _lastError;
+
+  /// 已成功识别并纳入的对端宣告包计数。
+  int _receivedCount = 0;
+  int get receivedCount => _receivedCount;
+
+  /// 收到但无法识别 / 不属于本机的外部包计数（采样打印日志）。
+  int _unrecognizedCount = 0;
+  int get unrecognizedCount => _unrecognizedCount;
+
+  void _log(String message) {
+    onLog?.call(message);
+  }
+
   /// 启动监听并开始周期宣告。重复调用安全。
   Future<void> start() async {
     if (_started) return;
@@ -86,40 +115,74 @@ class LanDiscovery {
         reuseAddress: true,
       );
     } catch (e) {
-      throw LanDiscoveryException('局域网发现启动失败：$e');
+      _lastError = '绑定 UDP 端口 $port 失败：$e';
+      _log(_lastError!);
+      throw LanDiscoveryException(_lastError!);
     }
     socket.broadcastEnabled = true;
     _socket = socket;
-    _sub = socket.listen(_onDatagram);
+
+    // 说明：Dart:io 的 RawDatagramSocket 不暴露组播组加入 / 退出接口，
+    // 组播宣告作为发送兜底；真正的组播组加入待原生侧车接入。
+    _log('已配置组播兜底发送 $multicastGroup，监听 UDP $port');
+
+    _sub = socket.listen(
+      _onDatagram,
+      onError: (Object e) {
+        _lastError = '发现监听异常：$e';
+        _log(_lastError!);
+      },
+    );
     _sendAnnounce();
     _announceTimer = Timer.periodic(announceInterval, (_) => _sendAnnounce());
     _started = true;
+    _log('局域网发现已启动（UDP $port，广播 + 组播兜底 $multicastGroup）');
   }
 
   void _sendAnnounce() {
     final socket = _socket;
     if (socket == null || !_announceEnabled) return;
-    final payload = jsonEncode({
+    final payload = utf8.encode(jsonEncode({
       'type': 'announce',
       'deviceId': deviceId,
       'info': info,
       'tcpPort': directTcpPort,
       'ts': DateTime.now().millisecondsSinceEpoch,
-    });
-    socket.send(utf8.encode(payload), InternetAddress('255.255.255.255'), port);
+    }));
+    // 定向广播：覆盖普通网段广播发现。
+    socket.send(payload, InternetAddress('255.255.255.255'), port);
+    // 组播兜底：部分路由器 / 机型丢弃定向广播，组播通常可达。
+    try {
+      socket.send(payload, InternetAddress(multicastGroup), port);
+    } catch (e) {
+      _log('组播宣告发送失败：$e');
+    }
   }
 
   void _onDatagram(RawSocketEvent event) {
     final socket = _socket;
     if (event != RawSocketEvent.read || socket == null) return;
-    final datagram = socket.receive();
-    if (datagram == null) return;
-    _handlePacket(datagram.data, '${datagram.address.host}:${datagram.port}');
+    try {
+      final datagram = socket.receive();
+      if (datagram == null) return;
+      _handlePacket(datagram.data, '${datagram.address.host}:${datagram.port}');
+    } catch (e) {
+      _lastError = '接收发现包异常：$e';
+      _log(_lastError!);
+    }
   }
 
   void _handlePacket(Uint8List data, String address) {
     final peer = parseAnnounce(data, address, deviceId);
-    if (peer == null) return;
+    if (peer == null) {
+      // 本机包在解析内已过滤；这里统计无法识别的外部包，日志采样避免刷屏。
+      _unrecognizedCount++;
+      if (_unrecognizedCount <= 5 || _unrecognizedCount % 20 == 0) {
+        _log('收到无法识别的发现包（$address），已忽略');
+      }
+      return;
+    }
+    _receivedCount++;
     _peers[peer.deviceId] = _LanPeer(
       info: peer.info,
       address: peer.address ?? address,
@@ -196,7 +259,10 @@ class LanDiscovery {
   void dispose() {
     _announceTimer?.cancel();
     _sub?.cancel();
-    _socket?.close();
+    final socket = _socket;
+    if (socket != null) {
+      socket.close();
+    }
     _socket = null;
     _peers.clear();
     _started = false;

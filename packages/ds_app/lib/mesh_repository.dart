@@ -105,6 +105,10 @@ class MeshRepository extends ChangeNotifier {
   String? _linkError;
   String? get linkError => _linkError;
 
+  /// 局域网发现最近状态（供 UI 排查单向可见 / 收不到宣告）；null 未启动。
+  String? _lanStatus;
+  String? get lanStatus => _lanStatus;
+
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
@@ -367,6 +371,33 @@ class MeshRepository extends ChangeNotifier {
     final port = int.tryParse(address.substring(idx + 1));
     if (host.isEmpty || port == null) return null;
     return (host, port);
+  }
+
+  /// 手动填写对端 `host:port` 发起 TCP 直连兜底。
+  ///
+  /// 用于自动发现受网络隔离（AP 隔离 / 不同子网 / 广播被丢弃）时，绕过
+  /// 组播 / 广播直接建链。[address] 形如 `192.168.1.20:37022`；解析失败
+  /// 返回 false。已有直连链路被替换；建链成败由直连状态回调回灌。
+  bool connectToHost(String address) {
+    if (_disposed) return false;
+    final hostPort = _splitHostPort(address.trim());
+    if (hostPort == null) return false;
+    final client = P2pTcpLink.client(host: hostPort.$1, port: hostPort.$2);
+    attachDirectLink(client);
+    client.start();
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'direct.manual',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'direct',
+      summary: '手动直连 ${hostPort.$1}:${hostPort.$2}',
+      requestId: 'dmanual-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    return true;
   }
 
   /// 是否存在可用控制通道（中继 / 直连）。
@@ -1059,12 +1090,17 @@ class MeshRepository extends ChangeNotifier {
   }) async {
     final lan = _lan;
     if (lan == null) return;
+    lan.onLog = _onLanDiscoveryLog;
     try {
       await lan.start();
+      _setLanStatus(
+        '局域网发现运行中（UDP ${lan.port}，广播 + 组播兜底）',
+      );
       _lanTick();
       _lanTimer?.cancel();
       _lanTimer = Timer.periodic(interval, (_) => _lanTick());
     } catch (e) {
+      _setLanStatus('局域网发现启动失败：$e');
       // 局域网发现失败不覆盖中继链路状态；记录审计，后续重试。
       addAudit(AuditEntry(
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -1079,6 +1115,32 @@ class MeshRepository extends ChangeNotifier {
         requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
       ));
     }
+  }
+
+  void _setLanStatus(String status) {
+    _lanStatus = status;
+    _notify();
+  }
+
+  /// 发现链路日志出口：错误 / 异常入审计，常规运行状态仅更新可观测状态，避免审计刷屏。
+  void _onLanDiscoveryLog(String message) {
+    _setLanStatus(message);
+    final isError = message.contains('失败') ||
+        message.contains('异常') ||
+        message.contains('错误');
+    if (!isError) return;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'lan.discovery',
+      permission: null,
+      result: AuditResult.failed,
+      errorCode: 'lan-log',
+      channel: 'lan',
+      summary: message,
+      requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
+    ));
   }
 
   void _lanTick() {

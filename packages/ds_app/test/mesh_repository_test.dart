@@ -1084,6 +1084,21 @@ void main() {
     expect(repo.hasControlChannel, false);
   });
 
+  test('手动直连：非法地址返回 false 且不建链；合法格式发起直连并记审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    // 空 / 缺端口 / 非法端口均不建链。
+    expect(repo.connectToHost(''), false);
+    expect(repo.connectToHost('192.168.1.20'), false);
+    expect(repo.connectToHost('192.168.1.20:abc'), false);
+    expect(repo.hasControlChannel, false);
+
+    // 合法格式：发起直连（真实建链成败由网络决定，此处仅校验入口与审计）。
+    expect(repo.connectToHost('192.0.2.1:37022'), true);
+    expect(repo.hasControlChannel, true);
+    expect(repo.audits.last.action, 'direct.manual');
+    repo.dispose();
+  });
+
   test('未知信令审计渠道标签与会话通道一致，无前缀硬编码 relay', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(PeerSession(
