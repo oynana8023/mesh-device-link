@@ -1023,6 +1023,7 @@ class MeshRepository extends ChangeNotifier {
       case MeshMessageKind.summary:
         _handleSummary(from, payload);
       default:
+        final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(
           timestamp: DateTime.now().millisecondsSinceEpoch,
           actorDeviceId: localDeviceId,
@@ -1031,9 +1032,9 @@ class MeshRepository extends ChangeNotifier {
           permission: null,
           result: AuditResult.success,
           errorCode: null,
-          channel: _channelLabelOf(from),
+          channel: unknownLabel,
           summary: '收到来自 $from 的未知信令',
-          requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+          requestId: '$unknownLabel-${DateTime.now().microsecondsSinceEpoch}',
         ));
     }
   }

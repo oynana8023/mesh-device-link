@@ -107,7 +107,8 @@
 | P2P TCP 链路层 | `P2pTcpLink` 以可注入 Socket / ServerSocket 工厂对接帧编解码：客户端主动建链 + 指数退避重连，服务端监听接受连接；提供到通道发送出口的适配器；本地回环帧双向往返自测通过。WebRTC 打洞与真机 Socket 生命周期接线仍待联调 |
 | 敏感标识存储抽象 | `SecretStore` 接口 + `PlainSecretStore` 明文兜底，预留原生加密注入点；设备 ID、中继令牌改走敏感存储，普通设置 JSON 不落明文令牌；可注入加密后端替换，上层与设置模型无感 |
 | 直连链路仓库装配 | `MeshRepository.attachDirectLink` 把 `P2pTcpLink` 装配为 `P2pDirectChannel`：入站帧回灌收件箱（缺 `from` 按装配 `peerId` 回填），链路状态映射 online / connecting / offline 并同步通道状态；释放旧链路并在 `dispose` 收口；补回灌与身份回填单测 |
-| 审计渠道标签区分 | 命令调度、未知信令、越权收件箱三处审计的渠道标签按会话 `channel` 映射 `lan` / `relay`，无会话回落 `unknown`，不再硬编码 `relay`；越权回执 requestId 前缀跟随渠道标签 |
+| 审计渠道标签区分 | 命令调度、未知信令、越权收件箱三处审计的渠道标签按会话 `channel` 映射 `lan` / `relay`，无会话回落 `unknown`，不再硬编码 `relay`；越权回执与未知信令的 requestId 前缀跟随渠道标签 |
+| 入站路径补测 | 补未知信令审计标签 / 前缀、入站配对回包（accepted 纳入网格、declined 清理待确认）、入站 capability 更新会话能力、入站 ack 唤醒在途命令并写最近回执的仓库单测；relay 补收件箱超上限丢弃最旧、`payload` 缺省回落 `data` 的边界用例 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 

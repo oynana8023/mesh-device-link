@@ -974,6 +974,136 @@ void main() {
     repo.dispose();
     expect(repo.hasControlChannel, false);
   });
+
+  test('未知信令审计渠道标签与会话通道一致，无前缀硬编码 relay', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(PeerSession(
+        device: _peer('p1').copyWith(channel: ChannelMode.relay),
+        status: ConnectionStatus.relay));
+    repo.handleInboxMessage(
+        {'from': 'p1', 'kind': 'weird.signal', 'payload': const {}});
+    var audit = repo.audits.lastWhere((a) => a.targetDeviceId == 'p1');
+    expect(audit.channel, 'relay');
+    expect(audit.requestId, startsWith('relay-'));
+
+    repo.upsertPeer(
+        PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+    repo.handleInboxMessage(
+        {'from': 'p2', 'kind': 'weird.signal', 'payload': const {}});
+    audit = repo.audits.lastWhere((a) => a.targetDeviceId == 'p2');
+    expect(audit.channel, 'lan');
+    expect(audit.requestId, startsWith('lan-'));
+
+    // 无会话对端回落 unknown。
+    repo.handleInboxMessage(
+        {'from': 'ghost', 'kind': 'weird.signal', 'payload': const {}});
+    audit = repo.audits.lastWhere((a) => a.targetDeviceId == 'ghost');
+    expect(audit.channel, 'unknown');
+    expect(audit.requestId, startsWith('unknown-'));
+  });
+
+  test('入站配对回包：accepted 纳入网格，declined 清理待确认', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'req-1',
+      peerId: 'peer-1',
+      displayName: '我的手机',
+      deviceType: DeviceType.android,
+      createdAt: now,
+    ));
+    repo.handleInboxMessage({
+      'from': 'peer-1',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'req-1',
+        peerId: 'peer-1',
+        displayName: '我的手机',
+        deviceType: DeviceType.android,
+        createdAt: now,
+        status: PairingStatus.accepted,
+      ).toJson(),
+    });
+    expect(repo.peers.any((p) => p.device.deviceId == 'peer-1'), isTrue);
+    expect(repo.pendingPairings, isEmpty);
+
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'req-2',
+      peerId: 'peer-2',
+      displayName: '另一台',
+      deviceType: DeviceType.windows,
+      createdAt: now,
+    ));
+    repo.handleInboxMessage({
+      'from': 'peer-2',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'req-2',
+        peerId: 'peer-2',
+        displayName: '另一台',
+        deviceType: DeviceType.windows,
+        createdAt: now,
+        status: PairingStatus.declined,
+      ).toJson(),
+    });
+    expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
+    expect(repo.pendingPairings, isEmpty);
+  });
+
+  test('入站 capability 消息更新会话能力，不覆盖在线状态', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.capability,
+      'payload': const DeviceCapability(
+        supportedMetrics: ['cpu.usage'],
+        features: ['clipboard'],
+      ).toJson(),
+    });
+
+    final session = repo.peers.first;
+    expect(session.capability?.features, contains('clipboard'));
+    expect(session.capability?.supportedMetrics, contains('cpu.usage'));
+    expect(session.status, ConnectionStatus.connected);
+  });
+
+  test('入站回执唤醒在途命令并写入最近回执', () async {
+    String? capturedRequestId;
+    final channel = RelayChannel(
+      deviceId: 'local',
+      commandTimeout: const Duration(seconds: 5),
+      sender: (peerId, kind, payload) async {
+        final map = payload as Map<String, dynamic>;
+        capturedRequestId = map['requestId'] as String?;
+      },
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final future = repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    await Future.delayed(const Duration(milliseconds: 20));
+    expect(capturedRequestId, isNotNull);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.ack,
+      'payload': {
+        'requestId': capturedRequestId,
+        'receipt': {'success': true, 'errorCode': null, 'message': '已响铃'},
+      },
+    });
+
+    final receipt = await future;
+    expect(receipt.success, isTrue);
+    expect(repo.lastReceiptOf('p1')?.success, isTrue);
+    channel.dispose();
+  });
 }
 
 class _FakeCollector implements SensorCollector {

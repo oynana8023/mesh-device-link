@@ -173,6 +173,45 @@ test('消息投入对端收件箱，拉取后取走，身份与载荷回写', as
   });
 });
 
+test('收件箱超出上限时丢弃最旧条目，保留最新 N 条', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    await post(base, '/register', { deviceId: 'dev-b' });
+
+    // MAX_INBOX = 200；投递 201 条，最旧的一条应被挤出。
+    for (let n = 1; n <= 201; n++) {
+      await post(base, '/signal', {
+        from: 'dev-a',
+        to: 'dev-b',
+        kind: 'telemetry',
+        payload: { n },
+      });
+    }
+
+    const inbox = await get(base, '/signal?deviceId=dev-b');
+    assert.equal(inbox.json.messages.length, 200);
+    assert.equal(inbox.json.messages[0].payload.n, 2);
+    assert.equal(inbox.json.messages[199].payload.n, 201);
+  });
+});
+
+test('payload 缺省时回落 data 字段，身份与载荷回写', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    await post(base, '/register', { deviceId: 'dev-b' });
+
+    await post(base, '/signal', {
+      from: 'dev-a',
+      to: 'dev-b',
+      data: { mode: 'fallback' },
+    });
+
+    const inbox = await get(base, '/signal?deviceId=dev-b');
+    assert.equal(inbox.json.messages.length, 1);
+    assert.deepEqual(inbox.json.messages[0].payload, { mode: 'fallback' });
+  });
+});
+
 test('未注册设备长轮询返回空，且不会被自动登记进在线表', async () => {
   await withServer(async (base) => {
     await post(base, '/register', { deviceId: 'dev-a' });
