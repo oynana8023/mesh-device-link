@@ -71,6 +71,10 @@ class MeshRepository extends ChangeNotifier {
   final AppPlatformKind platform;
 
   ControlChannel? _channel;
+
+  /// 当前挂载的局域网直连链路；无直连时为 null。
+  P2pTcpLink? _directLink;
+
   final SensorCollector? _localCollector;
 
   /// 本机对外声明的能力边界。
@@ -221,6 +225,51 @@ class MeshRepository extends ChangeNotifier {
   void attachChannel(ControlChannel channel) {
     _channel = channel;
     _notify();
+  }
+
+  /// 接入一条局域网 TCP 直连链路，替换当前控制通道。
+  ///
+  /// [link] 为已启动（或即将启动）的直连链路：入站帧回灌通用收件箱，
+  /// 出站经链路定向发出。[peerId] 为对端设备 ID，帧缺 `from` 时回填，
+  /// 供收件箱按身份鉴权。旧直连链路随替换 / [dispose] 一并释放。
+  void attachDirectLink(
+    P2pTcpLink link, {
+    String? peerId,
+    DeviceCapability? capability,
+  }) {
+    final directChannel = P2pDirectChannel(
+      deviceId: localDeviceId,
+      capability: capability ?? _localCapability ?? const DeviceCapability(),
+      sender: link.tcpLinkSender(),
+    );
+
+    _directLink?.dispose();
+    _directLink = link;
+
+    link.bindHandlers(
+      onFrame: (frame) {
+        if (_disposed) return;
+        final message = Map<String, dynamic>.of(frame);
+        if (peerId != null && message['from'] == null) {
+          message['from'] = peerId;
+        }
+        handleInboxMessage(message);
+      },
+      onStatus: (status) {
+        directChannel.setStatus(status);
+        switch (status) {
+          case ConnectionStatus.connected:
+          case ConnectionStatus.relay:
+            _setLink(MeshLinkStatus.online, null);
+          case ConnectionStatus.connecting:
+            _setLink(MeshLinkStatus.connecting, null);
+          case ConnectionStatus.disconnected:
+            _setLink(MeshLinkStatus.offline, '直连链路已断开');
+        }
+      },
+    );
+
+    attachChannel(directChannel);
   }
 
   /// 是否存在可用控制通道（中继 / 直连）。
@@ -982,7 +1031,7 @@ class MeshRepository extends ChangeNotifier {
           permission: null,
           result: AuditResult.success,
           errorCode: null,
-          channel: 'relay',
+          channel: _channelLabelOf(from),
           summary: '收到来自 $from 的未知信令',
           requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
         ));
@@ -1041,6 +1090,14 @@ class MeshRepository extends ChangeNotifier {
 
   PermissionSet _permissionsOf(String peerId) =>
       _sessionOf(peerId)?.device.permissions ?? PermissionSet.defaults();
+
+  /// 审计渠道标签：按对端会话所在通道标注；无会话 / 未知通道回落 unknown。
+  String _channelLabelOf(String peerId) =>
+      switch (_sessionOf(peerId)?.device.channel) {
+        ChannelMode.lan => 'lan',
+        ChannelMode.relay => 'relay',
+        _ => 'unknown',
+      };
 
   /// 按设备 ID 查展示名；未在册返回 null（由界面回落内部标识兜底）。
   String? displayNameOf(String deviceId) =>
@@ -1126,6 +1183,7 @@ class MeshRepository extends ChangeNotifier {
 
   /// 记录一条收件箱越权审计（业务消息不入库）。
   void _recordDeniedInbox(String from, String permission, String kind) {
+    final channelLabel = _channelLabelOf(from);
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
       actorDeviceId: from,
@@ -1134,9 +1192,9 @@ class MeshRepository extends ChangeNotifier {
       permission: permission,
       result: AuditResult.denied,
       errorCode: CommandError.denied,
-      channel: 'relay',
+      channel: channelLabel,
       summary: '未授予 $permission，拒绝接收 $kind',
-      requestId: 'relay-${DateTime.now().microsecondsSinceEpoch}',
+      requestId: '$channelLabel-${DateTime.now().microsecondsSinceEpoch}',
     ));
   }
 
@@ -1161,7 +1219,7 @@ class MeshRepository extends ChangeNotifier {
       executor: _executeLocal,
       localDeviceId: localDeviceId,
       peerDeviceId: from,
-      channelLabel: 'relay',
+      channelLabel: _channelLabelOf(from),
       onAudit: addAudit,
     );
     final receipt = await dispatcher.dispatch(command, args, requestId);
@@ -1419,6 +1477,8 @@ class MeshRepository extends ChangeNotifier {
     _lanTimer?.cancel();
     _relay?.dispose();
     _lan?.dispose();
+    _directLink?.dispose();
+    _directLink = null;
     _channel?.dispose();
     _channel = null;
     _inFlight.clear();

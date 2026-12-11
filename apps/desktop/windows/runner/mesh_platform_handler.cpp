@@ -1,11 +1,34 @@
 #include "mesh_platform_handler.h"
 
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
 
 namespace {
+
+// 枚举当前进程快照；读不到快照时返回空列表，不编造进程条目。
+flutter::EncodableList ProcessList() {
+  flutter::EncodableList out;
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return out;
+
+  PROCESSENTRY32 entry;
+  entry.dwSize = sizeof(entry);
+  if (Process32First(snapshot, &entry)) {
+    do {
+      flutter::EncodableMap item;
+      item.emplace("name", std::string(entry.szExeFile));
+      item.emplace("pid", static_cast<int64_t>(entry.th32ProcessID));
+      // 前台进程需遍历窗口归属，快照本身不可靠；置 false，不估算。
+      item.emplace("foreground", false);
+      out.emplace(flutter::EncodableValue(std::move(item)));
+    } while (Process32Next(snapshot, &entry));
+  }
+  CloseHandle(snapshot);
+  return out;
+}
 
 long long FileTimeToLongLong(const FILETIME& ft) {
   ULARGE_INTEGER u;
@@ -81,12 +104,24 @@ void MeshPlatformHandler::HandleMethodCall(
     return;
   }
   if (method == "executeCommand") {
-    // 命令执行按 Windows 真实系统 API 映射；未落地的命令回 unsupported，
-    // 不返回假成功。具体实现见下方 CommandDispatch。
+    // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
+    std::string command;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(&call.arguments())) {
+      if (auto it = args->find(flutter::EncodableValue("command")); it != args->end()) {
+        if (const auto* name = std::get_if<std::string>(&it->second)) {
+          command = *name;
+        }
+      }
+    }
+    // 分发骨架：后续按命令名在此 switch 映射到真实 Win32 API；当前 Windows
+    // 侧车未落地任何受控命令，未落地命令一律回 unsupported，不返回假成功。
+    std::string message = command.empty()
+        ? "命令名为空"
+        : "该命令暂未在 Windows 落地：" + command;
     result->Success(flutter::EncodableMap{
         {"success", false},
         {"errorCode", "unsupported"},
-        {"message", "该命令暂未在 Windows 落地"},
+        {"message", message},
     });
     return;
   }
@@ -129,6 +164,8 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
     last_cpu_total_ = total;
     last_cpu_idle_ = idle_now;
   }
+
+  telemetry.emplace("processes", flutter::EncodableValue(std::move(ProcessList())));
 
   return flutter::EncodableValue(std::move(telemetry));
 }

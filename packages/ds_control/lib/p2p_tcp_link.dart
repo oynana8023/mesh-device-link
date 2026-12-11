@@ -77,10 +77,16 @@ class P2pTcpLink {
   final int port;
 
   /// 入站完整帧回调。
-  final FrameHandler? onFrame;
+  FrameHandler? onFrame;
 
   /// 连接状态回调。
-  final StatusHandler? onStatus;
+  StatusHandler? onStatus;
+
+  /// 装配时挂接入站帧 / 状态回调；不传的回调保持原值。
+  void bindHandlers({FrameHandler? onFrame, StatusHandler? onStatus}) {
+    this.onFrame = onFrame ?? this.onFrame;
+    this.onStatus = onStatus ?? this.onStatus;
+  }
 
   /// 客户端断线后是否自动重连。
   final bool reconnect;

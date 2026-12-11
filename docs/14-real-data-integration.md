@@ -46,8 +46,8 @@
 ### 3.2 Windows 本机采集（`DesktopSensorCollector` / `mesh_platform_handler`）
 
 - 经同一 MethodChannel `com.devicemesh/control` 接 Win32 侧车（`windows/runner/mesh_platform_handler.cpp`）。
-- 已落地真实读数：电池 `GetSystemPowerStatus`、内存 `GlobalMemoryStatusEx`、存储 `GetDiskFreeSpaceEx`、CPU 占用 `GetSystemTimes` 两次采样。
-- 蓝牙枚举、进程列表在侧车侧尚未接入，返回空 / 置 0，不编造。
+- 已落地真实读数：电池 `GetSystemPowerStatus`、内存 `GlobalMemoryStatusEx`、存储 `GetDiskFreeSpaceEx`、CPU 占用 `GetSystemTimes` 两次采样、进程列表 `ToolHelp32` 快照（`szExeFile` / `th32ProcessID`；前台归属快照不可靠，`foreground` 置 false，不估算）。
+- 蓝牙枚举仍待 WinRT / WMI 实现，未接入前返回空列表，不编造条目；侧车命令分发预留命令名骨架，未落地命令回 `unsupported`，不返回假成功。
 - 该侧车为 Win32 C++，需在 Windows 机器编译运行；云端 Linux 无法编译验证。
 
 ### 3.3 relay 中继客户端（`RelayClient`）
@@ -106,6 +106,8 @@
 | 命令参数校验补全 | 调度器补齐亮熄屏、进程启停、外设类型、快捷键修饰键、双击标记等剩余命令的类型 / 范围边界；越界 / 缺参 / 类型不符统一回 `invalidArg`，补对应单测 |
 | P2P TCP 链路层 | `P2pTcpLink` 以可注入 Socket / ServerSocket 工厂对接帧编解码：客户端主动建链 + 指数退避重连，服务端监听接受连接；提供到通道发送出口的适配器；本地回环帧双向往返自测通过。WebRTC 打洞与真机 Socket 生命周期接线仍待联调 |
 | 敏感标识存储抽象 | `SecretStore` 接口 + `PlainSecretStore` 明文兜底，预留原生加密注入点；设备 ID、中继令牌改走敏感存储，普通设置 JSON 不落明文令牌；可注入加密后端替换，上层与设置模型无感 |
+| 直连链路仓库装配 | `MeshRepository.attachDirectLink` 把 `P2pTcpLink` 装配为 `P2pDirectChannel`：入站帧回灌收件箱（缺 `from` 按装配 `peerId` 回填），链路状态映射 online / connecting / offline 并同步通道状态；释放旧链路并在 `dispose` 收口；补回灌与身份回填单测 |
+| 审计渠道标签区分 | 命令调度、未知信令、越权收件箱三处审计的渠道标签按会话 `channel` 映射 `lan` / `relay`，无会话回落 `unknown`，不再硬编码 `relay`；越权回执 requestId 前缀跟随渠道标签 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 
@@ -114,9 +116,9 @@
 | 真机权限被拒引导 | 运行时权限申请与状态查询通道已落地（`requestRuntimePermissions` / `getPermissionStatus`）；被拒后的二次引导文案与流程待真机验收补全 |
 | 通知 / 剪贴板 / 媒体真机读数 | 对应原生读取通道与 Dart 采集出口已落地；需在真机授予通知使用权、前台读取后核对真实条目 |
 | 输入注入 / 外设串流 / 拍照 / 锁屏重启 | 需辅助功能 / 设备管理员等特殊权限，真机逐项验收；不在普通应用内强制执行关机 |
-| Windows 蓝牙与进程枚举 | 侧车已接电池 / 内存 / 存储 / CPU；蓝牙枚举与进程列表待 Win32 实现，需 Windows 编译运行 |
-| 桌面双向被控链路 | 桌面定位为双向节点（控制 + 被控）；仓库被控命令调度、回执回送链路已与手机对称，`platformBridge` 已接入；侧车侧命令执行映射待 Windows 真机落地验收 |
-| LAN P2P 直连真机接线 | TCP 链路层、帧编解码与退避重连已落地（见 5.1）；Socket 与仓库收件箱的真机接线、断线状态对齐、WebRTC DataChannel 打洞待真机对端联调 |
+| Windows 蓝牙枚举 | 侧车进程列表已用 `ToolHelp32` 快照落地源码；蓝牙枚举仍依赖 WinRT 异步 API / WMI，待 Windows 编译运行后验收；云端 Linux 无法交叉编译 |
+| 桌面双向被控链路 | 桌面定位为双向节点（控制 + 被控）；仓库被控命令调度、回执回送链路已与手机对称，`platformBridge` 已接入；侧车命令分发仅留命令名骨架，受控命令的真实 Win32 执行映射待 Windows 真机落地验收 |
+| LAN P2P 直连真机接线 | TCP 链路层、帧编解码、退避重连与仓库装配回灌已落地（见 5.1）；真机 Socket 生命周期、断线状态对齐、WebRTC DataChannel 打洞待真机对端联调 |
 | 原生加密存储后端 | `SecretStore` 抽象与明文兜底已落地；Android Keystore / EncryptedSharedPreferences、Windows DPAPI 的加密实现待原生侧落地后注入替换 |
 | 多语言（i18n） | 界面文案当前为硬编码中文，未抽离多语言层；当前阶段评估为过度工程，暂缓，待界面稳定后再引入文案骨架逐屏迁移 |
 

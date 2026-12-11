@@ -938,6 +938,42 @@ void main() {
         PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
     expect(repo.peers, isNotEmpty);
   });
+
+  test('直连链路装配：入站帧回灌收件箱，缺 from 时按 peerId 回填', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final link = P2pTcpLink.server(port: 0);
+    repo.attachDirectLink(link, peerId: 'p1');
+    expect(repo.hasControlChannel, true);
+
+    const payload = {
+      'deviceId': 'p1',
+      'timestamp': 1700000000000,
+      'metrics': [
+        {'key': 'cpu.usage', 'value': 30, 'unit': '%'},
+      ],
+    };
+
+    // 带 from 的帧入库。
+    link.onFrame?.call({'from': 'p1', 'kind': 'telemetry', 'payload': payload});
+    expect(repo.metricsOf('p1').single.key, 'cpu.usage');
+
+    // 缺 from 的帧按装配时的 peerId 回填身份后照常入库（指标整体替换）。
+    const secondPayload = {
+      'deviceId': 'p1',
+      'timestamp': 1700000001000,
+      'metrics': [
+        {'key': 'memory.used', 'value': 4, 'unit': 'GB'},
+      ],
+    };
+    link.onFrame?.call({'kind': 'telemetry', 'payload': secondPayload});
+    expect(repo.metricsOf('p1').single.key, 'memory.used');
+
+    repo.dispose();
+    expect(repo.hasControlChannel, false);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
