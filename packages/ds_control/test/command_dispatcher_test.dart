@@ -202,6 +202,113 @@ void main() {
     expect(audits.any((e) => e.result == AuditResult.failed), true);
   });
 
+  test('亮熄屏 on 非布尔被拒绝，布尔值通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlDisplay),
+    );
+    final bad = await repo.dispatch(
+      DeviceCommand.displayPower,
+      {'on': 1},
+      'r18',
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.displayPower,
+      {'on': true},
+      'r19',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
+  test('进程启动缺包名 / 应用名被拒绝，带包名通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlProcess),
+    );
+    final bad = await repo.dispatch(DeviceCommand.processLaunch, {}, 'r20');
+    final ok = await repo.dispatch(
+      DeviceCommand.processLaunch,
+      {'package': 'com.example.app'},
+      'r21',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
+  test('结束进程缺有效目标被拒绝，带 pid 通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlProcess),
+    );
+    final bad = await repo.dispatch(
+      DeviceCommand.processTerminate,
+      {},
+      'r22',
+    );
+    final badPid = await repo.dispatch(
+      DeviceCommand.processTerminate,
+      {'pid': 0},
+      'r23',
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.processTerminate,
+      {'pid': 1234},
+      'r24',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
+    expect(badPid.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
+  test('外设类型非法被拒绝，合法外设通过', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlPeripheral),
+    );
+    final bad = await repo.dispatch(
+      DeviceCommand.peripheralStart,
+      {'peripheral': 'radio2'},
+      'r25',
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.peripheralStart,
+      {'peripheral': 'microphone'},
+      'r26',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
+  test('快捷键修饰键非字符串列表被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final bad = await repo.dispatch(
+      DeviceCommand.sendShortcut,
+      {'key': 'tab', 'modifiers': 123},
+      'r27',
+    );
+    final ok = await repo.dispatch(
+      DeviceCommand.sendShortcut,
+      {
+        'key': 'tab',
+        'modifiers': ['ctrl']
+      },
+      'r28',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
+    expect(ok.success, true);
+  });
+
+  test('双击标记非布尔被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.pointerTap,
+      {'button': 'left', 'doubleTap': 'yes'},
+      'r29',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
   test('denied 回执记 denied 审计，普通失败记 failed', () async {
     final audits = <AuditEntry>[];
     final repo = CommandDispatcher(

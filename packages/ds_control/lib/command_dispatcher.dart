@@ -94,6 +94,12 @@ class CommandDispatcher {
           _ => null,
         };
 
+    String? asString(String key) => switch (args[key]) {
+          final String v when v.trim().isNotEmpty => v.trim(),
+          _ => null,
+        };
+    final peripherals = PeripheralRole.values.map((e) => e.name).toSet();
+
     switch (command) {
       case DeviceCommand.volumeSet:
         final v = asNum('volume');
@@ -104,9 +110,28 @@ class CommandDispatcher {
       case DeviceCommand.displaySaturationSet:
         final v = asNum('saturation');
         if (v == null || v < 0 || v > 100) return '饱和度需在 0–100 之间';
+      case DeviceCommand.displayPower:
+        final on = args['on'];
+        if (on is! bool) return '亮熄屏需给出布尔值 on';
+      case DeviceCommand.processLaunch:
+        if (asString('package') == null && asString('name') == null) {
+          return '启动进程缺少包名或应用名';
+        }
+      case DeviceCommand.processTerminate:
+        final pid = asNum('pid');
+        final hasTarget = (pid != null && pid > 0) ||
+            asString('package') != null ||
+            asString('name') != null;
+        if (!hasTarget) return '结束进程缺少有效 pid / 包名 / 应用名';
       case DeviceCommand.flashlightToggle:
         final on = args['on'];
         if (on != null && on is! bool) return '闪光灯开关 on 需为布尔值';
+      case DeviceCommand.peripheralStart:
+      case DeviceCommand.peripheralStop:
+        final peripheral = args['peripheral'];
+        if (peripheral is! String || !peripherals.contains(peripheral)) {
+          return '外设类型需为 camera / microphone / speaker / radio';
+        }
       case DeviceCommand.clipboardPush:
         final text = args['text'] ?? args['content'];
         if (text is! String || text.isEmpty) return '剪贴板内容不能为空';
@@ -115,6 +140,11 @@ class CommandDispatcher {
         final key = args['key'];
         if (chord is! Map && (key is! String || key.isEmpty)) {
           return '快捷键缺少组合键定义';
+        }
+        final modifiers = args['modifiers'];
+        if (modifiers != null &&
+            (modifiers is! List || modifiers.any((m) => m is! String))) {
+          return '快捷键修饰键需为字符串列表';
         }
       case DeviceCommand.runQuickAction:
         final id = args['actionId'];
@@ -139,6 +169,10 @@ class CommandDispatcher {
         if (button is! String ||
             !const {'left', 'right', 'middle'}.contains(button)) {
           return '点击按键需为 left / right / middle';
+        }
+        final doubleTap = args['doubleTap'];
+        if (doubleTap != null && doubleTap is! bool) {
+          return '双击标记 doubleTap 需为布尔值';
         }
       case DeviceCommand.pointerScroll:
         if (args['dx'] is! num || args['dy'] is! num) {

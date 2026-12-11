@@ -6,5 +6,6 @@ export 'package:ds_control/peer_session.dart';
 
 export 'mesh_home.dart';
 export 'mesh_repository.dart';
+export 'secret_store.dart';
 export 'settings_store.dart';
 export 'touchpad_screen.dart';

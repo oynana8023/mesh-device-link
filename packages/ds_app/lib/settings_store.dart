@@ -4,36 +4,60 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
+import 'secret_store.dart';
+
 /// 本机设置的本地持久化存取。
 ///
 /// 读取 / 写入失败时回退默认值，不抛异常阻断应用启动；设置项以 JSON 形式
-/// 存于平台私有目录，卸载时一并清理。
+/// 存于平台私有目录，卸载时一并清理。设备 ID、中继令牌等敏感标识经
+/// [SecretStore] 存取，不落在普通设置 JSON 里。
 class SettingsStore {
   static const String _settingsKey = 'app_settings';
-  static const String _deviceIdKey = 'device_id';
   static const String _quickActionsKey = 'quick_actions';
+  static const String _deviceIdKey = 'secret_device_id';
+  static const String _tokenKey = 'secret_relay_token';
 
-  const SettingsStore();
+  /// 敏感标识存储后端；默认为明文兜底，可注入加密实现。
+  final SecretStore? secretStore;
 
-  /// 读取本机设置；无记录或解析失败时返回默认配置。
+  const SettingsStore({this.secretStore});
+
+  SecretStore get _secrets => secretStore ?? PlainSecretStore();
+
+  /// 读取本机设置；无记录或解析失败时返回默认配置。令牌从敏感存储回填，
+  /// 普通设置 JSON 中不保留明文令牌。
   Future<AppSettings> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_settingsKey);
-      if (raw == null || raw.isEmpty) return const AppSettings();
-      return AppSettings.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
+      var settings = raw == null || raw.isEmpty
+          ? const AppSettings()
+          : AppSettings.fromJson(
+              jsonDecode(raw) as Map<String, dynamic>,
+            );
+      final token = await _secrets.read(_tokenKey);
+      if (token != null && token.isNotEmpty) {
+        settings = settings.copyWith(relayToken: token);
+      }
+      return settings;
     } catch (_) {
       return const AppSettings();
     }
   }
 
-  /// 写入本机设置；失败仅静默保留内存态，不阻断运行。
+  /// 写入本机设置；令牌剥离到敏感存储，普通 JSON 仅存非敏感项。
+  /// 失败仅静默保留内存态，不阻断运行。
   Future<void> save(AppSettings settings) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+      final token = settings.relayToken;
+      if (token.isEmpty) {
+        await _secrets.clear(_tokenKey);
+      } else {
+        await _secrets.write(_tokenKey, token);
+      }
+      final safe = settings.copyWith(relayToken: '');
+      await prefs.setString(_settingsKey, jsonEncode(safe.toJson()));
     } catch (_) {
       // 忽略：下次启动回退默认配置。
     }
@@ -74,11 +98,10 @@ class SettingsStore {
   /// 读取 / 生成失败时返回一次性随机标识兜底，不阻断启动；重装后重新生成属预期。
   Future<String> loadDeviceId() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final existing = prefs.getString(_deviceIdKey);
+      final existing = await _secrets.read(_deviceIdKey);
       if (existing != null && existing.isNotEmpty) return existing;
       final id = _generateUuidV4();
-      await prefs.setString(_deviceIdKey, id);
+      await _secrets.write(_deviceIdKey, id);
       return id;
     } catch (_) {
       return _generateUuidV4();
