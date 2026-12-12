@@ -1550,6 +1550,65 @@ void main() {
     expect(methods, contains('startMicCapture'));
   });
 
+  test('通道先挂载时，发起 sink 会话激活后重挂回放桥接', () async {
+    const channelName = 'devicemesh/bridge-order';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final methods = <String>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      methods.add(call.method);
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    // 通道先于会话挂载：会话未建，此时桥接不挂。
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    // 发起 sink 会话并激活：激活后应重挂回放桥接。
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+
+    speaker.emit(Uint8List.fromList([1, 2, 3]));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(methods.where((m) => m == 'playAudioFrame'), hasLength(1));
+  });
+
+  test('停止会话后清理质量采样，重连同角色无旧残留', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+    speaker.emit(Uint8List.fromList([1, 2, 3]));
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.qualityOf('p1', PeripheralRole.speaker), isNotNull);
+
+    await repo.stopPeripheral(peerId: 'p1', role: PeripheralRole.speaker);
+    expect(repo.qualityOf('p1', PeripheralRole.speaker), isNull);
+  });
+
   test('按帧序号缺口估算丢包率回填会话质量', () async {
     final control = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: control);

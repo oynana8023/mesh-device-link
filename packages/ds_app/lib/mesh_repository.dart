@@ -2339,7 +2339,12 @@ class MeshRepository extends ChangeNotifier {
       controller.fail(receipt.message ?? '外设启动失败');
     }
     // 失败同样保留 error 会话，便于 UI 呈现可读错误；停止时统一清空。
-    _peripheralControllers[_peripheralKey(targetId, role)] = controller;
+    final key = _peripheralKey(targetId, role);
+    _peripheralControllers[key] = controller;
+    // 通道可能先于会话挂载：激活后若通道已在，重挂 sink 回放桥接，
+    // 与入站同意路径对齐；source 方向由桥接内部按方向跳过。
+    final channel = _streamChannels[key];
+    if (channel != null) _wireSinkBridge(key, channel);
     _notify();
     return receipt;
   }
@@ -2369,6 +2374,8 @@ class MeshRepository extends ChangeNotifier {
       _nativeStopPeripheral(controller);
       controller.stop('用户停止串流');
       await _detachStreamChannel(entry.key);
+      // 清掉旧采样窗口，避免重连同角色时残留上一段会话的字节 / 帧数。
+      _streamSamples.remove(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
       });
