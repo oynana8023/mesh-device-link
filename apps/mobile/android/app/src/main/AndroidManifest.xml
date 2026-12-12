@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- 闪光灯（手电筒）控制 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 外置麦克风采集回传（设备作为对端麦克风时使用） -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 蓝牙探测与连接（Android 12+） -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />

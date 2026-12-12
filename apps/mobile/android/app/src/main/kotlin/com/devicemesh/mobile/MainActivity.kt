@@ -18,6 +18,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.media.AudioManager
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.MediaMetadata
 import android.media.RingtoneManager
 import android.media.session.MediaController
@@ -48,6 +50,14 @@ class MainActivity : FlutterActivity() {
   /// 持有锁后才能稳定收到同网段 UDP 宣告包。
   private var multicastLock: WifiManager.MulticastLock? = null
 
+  /// 外置麦克风采集：AudioRecord 实例与采集线程；未采集为 null。
+  private var micRecord: AudioRecord? = null
+  private var micThread: Thread? = null
+
+  /// 采集循环标志；置 false 后线程退出并释放 AudioRecord。
+  @Volatile
+  private var micCapturing = false
+
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
   private var lastCpuIdle: Long = 0
@@ -67,6 +77,7 @@ class MainActivity : FlutterActivity() {
     /// 需要运行时弹窗授权的危险权限；VIBRATE 为安装期权限，无需申请。
     private val runtimePermissions = arrayOf(
       android.Manifest.permission.CAMERA,
+      android.Manifest.permission.RECORD_AUDIO,
       android.Manifest.permission.BLUETOOTH_CONNECT,
       android.Manifest.permission.BLUETOOTH_SCAN,
     )
@@ -108,6 +119,13 @@ class MainActivity : FlutterActivity() {
           val command = call.argument<String>("command")
           val args = call.argument<Map<String, Any?>>("args") ?: emptyMap()
           result.success(executeCommand(command, args))
+        }
+
+        // 外置麦克风：启动 / 停止采集，PCM 块经 onAudioFrame 回传 Dart 码流通道
+        "startMicCapture" -> startMicCapture(result)
+        "stopMicCapture" -> {
+          stopMicCapture()
+          result.success(true)
         }
 
         // 卸载：调起系统卸载流程（移除应用本体与本机配置）
@@ -156,11 +174,13 @@ class MainActivity : FlutterActivity() {
 
   override fun onPause() {
     releaseMulticastLock()
+    stopMicCapture()
     super.onPause()
   }
 
   override fun onDestroy() {
     releaseMulticastLock()
+    stopMicCapture()
     super.onDestroy()
   }
 
@@ -459,6 +479,69 @@ class MainActivity : FlutterActivity() {
   )
 
   private fun unsupported(message: String) = failed("unsupported", message)
+
+  /// 启动外置麦克风采集：44.1kHz 单声道 16-bit PCM，循环读块经
+  /// `onAudioFrame` 回传 Dart 码流通道。缺录音授权或初始化失败返回失败回执，不假成功。
+  private fun startMicCapture(result: MethodChannel.Result) {
+    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+        PackageManager.PERMISSION_GRANTED) {
+      result.success(unsupported("缺少录音权限，无法采集麦克风"))
+      return
+    }
+    if (micCapturing) {
+      result.success(ok("麦克风已在采集"))
+      return
+    }
+
+    val sampleRate = 44100
+    val channelConfig = AudioFormat.CHANNEL_IN_MONO
+    val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+    val minBuffer = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+    val bufferSize = maxOf(minBuffer, sampleRate / 10)
+
+    val record = try {
+      AudioRecord(
+        MediaRecorder.AudioSource.MIC,
+        sampleRate,
+        channelConfig,
+        audioFormat,
+        bufferSize,
+      )
+    } catch (_: Exception) {
+      null
+    }
+    if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+      record?.release()
+      result.success(unsupported("麦克风初始化失败：设备可能被占用或受限"))
+      return
+    }
+
+    micRecord = record
+    micCapturing = true
+    record.startRecording()
+    micThread = Thread {
+      val block = ByteArray(sampleRate / 10)
+      while (micCapturing) {
+        val read = record.read(block, 0, block.size)
+        if (read > 0) {
+          val chunk = if (read == block.size) block else block.copyOf(read)
+          channel.invokeMethod("onAudioFrame", chunk)
+        }
+      }
+    }
+    micThread?.start()
+    result.success(ok("麦克风采集已启动"))
+  }
+
+  /// 停止采集线程并释放 AudioRecord；重复调用安全。
+  private fun stopMicCapture() {
+    micCapturing = false
+    micThread?.join(200)
+    micThread = null
+    micRecord?.stop()
+    micRecord?.release()
+    micRecord = null
+  }
 
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。
   /// 锁屏 / 注销 / 重启等受系统权限与二次确认约束，不在普通应用内强制执行。

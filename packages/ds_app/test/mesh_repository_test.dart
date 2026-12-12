@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
@@ -1282,6 +1284,60 @@ void main() {
     expect(repo.peripheralSession, isNull);
   });
 
+  test('外设码流通道：挂载后可取回，重复挂载关闭旧通道，停止会话释放', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+
+    final first = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, first);
+    expect(repo.streamChannelOf('p1', PeripheralRole.microphone), same(first));
+
+    final second = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, second);
+    expect(first.closed, true);
+    expect(repo.streamChannelOf('p1', PeripheralRole.microphone), same(second));
+
+    await repo.stopPeripheral(peerId: 'p1', role: PeripheralRole.microphone);
+    expect(second.closed, true);
+    expect(repo.streamChannelOf('p1', PeripheralRole.microphone), isNull);
+  });
+
+  test('原生音频帧只送采集方麦克风通道，忽略喇叭等其他角色', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    final mic = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, mic);
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    repo.handleNativeAudioFrame(Uint8List.fromList([1, 2, 3]));
+
+    expect(mic.sentCount, 1);
+    expect(speaker.sentCount, 0);
+  });
+
   test('外设串流：未选对端返回失败回执，不建会话', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
@@ -1596,4 +1652,30 @@ class _StubControlChannel extends ControlChannel {
 
   @override
   Future<void> sendTo(String peerId, String kind, Object? payload) async {}
+}
+
+/// 测试桩码流通道：记录是否关闭与已发送帧数，不做真实媒体收发。
+class _StubStreamChannel implements StreamChannel {
+  bool closed = false;
+  int sentCount = 0;
+
+  @override
+  bool get isOpen => !closed;
+
+  @override
+  Stream<Uint8List> get inbound => const Stream.empty();
+
+  @override
+  Future<void> open() async {}
+
+  @override
+  Future<void> send(Uint8List frame) async {
+    sentCount++;
+  }
+
+  @override
+  Future<void> close() {
+    closed = true;
+    return Future.value();
+  }
 }

@@ -64,6 +64,22 @@ class MeshRepository extends ChangeNotifier {
         _localExecutor = localExecutor,
         _settings = settings ?? const AppSettings() {
     _bootstrapQuickActions();
+    _platformBridge?.setMethodCallHandler(_handlePlatformCall);
+  }
+
+  /// 原生 → Dart 桥接回调分发。当前仅承接外置麦克风采集帧；
+  /// 未识别方法返回 null，不阻塞其他通道。
+  Future<dynamic> _handlePlatformCall(MethodCall call) async {
+    switch (call.method) {
+      case 'onAudioFrame':
+        final args = call.arguments;
+        if (args is List) {
+          handleNativeAudioFrame(Uint8List.fromList(args.cast<int>()));
+        }
+        return null;
+      default:
+        return null;
+    }
   }
 
   /// 本机设备 ID。
@@ -204,6 +220,10 @@ class MeshRepository extends ChangeNotifier {
 
   /// 外设串流会话表：key = `peerId:role`，支持多角色并发；无会话为空。
   final Map<String, PeripheralStreamController> _peripheralControllers = {};
+
+  /// 会话对应的二进制码流通道表：与会话同 key；采集 / 回放经原生侧车
+  /// 接入本通道，仓库只做挂载、取用与释放，不伪造媒体管线。
+  final Map<String, StreamChannel> _streamChannels = {};
 
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
@@ -466,6 +486,13 @@ class MeshRepository extends ChangeNotifier {
     }
     _lastReceipt.remove(peerId);
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _streamChannels.removeWhere((k, ch) {
+      if (k.startsWith('$peerId:')) {
+        unawaited(ch.close());
+        return true;
+      }
+      return false;
+    });
     _clipboard.removeWhere((e) => e.deviceId == peerId);
     _notifications.removeWhere((e) => e.deviceId == peerId);
     _alerts.removeWhere((e) => e.deviceId == peerId);
@@ -1677,6 +1704,33 @@ class MeshRepository extends ChangeNotifier {
           String peerId, PeripheralRole role) =>
       _peripheralControllers[_peripheralKey(peerId, role)]?.session;
 
+  /// 挂载一条会话对应的二进制码流通道；重复挂载先关闭旧通道，避免泄漏。
+  /// 采集 / 回放由原生侧车接入本通道，仓库不伪造媒体管线。
+  void attachStreamChannel(
+      String peerId, PeripheralRole role, StreamChannel channel) {
+    final key = _peripheralKey(peerId, role);
+    final old = _streamChannels[key];
+    if (old != null) unawaited(old.close());
+    _streamChannels[key] = channel;
+  }
+
+  /// 取会话对应的码流通道；未挂载返回 null。
+  StreamChannel? streamChannelOf(String peerId, PeripheralRole role) =>
+      _streamChannels[_peripheralKey(peerId, role)];
+
+  /// 原生采集帧入口：送入本机作为采集方（source）的麦克风会话码流通道。
+  /// 未挂载通道或无对应会话时静默丢弃，不伪造媒体管线。
+  void handleNativeAudioFrame(Uint8List frame) {
+    if (frame.isEmpty) return;
+    for (final entry in _peripheralControllers.entries) {
+      final session = entry.value.session;
+      if (session.role != PeripheralRole.microphone) continue;
+      if (session.direction != PeripheralStreamDirection.source) continue;
+      final channel = _streamChannels[entry.key];
+      if (channel != null) unawaited(channel.send(frame));
+    }
+  }
+
   PeripheralStreamDirection _defaultInboundDirection(PeripheralRole role) =>
       defaultDirectionFor(role);
 
@@ -1824,6 +1878,8 @@ class MeshRepository extends ChangeNotifier {
     for (final entry in toStop) {
       final controller = _peripheralControllers.remove(entry.key)!;
       controller.stop('用户停止串流');
+      final channel = _streamChannels.remove(entry.key);
+      if (channel != null) unawaited(channel.close());
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
       });
@@ -1850,6 +1906,10 @@ class MeshRepository extends ChangeNotifier {
     _lastReceipt.clear();
     _lastAlertAt.clear();
     _peripheralControllers.clear();
+    for (final channel in _streamChannels.values) {
+      unawaited(channel.close());
+    }
+    _streamChannels.clear();
     _relayRegistered = false;
     _relayFailures = 0;
     super.dispose();

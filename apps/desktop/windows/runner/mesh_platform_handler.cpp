@@ -113,6 +113,16 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(ReadBluetooth());
     return;
   }
+  if (method == "playAudioFrame") {
+    // Windows 音频回放需 WASAPI 渲染管线；未接入前不播放，返回明确
+    // unsupported，不伪造回放成功。音频帧参数（采样率 / 声道 / 位宽）由 Dart 会话规范携带。
+    result->Success(flutter::EncodableMap{
+        {"success", false},
+        {"errorCode", "unsupported"},
+        {"message", "Windows 音频回放尚未接入（WASAPI 渲染待落地）"},
+    });
+    return;
+  }
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;

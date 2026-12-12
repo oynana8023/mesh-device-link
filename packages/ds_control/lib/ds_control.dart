@@ -11,6 +11,8 @@ export 'p2p_frame.dart';
 export 'p2p_direct_channel.dart';
 export 'p2p_tcp_link.dart';
 export 'peripheral_stream.dart';
+export 'audio_stream_codec.dart';
+export 'binary_stream_channel.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {
