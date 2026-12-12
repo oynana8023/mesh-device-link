@@ -1533,6 +1533,35 @@ void main() {
     expect(methods, contains('startMicCapture'));
   });
 
+  test('按帧序号缺口估算丢包率回填会话质量', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    // 序号 1、2、4、5，缺 3：到达 4 帧、丢失 1 帧。
+    speaker.emit(Uint8List.fromList([1]), seq: 1);
+    speaker.emit(Uint8List.fromList([2]), seq: 2);
+    speaker.emit(Uint8List.fromList([4]), seq: 4);
+    speaker.emit(Uint8List.fromList([5]), seq: 5);
+    // 乱序 / 重复到达不回退基线，也不计新丢包。
+    speaker.emit(Uint8List.fromList([2]), seq: 2);
+    await Future<void>.delayed(Duration.zero);
+
+    final quality = repo.qualityOf('p1', PeripheralRole.speaker);
+    expect(quality, isNotNull);
+    // arrived=5, lost=1 → 1/6。
+    expect(quality!.packetLoss, closeTo(1 / 6, 1e-9));
+  });
+
   test('摄像头 sink 会话入站帧推原生渲染并携带视频规范', () async {
     const channelName = 'devicemesh/bridge-video';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
@@ -2061,16 +2090,20 @@ class _StubControlChannel extends ControlChannel {
 class _StubStreamChannel implements StreamChannel {
   bool closed = false;
   int sentCount = 0;
-  final StreamController<Uint8List> _inbound =
-      StreamController<Uint8List>.broadcast();
+  final StreamController<StreamFramePacket> _packets =
+      StreamController<StreamFramePacket>.broadcast();
 
   @override
   bool get isOpen => !closed;
 
   @override
-  Stream<Uint8List> get inbound => _inbound.stream;
+  Stream<Uint8List> get inbound => _packets.stream.map((p) => p.payload);
 
-  void emit(Uint8List frame) => _inbound.add(frame);
+  @override
+  Stream<StreamFramePacket> get inboundPackets => _packets.stream;
+
+  void emit(Uint8List frame, {int? seq}) =>
+      _packets.add(StreamFramePacket(payload: frame, seq: seq));
 
   @override
   Future<void> open() async {}

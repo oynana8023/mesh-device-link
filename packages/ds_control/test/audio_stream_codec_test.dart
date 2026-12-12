@@ -147,6 +147,32 @@ void main() {
       await inbound.close();
     });
 
+    test('入站帧包带出信封序号', () async {
+      final inbound = StreamController<List<int>>();
+      final written = <int>[];
+      final packets = <StreamFramePacket>[];
+
+      final channel = BinaryStreamChannel(
+        inbound: inbound.stream,
+        writer: (bytes) => written.addAll(bytes),
+      );
+      await channel.open();
+      channel.inboundPackets.listen(packets.add);
+
+      await channel.send(Uint8List.fromList([1, 2]));
+      await channel.send(Uint8List.fromList([3, 4]));
+      inbound.add(List.of(written));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(packets.length, 2);
+      expect(packets[0].seq, 0);
+      expect(packets[1].seq, 1);
+      expect(packets[0].payload, Uint8List.fromList([1, 2]));
+
+      await channel.close();
+      await inbound.close();
+    });
+
     test('空载荷出站直接丢弃', () async {
       var written = 0;
       final channel = BinaryStreamChannel(writer: (_) => written++);

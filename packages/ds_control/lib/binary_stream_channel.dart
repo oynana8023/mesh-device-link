@@ -64,6 +64,8 @@ class BinaryStreamChannel implements StreamChannel {
   StreamSubscription<List<int>>? _sub;
   final StreamController<Uint8List> _inbound =
       StreamController<Uint8List>.broadcast();
+  final StreamController<StreamFramePacket> _packets =
+      StreamController<StreamFramePacket>.broadcast();
   final AudioFrameDecoder _audioDecoder = AudioFrameDecoder();
   final VideoFrameDecoder _videoDecoder = VideoFrameDecoder();
   int _seq = 0;
@@ -76,6 +78,9 @@ class BinaryStreamChannel implements StreamChannel {
   Stream<Uint8List> get inbound => _inbound.stream;
 
   @override
+  Stream<StreamFramePacket> get inboundPackets => _packets.stream;
+
+  @override
   Future<void> open() async {
     if (_open) return;
     _open = true;
@@ -83,15 +88,21 @@ class BinaryStreamChannel implements StreamChannel {
     if (source == null) return;
     _sub = source.listen(
       (chunk) {
-        final payloads = kind == StreamFrameKind.audio
-            ? _audioDecoder.addChunk(chunk).map((f) => f.payload)
-            : _videoDecoder.addChunk(chunk).map((f) => f.payload);
-        for (final payload in payloads) {
-          if (!_inbound.isClosed) _inbound.add(payload);
+        final packets = kind == StreamFrameKind.audio
+            ? _audioDecoder
+                .addChunk(chunk)
+                .map((f) => StreamFramePacket(payload: f.payload, seq: f.seq))
+            : _videoDecoder
+                .addChunk(chunk)
+                .map((f) => StreamFramePacket(payload: f.payload, seq: f.seq));
+        for (final packet in packets) {
+          if (!_inbound.isClosed) _inbound.add(packet.payload);
+          if (!_packets.isClosed) _packets.add(packet);
         }
       },
       onError: (Object e) {
         if (!_inbound.isClosed) _inbound.addError(e);
+        if (!_packets.isClosed) _packets.addError(e);
       },
     );
   }
@@ -122,5 +133,6 @@ class BinaryStreamChannel implements StreamChannel {
     _open = false;
     await _sub?.cancel();
     if (!_inbound.isClosed) await _inbound.close();
+    if (!_packets.isClosed) await _packets.close();
   }
 }

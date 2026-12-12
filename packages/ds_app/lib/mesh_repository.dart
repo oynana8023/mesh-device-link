@@ -275,7 +275,7 @@ class MeshRepository extends ChangeNotifier {
 
   /// sink 会话媒体桥接订阅：把通道入站帧按角色推给原生回放 / 渲染桥接；
   /// 与会话同 key。
-  final Map<String, StreamSubscription<Uint8List>> _sinkBridgeSubs = {};
+  final Map<String, StreamSubscription<StreamFramePacket>> _sinkBridgeSubs = {};
 
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
@@ -2028,9 +2028,10 @@ class MeshRepository extends ChangeNotifier {
       _streamChannels[_peripheralKey(peerId, role)];
 
   /// 记录一帧进入采样窗口（上行 / 下行共用），并回填会话质量采样。
-  void _recordStreamFrame(String key, int bytes) {
+  /// [seq] 为对端帧序号，可得时用于缺口丢包估算；未知传 null。
+  void _recordStreamFrame(String key, int bytes, {int? seq}) {
     final sample = _streamSamples.putIfAbsent(key, () => _FrameSample());
-    sample.record(bytes, DateTime.now().millisecondsSinceEpoch);
+    sample.record(bytes, DateTime.now().millisecondsSinceEpoch, seq: seq);
     _peripheralControllers[key]?.updateQuality(qualityOfKey(key));
   }
 
@@ -2112,11 +2113,11 @@ class MeshRepository extends ChangeNotifier {
       _ => (null, null),
     };
     if (method == null) return;
-    _sinkBridgeSubs[key] = channel.inbound.listen((frame) {
-      _recordStreamFrame(key, frame.length);
+    _sinkBridgeSubs[key] = channel.inboundPackets.listen((packet) {
+      _recordStreamFrame(key, packet.payload.length, seq: packet.seq);
       _platformBridge?.invokeMethod<Map<Object?, Object?>>(
         method,
-        <String, dynamic>{'payload': frame, 'spec': spec},
+        <String, dynamic>{'payload': packet.payload, 'spec': spec},
       ).catchError((_) => null);
     });
   }
@@ -2382,19 +2383,36 @@ class _AlertRuleSpec {
   const _AlertRuleSpec({required this.rule, required this.level});
 }
 
-/// 会话帧采样器：在时间窗口内估算帧率、码率与抖动。
+/// 会话帧采样器：在时间窗口内估算帧率、码率、抖动，并按帧序号缺口估算丢包。
 ///
 /// 纯本地统计，不依赖定时器；采样结果回填到会话质量模型，供 UI 状态条展示。
 class _FrameSample {
   static const int _windowMs = 5000;
   static const int _maxFrames = 120;
 
+  /// 单帧序号缺口的封顶值，避免脏序号 / 序号回绕把丢包率刷爆。
+  static const int _maxGap = 60;
+
   final List<int> _at = [];
   final List<int> _frameBytes = [];
+  int? _lastSeq;
+  int _arrived = 0;
+  int _lost = 0;
 
-  void record(int bytes, int now) {
+  void record(int bytes, int now, {int? seq}) {
     _at.add(now);
     _frameBytes.add(bytes);
+    if (seq != null) {
+      if (_lastSeq == null) {
+        _lastSeq = seq;
+      } else if (seq > _lastSeq!) {
+        final gap = (seq - _lastSeq! - 1).clamp(0, _maxGap);
+        if (gap > 0) _lost += gap;
+        _lastSeq = seq;
+      }
+      // seq <= _lastSeq：乱序 / 重复，不计丢包，也不回退基线序号。
+      _arrived++;
+    }
     while (_at.length > _maxFrames) {
       _at.removeAt(0);
       _frameBytes.removeAt(0);
@@ -2427,11 +2445,14 @@ class _FrameSample {
       jitterMs = sqrt(variance);
     }
 
+    final total = _arrived + _lost;
+    final packetLoss = total > 0 ? (_lost / total).clamp(0, 1).toDouble() : 0.0;
+
     return StreamQualityStats(
       fps: _at.length / seconds,
       bytesPerSec: (totalBytes / seconds).round(),
       jitterMs: jitterMs,
-      packetLoss: 0,
+      packetLoss: packetLoss,
       bufferDepthMs: bufferDepthMs,
       updatedAt: now,
     );

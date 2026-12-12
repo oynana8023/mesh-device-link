@@ -3,6 +3,20 @@ import 'dart:typed_data';
 
 import 'package:ds_protocol/ds_protocol.dart';
 
+/// 一条入站码流帧：编码后载荷及其信封序号。
+///
+/// [seq] 为通道帧头内的单调序号；拿不到序号（桩或非信封通道）时为 null，
+/// 丢包统计据此回落，不臆造缺口。
+class StreamFramePacket {
+  const StreamFramePacket({required this.payload, this.seq});
+
+  /// 编码后载荷（不含信令与帧头）。
+  final Uint8List payload;
+
+  /// 帧序号；未知为 null。
+  final int? seq;
+}
+
 /// 实时音视频流通道抽象。
 ///
 /// 与现有 JSON 信令通道分离：串流帧走二进制低延迟通道，不复用 16 KiB
@@ -16,6 +30,9 @@ abstract class StreamChannel {
 
   /// 收到的对端码流帧（编码后数据，不含信令）。
   Stream<Uint8List> get inbound;
+
+  /// 收到的对端码流帧及信封序号；默认空出口，桩 / 非信封通道可不覆盖。
+  Stream<StreamFramePacket> get inboundPackets => const Stream.empty();
 
   /// 建立通道。
   Future<void> open();
