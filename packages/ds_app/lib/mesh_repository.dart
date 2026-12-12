@@ -10,6 +10,7 @@ import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
 import 'error_reporting.dart';
+import 'audit/audit_log.dart';
 import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
@@ -227,7 +228,7 @@ class MeshRepository extends ChangeNotifier {
   final Map<String, List<ProcessEntry>> _processes = {};
   final Map<String, List<BluetoothDevice>> _bluetooth = {};
   final List<AlertEvent> _alerts = [];
-  final List<AuditEntry> _audits = [];
+  final AuditLog _auditLog = AuditLog();
   final List<FileTransferTask> _transfers = [];
   final Map<String, DirListing> _dirs = {};
 
@@ -329,7 +330,7 @@ class MeshRepository extends ChangeNotifier {
   List<BluetoothDevice> bluetoothOf(String peerId) =>
       List.unmodifiable(_bluetooth[peerId] ?? const []);
   List<AlertEvent> get alerts => List.unmodifiable(_alerts);
-  List<AuditEntry> get audits => List.unmodifiable(_audits);
+  List<AuditEntry> get audits => _auditLog.entries;
   List<FileTransferTask> get transfers => List.unmodifiable(_transfers);
   DirListing? dirOf(String peerId) => _dirs[peerId];
 
@@ -975,7 +976,7 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void addAudit(AuditEntry entry) {
-    _audits.insert(0, entry);
+    _auditLog.add(entry);
     _notify();
   }
 
@@ -1620,12 +1621,7 @@ class MeshRepository extends ChangeNotifier {
     final channel = peer?.device.channel ?? ChannelMode.unknown;
     final hasChannel = _channel != null;
 
-    AuditEntry? lastFailed;
-    for (final a in _audits) {
-      if (a.targetDeviceId == peerId && a.result == AuditResult.failed) {
-        lastFailed = a;
-      }
-    }
+    AuditEntry? lastFailed = _auditLog.lastFailedFor(peerId);
 
     final issues = <DiagnosticIssue>[];
     if (!seen) {
