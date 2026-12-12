@@ -2142,14 +2142,18 @@ class MeshRepository extends ChangeNotifier {
 
   /// 解绑会话对应的码流通道：取消媒体桥接订阅并关闭通道。
   Future<void> _detachStreamChannel(String key) async {
-    await _sinkBridgeSubs.remove(key)?.cancel();
+    final sub = _sinkBridgeSubs.remove(key);
     final channel = _streamChannels.remove(key);
+    if (sub != null) await sub.cancel();
     if (channel != null) await channel.close();
   }
 
   /// 取会话对应的码流通道；未挂载返回 null。
   StreamChannel? streamChannelOf(String peerId, PeripheralRole role) =>
       _streamChannels[_peripheralKey(peerId, role)];
+
+  /// 测试可见：当前挂起的 sink 桥接订阅数，用于断言释放后无残留。
+  int get debugSinkBridgeSubsCount => _sinkBridgeSubs.length;
 
   /// 记录一帧进入采样窗口（上行 / 下行共用），并回填会话质量采样。
   /// [seq] 为对端帧序号，可得时用于缺口丢包估算；未知传 null。
@@ -2535,6 +2539,12 @@ class MeshRepository extends ChangeNotifier {
       unawaited(_detachStreamChannel(key));
     }
     _streamChannels.clear();
+    // 与通道表解耦的兜底：显式取消并清空所有 sink 桥接订阅，避免键不在
+    // 通道表的残留订阅持有回调。
+    for (final sub in _sinkBridgeSubs.values) {
+      unawaited(sub.cancel());
+    }
+    _sinkBridgeSubs.clear();
     _streamSamples.clear();
     _relayRegistered = false;
     _relayFailures = 0;

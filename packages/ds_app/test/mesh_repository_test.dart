@@ -1557,6 +1557,29 @@ void main() {
     expect(repo.streamChannelOf('p1', PeripheralRole.microphone), isNull);
   });
 
+  test('dispose 释放全部 sink 桥接订阅并关闭通道，无残留持有', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    expect(repo.streamChannelOf('p1', PeripheralRole.speaker), same(speaker));
+    expect(repo.debugSinkBridgeSubsCount, 1);
+
+    repo.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.debugSinkBridgeSubsCount, 0);
+    expect(speaker.closed, true);
+  });
+
   test('链路离线断线进入重连，恢复后回到在线并归零计数', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
