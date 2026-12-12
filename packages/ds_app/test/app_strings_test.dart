@@ -41,6 +41,32 @@ void main() {
     expect(AppStrings.runtimeMinutes(12), '运行 12 分钟');
     expect(AppStrings.runtimeHours(2, 8), '运行 2 小时 8 分');
     expect(AppStrings.idEllipsis('1234567890'), '12345678…');
+
+    expect(AppStrings.manualConnect('192.168.1.20', 37022),
+        '手动直连 192.168.1.20:37022');
+    expect(AppStrings.acceptPairInvite('Android 手机'), '接受 Android 手机 加入网格');
+    expect(AppStrings.declinePairInvite('Android 手机'), '拒绝 Android 手机 的配对邀请');
+    expect(AppStrings.invitePeer('peer-1'), '向 peer-1 发起配对邀请');
+    expect(AppStrings.noChannelInvitePeer('peer-1'),
+        '无可用控制通道，无法向 peer-1 发起邀请（仅局域网发现，需中继或直连）');
+    expect(AppStrings.relayLinkException(3, '断开'), '中继链路异常（已连续失败 3 次）：断开');
+    expect(
+        AppStrings.lanDiscoveryRunning(37021), '局域网发现运行中（UDP 37021，广播 + 组播兜底）');
+    expect(AppStrings.unknownSignalFrom('peer-9'), '收到来自 peer-9 的未知信令');
+    expect(AppStrings.permissionRejected('telemetry', 'summary'),
+        '未授予 telemetry，拒绝接收 summary');
+    expect(
+        AppStrings.commandUnreachable('mediaNext'), '对端不可达，命令 mediaNext 未下发');
+    expect(AppStrings.commandChannelNotConnected('mediaNext'),
+        '控制通道未连接，无法下发 mediaNext');
+    expect(AppStrings.commandExecException('超时'), '执行异常：超时');
+    expect(AppStrings.listenStartFailed('拒绝连接'), '局域网直连监听启动失败：拒绝连接');
+    expect(AppStrings.localCollectFailed('采集异常'), '本机采集失败：采集异常');
+    expect(AppStrings.lanDiscoveryStartFailed('被拒绝'), '局域网发现启动失败：被拒绝');
+  });
+
+  test('权限未授予详情常量非空', () {
+    expect(AppStrings.permissionNotGrantedDetail, isNotEmpty);
   });
 
   test('关键视图文案常量非空', () {

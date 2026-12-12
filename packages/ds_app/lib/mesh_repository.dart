@@ -452,7 +452,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'direct-server-error',
         channel: 'direct',
-        summary: '局域网直连监听启动失败：$e',
+        summary: AppStrings.listenStartFailed(e),
         requestId: 'dserver-${DateTime.now().microsecondsSinceEpoch}',
       ));
     }
@@ -505,7 +505,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.success,
       errorCode: null,
       channel: 'direct',
-      summary: '手动直连 ${hostPort.$1}:${hostPort.$2}',
+      summary: AppStrings.manualConnect(hostPort.$1, hostPort.$2),
       requestId: 'dmanual-${DateTime.now().microsecondsSinceEpoch}',
     ));
     return true;
@@ -663,8 +663,8 @@ class MeshRepository extends ChangeNotifier {
       errorCode: null,
       channel: 'pairing',
       summary: accepted
-          ? '接受 ${req.displayName} 加入网格'
-          : '拒绝 ${req.displayName} 的配对邀请',
+          ? AppStrings.acceptPairInvite(req.displayName)
+          : AppStrings.declinePairInvite(req.displayName),
       requestId: req.requestId,
     ));
     _notify();
@@ -727,7 +727,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'no-channel',
         channel: 'unknown',
-        summary: '无可用控制通道，无法向 $peerId 发起邀请（仅局域网发现，需中继或直连）',
+        summary: AppStrings.noChannelInvitePeer(peerId),
         requestId: 'pair-noc-${DateTime.now().microsecondsSinceEpoch}',
       ));
       return false;
@@ -759,7 +759,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.success,
       errorCode: null,
       channel: 'pairing',
-      summary: '向 $peerId 发起配对邀请',
+      summary: AppStrings.invitePeer(peerId),
       requestId: request.requestId,
     ));
     return true;
@@ -1231,7 +1231,7 @@ class MeshRepository extends ChangeNotifier {
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
-      _setLink(MeshLinkStatus.error, '本机采集失败：$e');
+      _setLink(MeshLinkStatus.error, AppStrings.localCollectFailed(e));
     } finally {
       _localBusy = false;
     }
@@ -1338,7 +1338,8 @@ class MeshRepository extends ChangeNotifier {
     } catch (e) {
       _relayFailures++;
       _channel?.setStatus(ConnectionStatus.disconnected);
-      _setLink(MeshLinkStatus.offline, '中继链路异常（已连续失败 $_relayFailures 次）：$e');
+      _setLink(MeshLinkStatus.offline,
+          AppStrings.relayLinkException(_relayFailures, e));
     } finally {
       _relayBusy = false;
     }
@@ -1382,13 +1383,13 @@ class MeshRepository extends ChangeNotifier {
     try {
       await lan.start();
       _setLanStatus(
-        '局域网发现运行中（UDP ${lan.port}，广播 + 组播兜底）',
+        AppStrings.lanDiscoveryRunning(lan.port),
       );
       _lanTick();
       _lanTimer?.cancel();
       _lanTimer = Timer.periodic(interval, (_) => _lanTick());
     } catch (e) {
-      _setLanStatus('局域网发现启动失败：$e');
+      _setLanStatus(AppStrings.lanDiscoveryStartFailed(e));
       // 局域网发现失败不覆盖中继链路状态；记录审计，后续重试。
       addAudit(AuditEntry(
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -1399,7 +1400,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'lan-error',
         channel: 'lan',
-        summary: '局域网发现启动失败：$e',
+        summary: AppStrings.lanDiscoveryStartFailed(e),
         requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
       ));
     }
@@ -1443,7 +1444,7 @@ class MeshRepository extends ChangeNotifier {
       }
       _localNetworkPermissionGranted = granted;
       _localNetworkPermissionNote =
-          granted ? null : '本地网络 / 附近设备权限未授予：请到系统设置允许后自动发现，或使用中继 / 手动直连';
+          granted ? null : AppStrings.permissionNotGrantedDetail;
       return granted;
     } on MissingPluginException {
       _localNetworkPermissionGranted = true;
@@ -1554,7 +1555,7 @@ class MeshRepository extends ChangeNotifier {
           result: AuditResult.success,
           errorCode: null,
           channel: unknownLabel,
-          summary: '收到来自 $from 的未知信令',
+          summary: AppStrings.unknownSignalFrom(from),
           requestId: '$unknownLabel-${DateTime.now().microsecondsSinceEpoch}',
         ));
     }
@@ -1793,7 +1794,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.denied,
       errorCode: CommandError.denied,
       channel: channelLabel,
-      summary: '未授予 $permission，拒绝接收 $kind',
+      summary: AppStrings.permissionRejected(permission, kind),
       requestId: '$channelLabel-${DateTime.now().microsecondsSinceEpoch}',
     ));
   }
@@ -1973,7 +1974,7 @@ class MeshRepository extends ChangeNotifier {
       // 对端不在会话或已离线：不投递，避免把命令发给不可达目标。
       return CommandReceipt.failed(
         CommandError.failed,
-        '对端不可达，命令 ${command.name} 未下发',
+        AppStrings.commandUnreachable(command.name),
       );
     }
     final requestId = 'req-${DateTime.now().microsecondsSinceEpoch}';
@@ -1989,7 +1990,7 @@ class MeshRepository extends ChangeNotifier {
       if (channel == null) {
         return CommandReceipt.failed(
           CommandError.failed,
-          '控制通道未连接，无法下发 ${command.name}',
+          AppStrings.commandChannelNotConnected(command.name),
         );
       }
       try {
@@ -2000,7 +2001,8 @@ class MeshRepository extends ChangeNotifier {
         return CommandReceipt.failed(
             CommandError.timeout, AppStrings.cmdTimeout);
       } catch (e) {
-        return CommandReceipt.failed(CommandError.failed, '执行异常：$e');
+        return CommandReceipt.failed(
+            CommandError.failed, AppStrings.commandExecException(e));
       }
     }
 

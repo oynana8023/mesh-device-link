@@ -214,6 +214,31 @@ abstract final class AppStrings {
   static const unknownDevice = '未知设备';
   static const selfLabel = '本机';
   static String idEllipsis(String id) => '${id.substring(0, 8)}…';
+
+  // ---- 审计摘要 / 回执 / 状态模板（带参数）----
+
+  /// 直连监听启动失败：{error} 为异常对象。
+  static String listenStartFailed(Object error) => '局域网直连监听启动失败：$error';
+  static String manualConnect(String host, int port) => '手动直连 $host:$port';
+  static String acceptPairInvite(String name) => '接受 $name 加入网格';
+  static String declinePairInvite(String name) => '拒绝 $name 的配对邀请';
+  static String noChannelInvitePeer(String peerId) =>
+      '无可用控制通道，无法向 $peerId 发起邀请（仅局域网发现，需中继或直连）';
+  static String invitePeer(String peerId) => '向 $peerId 发起配对邀请';
+  static String localCollectFailed(Object error) => '本机采集失败：$error';
+  static String relayLinkException(int failures, Object error) =>
+      '中继链路异常（已连续失败 $failures 次）：$error';
+  static String lanDiscoveryRunning(int port) =>
+      '局域网发现运行中（UDP $port，广播 + 组播兜底）';
+  static String lanDiscoveryStartFailed(Object error) => '局域网发现启动失败：$error';
+  static const permissionNotGrantedDetail =
+      '本地网络 / 附近设备权限未授予：请到系统设置允许后自动发现，或使用中继 / 手动直连';
+  static String unknownSignalFrom(String from) => '收到来自 $from 的未知信令';
+  static String permissionRejected(String permission, String kind) =>
+      '未授予 $permission，拒绝接收 $kind';
+  static String commandUnreachable(String name) => '对端不可达，命令 $name 未下发';
+  static String commandChannelNotConnected(String name) => '控制通道未连接，无法下发 $name';
+  static String commandExecException(Object error) => '执行异常：$error';
 }
 
 /// 蓝牙类型中文标签。
