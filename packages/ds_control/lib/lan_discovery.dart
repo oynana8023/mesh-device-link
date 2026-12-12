@@ -100,6 +100,24 @@ class LanDiscovery {
   int _unrecognizedCount = 0;
   int get unrecognizedCount => _unrecognizedCount;
 
+  /// 最近一次全局 / 子网广播发送失败原因；成功后清空。
+  String? _lastBroadcastError;
+  String? get lastBroadcastError => _lastBroadcastError;
+
+  /// 最近一次组播发送失败原因；成功后清空。
+  String? _lastMulticastError;
+  String? get lastMulticastError => _lastMulticastError;
+
+  /// 本机非回环 IPv4 地址（诊断 / 子网广播兜底用），枚举失败为空。
+  List<InternetAddress> _localAddresses = [];
+
+  /// 由本机 IPv4 推导的 C 类子网广播地址（`a.b.c.255`）；无法推导为 null。
+  String? _subnetBroadcast;
+
+  /// 本机 IPv4 地址列表（字符串形式），供诊断面板核对同网段。
+  List<String> get localAddresses =>
+      _localAddresses.map((a) => a.host).toList(growable: false);
+
   void _log(String message) {
     onLog?.call(message);
   }
@@ -120,11 +138,16 @@ class LanDiscovery {
       throw LanDiscoveryException(_lastError!);
     }
     socket.broadcastEnabled = true;
+    // 组播TTL限制在本子网内，关闭组播回环避免收到自己的包；Dart:io 不暴露
+    // 组播组加入（joinGroup），真正组播组接纳仍待原生侧车，这里只做发送兜底。
+    socket.multicastHops = 1;
+    socket.multicastLoopback = false;
     _socket = socket;
 
     // 说明：Dart:io 的 RawDatagramSocket 不暴露组播组加入 / 退出接口，
     // 组播宣告作为发送兜底；真正的组播组加入待原生侧车接入。
     _log('已配置组播兜底发送 $multicastGroup，监听 UDP $port');
+    unawaited(_enumerateInterfaces());
 
     _sub = socket.listen(
       _onDatagram,
@@ -139,6 +162,41 @@ class LanDiscovery {
     _log('局域网发现已启动（UDP $port，广播 + 组播兜底 $multicastGroup）');
   }
 
+  /// 枚举本机非回环 IPv4，推导子网广播地址；失败保持空列表，不阻断发现。
+  Future<void> _enumerateInterfaces() async {
+    try {
+      final ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      final addrs = <InternetAddress>[];
+      for (final iface in ifaces) {
+        addrs.addAll(iface.addresses);
+      }
+      _localAddresses = addrs;
+      _subnetBroadcast = _deriveSubnetBroadcast(addrs);
+    } catch (_) {
+      _localAddresses = [];
+      _subnetBroadcast = null;
+    }
+  }
+
+  /// 由本机 IPv4 推导 C 类子网广播地址 `a.b.c.255`；非四段 IPv4 返回 null。
+  String? _deriveSubnetBroadcast(List<InternetAddress> addrs) {
+    for (final addr in addrs) {
+      final broadcast = subnetBroadcastFor(addr);
+      if (broadcast != null) return broadcast;
+    }
+    return null;
+  }
+
+  /// 静态纯函数：由一个 IPv4 推导 C 类子网广播 `a.b.c.255`；非法返回 null。
+  static String? subnetBroadcastFor(InternetAddress addr) {
+    final parts = addr.host.split('.');
+    if (parts.length != 4) return null;
+    return '${parts[0]}.${parts[1]}.${parts[2]}.255';
+  }
+
   void _sendAnnounce() {
     final socket = _socket;
     if (socket == null || !_announceEnabled) return;
@@ -149,13 +207,36 @@ class LanDiscovery {
       'tcpPort': directTcpPort,
       'ts': DateTime.now().millisecondsSinceEpoch,
     }));
-    // 定向广播：覆盖普通网段广播发现。
-    socket.send(payload, InternetAddress('255.255.255.255'), port);
+    // 全局定向广播：覆盖普通网段广播发现。
+    _sendTo(socket, payload, '255.255.255.255', '全局广播');
+    // 子网定向广播兜底：部分路由器丢弃全局广播，子网广播通常可达。
+    final subnet = _subnetBroadcast;
+    if (subnet != null) {
+      _sendTo(socket, payload, subnet, '子网广播');
+    }
     // 组播兜底：部分路由器 / 机型丢弃定向广播，组播通常可达。
     try {
       socket.send(payload, InternetAddress(multicastGroup), port);
+      _lastMulticastError = null;
     } catch (e) {
+      _lastMulticastError = '$e';
       _log('组播宣告发送失败：$e');
+    }
+  }
+
+  /// 单条宣告发送容错：失败记录明细并写日志，不抛入监听错误流污染状态。
+  void _sendTo(
+    RawDatagramSocket socket,
+    Uint8List payload,
+    String address,
+    String label,
+  ) {
+    try {
+      socket.send(payload, InternetAddress(address), port);
+      _lastBroadcastError = null;
+    } catch (e) {
+      _lastBroadcastError = '$e';
+      _log('$label 宣告发送失败（$address）：$e');
     }
   }
 
@@ -265,6 +346,8 @@ class LanDiscovery {
     }
     _socket = null;
     _peers.clear();
+    _localAddresses = [];
+    _subnetBroadcast = null;
     _started = false;
   }
 }

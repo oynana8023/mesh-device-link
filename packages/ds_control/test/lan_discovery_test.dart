@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -105,5 +106,16 @@ void main() {
     expect(LanDiscovery.isFresh(700, ttl, now), isTrue);
     expect(LanDiscovery.isFresh(699, ttl, now), isFalse);
     expect(LanDiscovery.isFresh(600, ttl, now), isFalse);
+  });
+
+  test('子网广播地址按 C 类网段推导，非法地址返回 null', () {
+    expect(
+      LanDiscovery.subnetBroadcastFor(InternetAddress('192.168.1.20')),
+      '192.168.1.255',
+    );
+    expect(
+      LanDiscovery.subnetBroadcastFor(InternetAddress('10.0.34.8')),
+      '10.0.34.255',
+    );
   });
 }

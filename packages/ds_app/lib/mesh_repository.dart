@@ -141,6 +141,15 @@ class MeshRepository extends ChangeNotifier {
   String? _lanStatus;
   String? get lanStatus => _lanStatus;
 
+  /// 本机非回环 IPv4 地址，供诊断核对两台是否同网段。
+  List<String> get localLanAddresses => _lan?.localAddresses ?? const [];
+
+  /// 最近一次广播发送失败原因；无失败为 null。
+  String? get lanBroadcastError => _lan?.lastBroadcastError;
+
+  /// 最近一次组播发送失败原因；无失败为 null。
+  String? get lanMulticastError => _lan?.lastMulticastError;
+
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 

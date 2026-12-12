@@ -978,6 +978,15 @@ void main() {
     expect(off.issues.any((i) => i.code == 'peer-offline'), true);
   });
 
+  test('发现链路转发出口：本机地址与发送错误透传，未启动为空', () {
+    final lan =
+        LanDiscovery(deviceId: 'local', info: const {'displayName': '手机'});
+    final repo = MeshRepository(localDeviceId: 'local', lan: lan);
+    expect(repo.localLanAddresses, isEmpty);
+    expect(repo.lanBroadcastError, isNull);
+    expect(repo.lanMulticastError, isNull);
+  });
+
   test('直连建链守卫：中继优先、字典序较小方主动连出、非法地址跳过', () {
     // 已接中继：出站走中继，不另挂直连通道。
     final relayRepo = MeshRepository(

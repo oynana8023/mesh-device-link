@@ -1378,6 +1378,29 @@ class _PairingDialogState extends State<PairingDialog> {
                     ?.copyWith(color: DSTheme.textSecondary),
               ),
             ),
+          if (widget.repository.localLanAddresses.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                '本机地址：${widget.repository.localLanAddresses.join('、')}',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: DSTheme.textSecondary),
+              ),
+            ),
+          if (widget.repository.lanBroadcastError != null ||
+              widget.repository.lanMulticastError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                '发现报文发送受限：${[
+                  widget.repository.lanBroadcastError,
+                  widget.repository.lanMulticastError,
+                ].where((e) => e != null).join('；')}，'
+                '请确认两台同网段，或用下方手动直连。',
+                style:
+                    theme.textTheme.labelSmall?.copyWith(color: DSTheme.danger),
+              ),
+            ),
           Text('手动直连（自动发现失败时）', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
           Row(
