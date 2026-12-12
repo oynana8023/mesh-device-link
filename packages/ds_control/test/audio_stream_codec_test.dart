@@ -155,5 +155,63 @@ void main() {
       expect(written, 0);
       await channel.close();
     });
+
+    test('视频通道：出站包视频信封，入站拆出视频载荷', () async {
+      final received = <Uint8List>[];
+      final inbound = StreamController<List<int>>();
+      final written = <int>[];
+
+      final channel = BinaryStreamChannel(
+        kind: StreamFrameKind.video,
+        videoCodec: VideoEncoding.h265,
+        inbound: inbound.stream,
+        writer: (bytes) => written.addAll(bytes),
+      );
+      await channel.open();
+      channel.inbound.listen(received.add);
+
+      await channel.send(Uint8List.fromList([1, 2, 3]));
+      expect(written, isNotEmpty);
+
+      inbound.add(List.of(written));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(received.length, 1);
+      expect(received[0], Uint8List.fromList([1, 2, 3]));
+
+      await channel.close();
+      await inbound.close();
+    });
+
+    test('视频通道关键帧回调透传到信封 flags 位', () async {
+      var key = true;
+      var written = <int>[];
+      final channel = BinaryStreamChannel(
+        kind: StreamFrameKind.video,
+        videoCodec: VideoEncoding.h264,
+        writer: (bytes) => written.addAll(bytes),
+        keyFrame: () => key,
+      );
+      await channel.open();
+
+      await channel.send(Uint8List.fromList([7]));
+      expect(written[3], 0x01); // flags 偏移 3，位 0 = 关键帧
+
+      key = false;
+      written = [];
+      await channel.send(Uint8List.fromList([8]));
+      expect(written[3], 0x00);
+
+      await channel.close();
+    });
+
+    test('角色映射到正确信封类型', () {
+      expect(
+          frameKindForRole(PeripheralRole.microphone), StreamFrameKind.audio);
+      expect(frameKindForRole(PeripheralRole.speaker), StreamFrameKind.audio);
+      expect(frameKindForRole(PeripheralRole.radio), StreamFrameKind.audio);
+      expect(frameKindForRole(PeripheralRole.camera), StreamFrameKind.video);
+      expect(frameKindForRole(PeripheralRole.extendedScreen),
+          StreamFrameKind.video);
+    });
   });
 }
