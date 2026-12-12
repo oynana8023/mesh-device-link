@@ -291,6 +291,22 @@ void main() {
     repo.dispose();
   });
 
+  test('采集桥接挂起时超时回落并释放采集锁，不卡在建立中', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _HangingCollector(),
+    );
+    repo.startLocalPolling(
+      interval: const Duration(milliseconds: 20),
+      collectTimeout: const Duration(milliseconds: 100),
+    );
+    await Future.delayed(const Duration(milliseconds: 260));
+
+    // 挂起被超时兜底截断后，走空态成功路径，链路不再停留在 connecting。
+    expect(repo.linkStatus, MeshLinkStatus.online);
+    repo.dispose();
+  });
+
   test('指标未越阈值时不产生告警', () async {
     final repo = MeshRepository(
       localDeviceId: 'local',
@@ -2133,6 +2149,35 @@ class _ConfigCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
+}
+
+/// 采集器桩：所有采集调用永不回包，用于验证超时兜底不会永久占用采集锁。
+class _HangingCollector implements SensorCollector {
+  final Completer<void> _hang = Completer<void>();
+
+  @override
+  List<String> supportedKeys() => const [];
+
+  @override
+  Future<List<TelemetryMetric>> collect() =>
+      _hang.future.then((_) => <TelemetryMetric>[]);
+
+  @override
+  Future<List<ProcessEntry>> collectProcesses() =>
+      _hang.future.then((_) => <ProcessEntry>[]);
+
+  @override
+  Future<List<BluetoothDevice>> collectBluetooth() =>
+      _hang.future.then((_) => <BluetoothDevice>[]);
 
   @override
   Future<List<DeviceNotification>> collectNotifications() async => const [];

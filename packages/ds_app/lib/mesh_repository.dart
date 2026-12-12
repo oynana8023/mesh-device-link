@@ -251,6 +251,9 @@ class MeshRepository extends ChangeNotifier {
   bool _localBusy = false;
   bool _relayBusy = false;
 
+  /// 单轮本机采集超时；超时后回落空态并释放采集锁，避免永久占用。
+  Duration _collectTimeout = const Duration(seconds: 3);
+
   /// 中继是否已成功完成注册；未注册时每轮先尝试 register，失败下轮重试。
   bool _relayRegistered = false;
 
@@ -1091,9 +1094,13 @@ class MeshRepository extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   /// 启动本机周期采集；间隔由 [interval] 指定。未注入采集器时不启动。
-  void startLocalPolling({Duration interval = const Duration(seconds: 5)}) {
+  void startLocalPolling({
+    Duration interval = const Duration(seconds: 5),
+    Duration collectTimeout = const Duration(seconds: 3),
+  }) {
     final collector = _localCollector;
     if (collector == null) return;
+    _collectTimeout = collectTimeout;
     _collectLocal();
     _localTimer?.cancel();
     _localTimer = Timer.periodic(interval, (_) => _collectLocal());
@@ -1103,10 +1110,25 @@ class MeshRepository extends ChangeNotifier {
     final collector = _localCollector;
     if (collector == null || _localBusy) return;
     _localBusy = true;
+    // 单轮采集超时兜底：原生桥接若一轮不回包，不永久占用轮询锁，
+    // 回落空态并释放 busy，下一轮自动重试，避免链路状态长期卡在建立中。
+    final collectTimeout = _collectTimeout;
     try {
-      final metrics = await collector.collect();
-      final processes = await collector.collectProcesses();
-      final bluetooth = await collector.collectBluetooth();
+      final metricsFuture = collector.collect().timeout(
+            collectTimeout,
+            onTimeout: () => <TelemetryMetric>[],
+          );
+      final processesFuture = collector.collectProcesses().timeout(
+            collectTimeout,
+            onTimeout: () => <ProcessEntry>[],
+          );
+      final bluetoothFuture = collector.collectBluetooth().timeout(
+            collectTimeout,
+            onTimeout: () => <BluetoothDevice>[],
+          );
+      final metrics = await metricsFuture;
+      final processes = await processesFuture;
+      final bluetooth = await bluetoothFuture;
       final now = DateTime.now().millisecondsSinceEpoch;
       pushTelemetry(TelemetryPacket(
         deviceId: localDeviceId,
