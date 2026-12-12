@@ -67,7 +67,7 @@ class MeshRepository extends ChangeNotifier {
     _platformBridge?.setMethodCallHandler(_handlePlatformCall);
   }
 
-  /// 原生 → Dart 桥接回调分发。当前仅承接外置麦克风采集帧；
+  /// 原生 → Dart 桥接回调分发。承接外置麦克风采集帧与摄像头采集帧；
   /// 未识别方法返回 null，不阻塞其他通道。
   Future<dynamic> _handlePlatformCall(MethodCall call) async {
     switch (call.method) {
@@ -75,6 +75,12 @@ class MeshRepository extends ChangeNotifier {
         final args = call.arguments;
         if (args is List) {
           handleNativeAudioFrame(Uint8List.fromList(args.cast<int>()));
+        }
+        return null;
+      case 'onVideoFrame':
+        final args = call.arguments;
+        if (args is List) {
+          handleNativeVideoFrame(Uint8List.fromList(args.cast<int>()));
         }
         return null;
       default:
@@ -225,8 +231,9 @@ class MeshRepository extends ChangeNotifier {
   /// 接入本通道，仓库只做挂载、取用与释放，不伪造媒体管线。
   final Map<String, StreamChannel> _streamChannels = {};
 
-  /// sink 会话回放订阅：把通道入站帧推给原生回放桥接；与会话同 key。
-  final Map<String, StreamSubscription<Uint8List>> _sinkPlaybackSubs = {};
+  /// sink 会话媒体桥接订阅：把通道入站帧按角色推给原生回放 / 渲染桥接；
+  /// 与会话同 key。
+  final Map<String, StreamSubscription<Uint8List>> _sinkBridgeSubs = {};
 
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
@@ -489,7 +496,7 @@ class MeshRepository extends ChangeNotifier {
     }
     _lastReceipt.remove(peerId);
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
-    _sinkPlaybackSubs.removeWhere((k, sub) {
+    _sinkBridgeSubs.removeWhere((k, sub) {
       if (k.startsWith('$peerId:')) {
         unawaited(sub.cancel());
         return true;
@@ -1722,12 +1729,12 @@ class MeshRepository extends ChangeNotifier {
     final old = _streamChannels[key];
     if (old != null) unawaited(old.close());
     _streamChannels[key] = channel;
-    _wireSinkPlayback(key, channel);
+    _wireSinkBridge(key, channel);
   }
 
-  /// 解绑会话对应的码流通道：取消回放订阅并关闭通道。
+  /// 解绑会话对应的码流通道：取消媒体桥接订阅并关闭通道。
   Future<void> _detachStreamChannel(String key) async {
-    await _sinkPlaybackSubs.remove(key)?.cancel();
+    await _sinkBridgeSubs.remove(key)?.cancel();
     final channel = _streamChannels.remove(key);
     if (channel != null) await channel.close();
   }
@@ -1736,31 +1743,59 @@ class MeshRepository extends ChangeNotifier {
   StreamChannel? streamChannelOf(String peerId, PeripheralRole role) =>
       _streamChannels[_peripheralKey(peerId, role)];
 
-  /// sink 会话：订阅通道入站帧，经原生桥接推给回放侧车。
-  /// 原生未实现 / 桥接缺失时静默忽略，不伪造回放成功。
-  void _wireSinkPlayback(String key, StreamChannel channel) {
-    _sinkPlaybackSubs[key]?.cancel();
+  /// sink 会话：订阅通道入站帧，按角色推给原生回放 / 渲染桥接。
+  /// 原生未实现 / 桥接缺失时静默忽略，不伪造播放成功。
+  void _wireSinkBridge(String key, StreamChannel channel) {
+    _sinkBridgeSubs[key]?.cancel();
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
         session.direction != PeripheralStreamDirection.sink) {
       return;
     }
-    final spec = session.spec?.toJson();
-    _sinkPlaybackSubs[key] = channel.inbound.listen((frame) {
+    final (method, spec) = switch (session.role) {
+      PeripheralRole.speaker => ('playAudioFrame', session.spec?.toJson()),
+      PeripheralRole.camera || PeripheralRole.extendedScreen => (
+          'renderVideoFrame',
+          session.videoSpec?.toJson()
+        ),
+      _ => (null, null),
+    };
+    if (method == null) return;
+    _sinkBridgeSubs[key] = channel.inbound.listen((frame) {
       _platformBridge?.invokeMethod<Map<Object?, Object?>>(
-        'playAudioFrame',
+        method,
         <String, dynamic>{'payload': frame, 'spec': spec},
       ).catchError((_) => null);
     });
   }
 
-  /// 原生采集帧入口：送入本机作为采集方（source）的会话码流通道。
+  /// 原生音频采集帧入口：送入本机作为采集方（source）的音频会话通道。
   /// 未挂载通道或无对应会话时静默丢弃，不伪造媒体管线。
   void handleNativeAudioFrame(Uint8List frame) {
     if (frame.isEmpty) return;
     for (final entry in _peripheralControllers.entries) {
       final session = entry.value.session;
       if (session.direction != PeripheralStreamDirection.source) continue;
+      if (session.role != PeripheralRole.microphone &&
+          session.role != PeripheralRole.speaker) {
+        continue;
+      }
+      final channel = _streamChannels[entry.key];
+      if (channel != null) unawaited(channel.send(frame));
+    }
+  }
+
+  /// 原生视频采集帧入口：送入本机作为采集方（source）的视频会话通道。
+  /// 未挂载通道或无对应会话时静默丢弃，不伪造媒体管线。
+  void handleNativeVideoFrame(Uint8List frame) {
+    if (frame.isEmpty) return;
+    for (final entry in _peripheralControllers.entries) {
+      final session = entry.value.session;
+      if (session.direction != PeripheralStreamDirection.source) continue;
+      if (session.role != PeripheralRole.camera &&
+          session.role != PeripheralRole.extendedScreen) {
+        continue;
+      }
       final channel = _streamChannels[entry.key];
       if (channel != null) unawaited(channel.send(frame));
     }
@@ -1822,7 +1857,7 @@ class MeshRepository extends ChangeNotifier {
     final key = _peripheralKey(peerId, role);
     _peripheralControllers[key]?.acceptInbound();
     final channel = _streamChannels[key];
-    if (channel != null) _wireSinkPlayback(key, channel);
+    if (channel != null) _wireSinkBridge(key, channel);
     _notify();
   }
 

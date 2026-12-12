@@ -64,6 +64,10 @@ class MainActivity : FlutterActivity() {
   /// 扬声器回放：AudioTrack 实例；未回放为 null。首帧惰性创建。
   private var speakerTrack: AudioTrack? = null
 
+  /// 摄像头采集标志；真实 Camera2 预览管线待真机落地。
+  @Volatile
+  private var cameraCapturing = false
+
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
   private var lastCpuIdle: Long = 0
@@ -143,6 +147,17 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 摄像头采集：启动 / 停止预览帧采集，帧经 onVideoFrame 上行；
+        // 渲染：对端视频帧写入渲染管线（当前管线待落地，回 unsupported）
+        "startCameraCapture" -> startCameraCapture(result)
+        "stopCameraCapture" -> {
+          stopCameraCapture()
+          result.success(true)
+        }
+        "renderVideoFrame" -> {
+          renderVideoFrame(call.argument<ByteArray>("payload"), result)
+        }
+
         // 卸载：调起系统卸载流程（移除应用本体与本机配置）
         "uninstallApp" -> {
           val intent = Intent(
@@ -191,6 +206,7 @@ class MainActivity : FlutterActivity() {
     releaseMulticastLock()
     stopMicCapture()
     stopSpeakerPlayback()
+    stopCameraCapture()
     super.onPause()
   }
 
@@ -198,6 +214,7 @@ class MainActivity : FlutterActivity() {
     releaseMulticastLock()
     stopMicCapture()
     stopSpeakerPlayback()
+    stopCameraCapture()
     super.onDestroy()
   }
 
@@ -626,6 +643,35 @@ class MainActivity : FlutterActivity() {
       it.release()
     }
     speakerTrack = null
+  }
+
+  /// 启动摄像头预览采集：校验相机授权；真实 Camera2 ImageReader 预览
+  /// 帧循环待真机落地，当前回 unsupported，不伪造可运行采集。
+  private fun startCameraCapture(result: MethodChannel.Result) {
+    if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
+        PackageManager.PERMISSION_GRANTED) {
+      result.success(unsupported("缺少相机权限，无法采集摄像头"))
+      return
+    }
+    cameraCapturing = true
+    // TODO(真机): Camera2 打开相机 + ImageReader 取预览帧，编码后经
+    // onVideoFrame 上行；云端无法验证相机管线，暂回 unsupported。
+    result.success(unsupported("摄像头预览采集尚未接入（Camera2 管线待落地）"))
+  }
+
+  /// 停止摄像头采集；重复调用安全。
+  private fun stopCameraCapture() {
+    cameraCapturing = false
+  }
+
+  /// 渲染对端视频帧：解码 / 渲染管线待真机落地，当前回 unsupported。
+  private fun renderVideoFrame(payload: ByteArray?, result: MethodChannel.Result) {
+    if (payload == null || payload.isEmpty()) {
+      result.success(true)
+      return
+    }
+    // TODO(真机): 解码对端视频帧并渲染到预览视图；当前管线待落地。
+    result.success(unsupported("视频画面渲染尚未接入（解码 / 渲染管线待落地）"))
   }
 
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。

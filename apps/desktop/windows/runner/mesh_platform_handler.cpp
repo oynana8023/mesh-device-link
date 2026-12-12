@@ -137,6 +137,30 @@ void MeshPlatformHandler::HandleMethodCall(
     }
     return;
   }
+  if (method == "renderVideoFrame") {
+    // 对端视频画面解码 / 渲染管线未落地前不显示，返回明确 unsupported，
+    // 不伪造渲染成功。视频规格（分辨率 / 帧率 / 编码）由 Dart 会话规范携带。
+    result->Success(flutter::EncodableMap{
+        {"success", false},
+        {"errorCode", "unsupported"},
+        {"message", "Windows 视频渲染尚未接入（解码 / 渲染管线待落地）"},
+    });
+    return;
+  }
+  if (method == "startVideoCapture" || method == "stopVideoCapture") {
+    // 电脑侧摄像头 / 桌面画面采集（Media Foundation / Desktop Duplication）未落地前
+    // 启动回 unsupported，停止无资源可释放即成功。不伪造可运行采集。
+    if (method == "startVideoCapture") {
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "unsupported"},
+          {"message", "Windows 视频采集尚未接入（摄像头 / 桌面捕获待落地）"},
+      });
+    } else {
+      result->Success(flutter::EncodableMap{{"success", true}});
+    }
+    return;
+  }
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;

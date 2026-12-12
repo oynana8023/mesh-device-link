@@ -1391,6 +1391,81 @@ void main() {
     expect(calls.first['payload'], equals(frame));
   });
 
+  test('摄像头 sink 会话入站帧推原生渲染并携带视频规范', () async {
+    const channelName = 'devicemesh/bridge-video';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final calls = <Map<String, Object?>>[];
+    String? invokedMethod;
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      invokedMethod = call.method;
+      calls.add(
+          (call.arguments as Map<Object?, Object?>).cast<String, Object?>());
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    const videoSpec = VideoStreamSpec(width: 960, height: 540, fps: 25);
+    await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.sink,
+      videoSpec: videoSpec,
+      peerId: 'p1',
+    );
+    final camera = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.camera, camera);
+
+    final frame = Uint8List.fromList([1, 2, 3, 4]);
+    camera.emit(frame);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls.length, 1);
+    expect(invokedMethod, 'renderVideoFrame');
+    expect(calls.first['payload'], equals(frame));
+    expect((calls.first['spec'] as Map<Object?, Object?>)['width'], 960);
+  });
+
+  test('采集帧按音频/视频角色分流：麦克风收音频帧，摄像头收视频帧', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    final mic = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, mic);
+
+    const videoSpec = VideoStreamSpec();
+    await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: videoSpec,
+      peerId: 'p1',
+    );
+    final camera = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.camera, camera);
+
+    repo.handleNativeAudioFrame(Uint8List.fromList([1, 2]));
+    repo.handleNativeVideoFrame(Uint8List.fromList([3, 4, 5, 6]));
+
+    expect(mic.sentCount, 1);
+    expect(camera.sentCount, 1);
+  });
+
   test('外设串流：未选对端返回失败回执，不建会话', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
