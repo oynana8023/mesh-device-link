@@ -150,6 +150,14 @@ class MeshRepository extends ChangeNotifier {
   /// 最近一次组播发送失败原因；无失败为 null。
   String? get lanMulticastError => _lan?.lastMulticastError;
 
+  /// 本地网络 / 附近设备权限是否已授予（桌面或未注册桥接时视为 true）。
+  bool _localNetworkPermissionGranted = true;
+  bool get localNetworkPermissionGranted => _localNetworkPermissionGranted;
+
+  /// 本地网络权限未授予时的可读说明，供配对 / 诊断面板展示。
+  String? _localNetworkPermissionNote;
+  String? get localNetworkPermissionNote => _localNetworkPermissionNote;
+
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
@@ -1191,6 +1199,29 @@ class MeshRepository extends ChangeNotifier {
   }) async {
     final lan = _lan;
     if (lan == null) return;
+
+    // 本地网络 / 附近设备权限是 UDP 本地发包的前提；未授予时直接发起发现
+    // 会被系统拦成 EPERM。先经原生桥校验，必要时拉起授权，未授予则给出
+    // 可读提示并保留中继 / 手动直连兜底，不再裸露底层异常。
+    final localNetworkOk = await _ensureLocalNetworkPermission();
+    if (!localNetworkOk) {
+      final note = _localNetworkPermissionNote ?? '本地网络 / 附近设备权限未授予';
+      _setLanStatus(note);
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: localDeviceId,
+        action: 'lan.discovery',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'lan-permission',
+        channel: 'lan',
+        summary: note,
+        requestId: 'lan-perm-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      return;
+    }
+
     lan.onLog = _onLanDiscoveryLog;
     try {
       await lan.start();
@@ -1215,6 +1246,57 @@ class MeshRepository extends ChangeNotifier {
         summary: '局域网发现启动失败：$e',
         requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
       ));
+    }
+  }
+
+  /// 本地网络 / 附近设备权限名；与原生 MainActivity 保持一致。
+  static const List<String> _localNetworkPermissions = [
+    'android.permission.NEARBY_WIFI_DEVICES',
+    'android.permission.ACCESS_LOCAL_NETWORK',
+  ];
+
+  /// 从原生权限状态表判断本地网络是否已授予：报告了任一本地网络权限且
+  /// 全部为 true 才算授予；未报告（旧系统 / 桌面）视为授予，不阻断发现。
+  static bool localNetworkGrantedFromStatus(Map<Object?, Object?> status) {
+    for (final key in _localNetworkPermissions) {
+      final value = status[key];
+      if (value == null) continue;
+      if (value == false) return false;
+    }
+    return true;
+  }
+
+  /// 启动发现前校验本地网络权限；未授予时拉起一次系统授权。
+  /// 桥接缺失（桌面 / 未注册）按已授予处理，不阻断非 Android 平台。
+  Future<bool> _ensureLocalNetworkPermission() async {
+    final bridge = _platformBridge;
+    if (bridge == null) {
+      _localNetworkPermissionGranted = true;
+      _localNetworkPermissionNote = null;
+      return true;
+    }
+    try {
+      var status = await bridge
+          .invokeMethod<Map<Object?, Object?>>('getPermissionStatus');
+      status ??= <Object?, Object?>{};
+      var granted = localNetworkGrantedFromStatus(status);
+      if (!granted) {
+        final resumed = await bridge
+            .invokeMethod<Map<Object?, Object?>>('requestRuntimePermissions');
+        if (resumed != null) granted = localNetworkGrantedFromStatus(resumed);
+      }
+      _localNetworkPermissionGranted = granted;
+      _localNetworkPermissionNote =
+          granted ? null : '本地网络 / 附近设备权限未授予：请到系统设置允许后自动发现，或使用中继 / 手动直连';
+      return granted;
+    } on MissingPluginException {
+      _localNetworkPermissionGranted = true;
+      _localNetworkPermissionNote = null;
+      return true;
+    } on PlatformException {
+      _localNetworkPermissionGranted = true;
+      _localNetworkPermissionNote = null;
+      return true;
     }
   }
 

@@ -1869,6 +1869,33 @@ void main() {
     expect(session.spec?.channels, 1);
     expect(session.spec?.encoding, AudioEncoding.pcm16);
   });
+
+  test('本地网络权限判断：未报告视为放行，任一被拒即未授予', () {
+    // 旧系统 / 桌面不报告本地网络权限：不阻断发现。
+    expect(MeshRepository.localNetworkGrantedFromStatus({}), true);
+    // API 36 附近设备权限被拒。
+    expect(
+      MeshRepository.localNetworkGrantedFromStatus(
+        {'android.permission.NEARBY_WIFI_DEVICES': false},
+      ),
+      false,
+    );
+    // API 37 本地网络权限授予。
+    expect(
+      MeshRepository.localNetworkGrantedFromStatus(
+        {'android.permission.ACCESS_LOCAL_NETWORK': true},
+      ),
+      true,
+    );
+    // 任一本地网络权限被拒即整体未授予。
+    expect(
+      MeshRepository.localNetworkGrantedFromStatus({
+        'android.permission.NEARBY_WIFI_DEVICES': false,
+        'android.permission.ACCESS_LOCAL_NETWORK': true,
+      }),
+      false,
+    );
+  });
 }
 
 class _FakeCollector implements SensorCollector {

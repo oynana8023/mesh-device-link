@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- 附近设备 / 本地网络发现：Android 16(API36) 用 NEARBY_WIFI_DEVICES，
+         Android 17(API37) 起改用 ACCESS_LOCAL_NETWORK；缺失会导致 UDP 本地发包被拒(EPERM)。 -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:maxSdkVersion="36"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 闪光灯（手电筒）控制与外置摄像头采集回传 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- 外置麦克风采集回传（设备作为对端麦克风时使用） -->

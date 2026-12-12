@@ -1378,6 +1378,15 @@ class _PairingDialogState extends State<PairingDialog> {
                     ?.copyWith(color: DSTheme.textSecondary),
               ),
             ),
+          if (widget.repository.localNetworkPermissionNote != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                widget.repository.localNetworkPermissionNote!,
+                style:
+                    theme.textTheme.labelSmall?.copyWith(color: DSTheme.danger),
+              ),
+            ),
           if (widget.repository.localLanAddresses.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

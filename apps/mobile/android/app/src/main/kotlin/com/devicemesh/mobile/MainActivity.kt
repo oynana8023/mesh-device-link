@@ -88,13 +88,33 @@ class MainActivity : FlutterActivity() {
     const val CHANNEL = "com.devicemesh/control"
     private const val PERMISSION_REQUEST_CODE = 1001
 
-    /// 需要运行时弹窗授权的危险权限；VIBRATE 为安装期权限，无需申请。
-    private val runtimePermissions = arrayOf(
+    /// 本地网络 / 附近设备权限：常量随 SDK 版本演进，用字符串字面量避免
+    /// 在旧 compileSdk 下引用不存在的 Manifest 常量导致编译失败。
+    private const val PERMISSION_NEARBY_WIFI_DEVICES =
+      "android.permission.NEARBY_WIFI_DEVICES"
+    private const val PERMISSION_LOCAL_NETWORK =
+      "android.permission.ACCESS_LOCAL_NETWORK"
+
+    /// 需要运行时弹窗授权的基础危险权限；VIBRATE 为安装期权限，无需申请。
+    private val baseRuntimePermissions = listOf(
       android.Manifest.permission.CAMERA,
       android.Manifest.permission.RECORD_AUDIO,
       android.Manifest.permission.BLUETOOTH_CONNECT,
       android.Manifest.permission.BLUETOOTH_SCAN,
     )
+  }
+
+  /// 按当前 SDK 版本组装运行时权限：
+  /// - API 31..36：本地设备发现受 NEARBY_WIFI_DEVICES 管控；
+  /// - API 37+：本地网络访问改用 ACCESS_LOCAL_NETWORK。
+  /// 缺失对应权限时，本地 UDP 发包会被系统拦截并返回 EPERM。
+  private fun activeRuntimePermissions(): List<String> {
+    val perms = baseRuntimePermissions.toMutableList()
+    when {
+      Build.VERSION.SDK_INT >= 37 -> perms.add(PERMISSION_LOCAL_NETWORK)
+      Build.VERSION.SDK_INT >= 31 -> perms.add(PERMISSION_NEARBY_WIFI_DEVICES)
+    }
+    return perms
   }
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -253,12 +273,12 @@ class MainActivity : FlutterActivity() {
       return
     }
     pendingPermissionResult = result
-    requestPermissions(runtimePermissions, PERMISSION_REQUEST_CODE)
+    requestPermissions(activeRuntimePermissions().toTypedArray(), PERMISSION_REQUEST_CODE)
   }
 
   /// 各危险权限当前是否已授予。
   private fun permissionStatus(): Map<String, Any?> =
-      runtimePermissions.associateWith {
+      activeRuntimePermissions().associateWith {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
       }
 
