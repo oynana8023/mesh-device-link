@@ -3,6 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
+import 'l10n/app_strings.dart';
 
 /// 媒体控制条：曲目信息 + 上一首 / 播放暂停 / 下一首 / 静音。
 ///
@@ -42,14 +43,14 @@ class MediaControlBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  state?.title ?? '暂无正在播放的内容',
+                  state?.title ?? AppStrings.mediaTitleEmpty,
                   style: theme.textTheme.titleMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  state?.artist ?? '媒体会话未连接',
+                  state?.artist ?? AppStrings.mediaArtistEmpty,
                   style: theme.textTheme.labelSmall,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -60,14 +61,14 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_previous,
-            tooltip: '上一首',
+            tooltip: AppStrings.mediaPrev,
             onTap: onPrev,
             enabled: state?.hasPrevious ?? false,
           ),
           const SizedBox(width: 8),
           _RoundButton(
             icon: playing ? Icons.pause : Icons.play_arrow,
-            tooltip: playing ? '暂停' : '播放',
+            tooltip: playing ? AppStrings.mediaPause : AppStrings.mediaPlay,
             primary: true,
             busy: busy,
             onTap: onPlayPause,
@@ -75,14 +76,16 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_next,
-            tooltip: '下一首',
+            tooltip: AppStrings.mediaNext,
             onTap: onNext,
             enabled: state?.hasNext ?? false,
           ),
           const SizedBox(width: 8),
           _RoundButton(
             icon: (state?.muted ?? false) ? Icons.volume_off : Icons.volume_up,
-            tooltip: (state?.muted ?? false) ? '取消静音' : '静音',
+            tooltip: (state?.muted ?? false)
+                ? AppStrings.mediaUnmute
+                : AppStrings.mediaMute,
             onTap: onMute,
           ),
         ],

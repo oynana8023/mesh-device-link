@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
+import 'l10n/app_strings.dart';
 
 /// 连接状态徽标：在线 / 离线 + 通道类型 + 可选延迟。
 class ConnectionBadge extends StatelessWidget {
@@ -21,14 +22,7 @@ class ConnectionBadge extends StatelessWidget {
     return channel == ChannelMode.relay ? DSTheme.warning : DSTheme.mint;
   }
 
-  String get _label {
-    if (!online) return '离线';
-    return switch (channel) {
-      ChannelMode.lan => '局域网直连',
-      ChannelMode.relay => '中继转发',
-      ChannelMode.unknown => '已连接',
-    };
-  }
+  String get _label => channelBadgeLabel(channel, online: online);
 
   @override
   Widget build(BuildContext context) {

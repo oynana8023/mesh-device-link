@@ -33,4 +33,39 @@ void main() {
     expect(AppStrings.packetLossLabel('3.4'), '丢包 3.4%');
     expect(AppStrings.brightnessLabel('80'), '80% 亮度');
   });
+
+  test('告警级别 / 审计结果标签：每个枚举非空且不重复', () {
+    final alerts = AlertLevel.values.map(alertLevelLabel).toList();
+    expect(alerts.every((l) => l.trim().isNotEmpty), isTrue);
+    expect(alerts.toSet().length, alerts.length);
+
+    final results = AuditResult.values.map(auditResultLabel).toList();
+    expect(results.every((l) => l.trim().isNotEmpty), isTrue);
+    expect(results.toSet().length, results.length);
+  });
+
+  test('链路徽标：离线优先，在线按通道给出标签', () {
+    expect(channelBadgeLabel(ChannelMode.lan, online: false),
+        AppStrings.badgeOffline);
+    expect(channelBadgeLabel(ChannelMode.lan, online: true),
+        AppStrings.badgeLanDirect);
+    expect(channelBadgeLabel(ChannelMode.relay, online: true),
+        AppStrings.badgeRelayForward);
+    expect(channelBadgeLabel(ChannelMode.unknown, online: true),
+        AppStrings.badgeConnected);
+  });
+
+  test('审计动作：已知动作映射中文，未知动作原样返回', () {
+    expect(auditActionLabel('volumeSet'), '音量调节');
+    expect(auditActionLabel('pointerDrag'), '指针拖拽');
+    expect(auditActionLabel('unknownAction'), 'unknownAction');
+  });
+
+  test('媒体 / 文件 / 剪贴板空态常量非空', () {
+    expect(AppStrings.mediaTitleEmpty, isNotEmpty);
+    expect(AppStrings.mediaArtistEmpty, isNotEmpty);
+    expect(AppStrings.dirLabel, isNotEmpty);
+    expect(AppStrings.clipboardImage, isNotEmpty);
+    expect(AppStrings.kindOther, isNotEmpty);
+  });
 }

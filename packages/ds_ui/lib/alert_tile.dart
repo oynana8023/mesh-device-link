@@ -3,6 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
+import 'l10n/app_strings.dart';
 
 /// 告警事件条目。
 class AlertTile extends StatelessWidget {
@@ -19,11 +20,7 @@ class AlertTile extends StatelessWidget {
         AlertLevel.critical => DSTheme.danger,
       };
 
-  String get _levelLabel => switch (event.level) {
-        AlertLevel.info => '信息',
-        AlertLevel.warning => '警告',
-        AlertLevel.critical => '严重',
-      };
+  String get _levelLabel => alertLevelLabel(event.level);
 
   String _formatTime(int ms) {
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);

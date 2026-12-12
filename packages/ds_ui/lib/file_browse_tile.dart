@@ -3,6 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
+import 'l10n/app_strings.dart';
 
 /// 文件 / 目录浏览条目（只读互访）。
 class FileBrowseTile extends StatelessWidget {
@@ -34,7 +35,8 @@ class FileBrowseTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final icon = entry.isDir ? Icons.folder : _iconForMime(entry.mimeType);
-    final subtitle = entry.isDir ? '目录' : _formatTime(entry.modifiedAt);
+    final subtitle =
+        entry.isDir ? AppStrings.dirLabel : _formatTime(entry.modifiedAt);
 
     return GlassPanel(
       onTap: onTap,
