@@ -1485,10 +1485,10 @@ void main() {
     final channel =
         MethodChannel(channelName, const StandardMethodCodec(), messenger);
     final calls = <Map<String, Object?>>[];
-    String? invokedMethod;
+    final methods = <String>[];
     messenger.setMockMessageHandler(channelName, (message) async {
       final call = const StandardMethodCodec().decodeMethodCall(message);
-      invokedMethod = call.method;
+      methods.add(call.method);
       calls.add(
           (call.arguments as Map<Object?, Object?>).cast<String, Object?>());
       return null;
@@ -1512,7 +1512,7 @@ void main() {
     final speaker = _StubStreamChannel();
     repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
 
-    // source 会话（本机采集）：不参与回放桥接。
+    // source 会话（本机采集）：拉起原生采集循环，不参与回放桥接。
     await repo.startPeripheral(
       role: PeripheralRole.microphone,
       direction: PeripheralStreamDirection.source,
@@ -1526,9 +1526,11 @@ void main() {
     mic.emit(frame);
     await Future<void>.delayed(Duration.zero);
 
-    expect(calls.length, 1);
-    expect(invokedMethod, 'playAudioFrame');
-    expect(calls.first['payload'], equals(frame));
+    // 回放只对 sink 扬声器触发一次；source 采集走独立启动方法。
+    expect(methods.where((m) => m == 'playAudioFrame'), hasLength(1));
+    final playIdx = methods.indexOf('playAudioFrame');
+    expect(calls[playIdx]['payload'], equals(frame));
+    expect(methods, contains('startMicCapture'));
   });
 
   test('摄像头 sink 会话入站帧推原生渲染并携带视频规范', () async {

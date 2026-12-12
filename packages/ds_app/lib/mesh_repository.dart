@@ -547,6 +547,10 @@ class MeshRepository extends ChangeNotifier {
       for (final key in inflightKeys) _inFlight.remove(key);
     }
     _lastReceipt.remove(peerId);
+    for (final entry in _peripheralControllers.entries
+        .where((e) => e.key.startsWith('$peerId:'))) {
+      _nativeStopPeripheral(entry.value);
+    }
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
@@ -2046,6 +2050,50 @@ class MeshRepository extends ChangeNotifier {
     );
   }
 
+  /// 角色 → 本机采集（source）原生启动 / 停止方法名；无原生采集角色返回 null。
+  (String, String)? _sourceNativeMethods(PeripheralRole role) => switch (role) {
+        PeripheralRole.microphone => ('startMicCapture', 'stopMicCapture'),
+        PeripheralRole.camera => ('startCameraCapture', 'stopCameraCapture'),
+        PeripheralRole.extendedScreen => (
+            'startScreenCapture',
+            'stopScreenCapture'
+          ),
+        _ => null,
+      };
+
+  /// 角色 → 本机回放（sink）释放原生方法名；帧写入已在 `_wireSinkBridge` 处理。
+  String? _sinkStopNativeMethod(PeripheralRole role) => switch (role) {
+        PeripheralRole.speaker => 'stopSpeakerPlayback',
+        _ => null,
+      };
+
+  /// 会话进入采集态后拉起原生采集循环；非 source 或无原生采集静默忽略。
+  void _nativeStartSource(PeripheralStreamController controller) {
+    if (controller.session.direction != PeripheralStreamDirection.source) {
+      return;
+    }
+    final methods = _sourceNativeMethods(controller.session.role);
+    if (methods == null) return;
+    _platformBridge
+        ?.invokeMethod<Map<Object?, Object?>>(methods.$1, <String, dynamic>{
+      'spec': controller.session.spec?.toJson(),
+    }).catchError((_) => null);
+  }
+
+  /// 停止会话对应的原生侧车：source 停采集，sink 释放回放轨道；缺失静默忽略。
+  void _nativeStopPeripheral(PeripheralStreamController controller) {
+    final source = _sourceNativeMethods(controller.session.role);
+    if (controller.session.direction == PeripheralStreamDirection.source &&
+        source != null) {
+      _platformBridge?.invokeMethod<bool>(source.$2).catchError((_) => null);
+      return;
+    }
+    final sinkStop = _sinkStopNativeMethod(controller.session.role);
+    if (sinkStop != null) {
+      _platformBridge?.invokeMethod<bool>(sinkStop).catchError((_) => null);
+    }
+  }
+
   /// sink 会话：订阅通道入站帧，按角色推给原生回放 / 渲染桥接。
   /// 原生未实现 / 桥接缺失时静默忽略，不伪造播放成功。
   void _wireSinkBridge(String key, StreamChannel channel) {
@@ -2175,7 +2223,9 @@ class MeshRepository extends ChangeNotifier {
   /// 同意一条入站外设会话（本地决策）；真实采集 / 播放由侧车激活。
   void acceptInboundPeripheral(String peerId, PeripheralRole role) {
     final key = _peripheralKey(peerId, role);
-    _peripheralControllers[key]?.acceptInbound();
+    final controller = _peripheralControllers[key];
+    controller?.acceptInbound();
+    if (controller != null) _nativeStartSource(controller);
     final channel = _streamChannels[key];
     if (channel != null) _wireSinkBridge(key, channel);
     _notify();
@@ -2188,6 +2238,7 @@ class MeshRepository extends ChangeNotifier {
     String? reason,
   ]) async {
     final controller = _peripheralControllers[_peripheralKey(peerId, role)];
+    if (controller != null) _nativeStopPeripheral(controller);
     controller?.rejectInbound(reason);
     if (controller != null) {
       await sendCommand(peerId, DeviceCommand.peripheralStop, {
@@ -2248,6 +2299,7 @@ class MeshRepository extends ChangeNotifier {
 
     if (receipt.success) {
       controller.activate();
+      _nativeStartSource(controller);
     } else {
       controller.fail(receipt.message ?? '外设启动失败');
     }
@@ -2279,6 +2331,7 @@ class MeshRepository extends ChangeNotifier {
 
     for (final entry in toStop) {
       final controller = _peripheralControllers.remove(entry.key)!;
+      _nativeStopPeripheral(controller);
       controller.stop('用户停止串流');
       await _detachStreamChannel(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
@@ -2306,6 +2359,9 @@ class MeshRepository extends ChangeNotifier {
     _inFlightByPeer.clear();
     _lastReceipt.clear();
     _lastAlertAt.clear();
+    for (final entry in _peripheralControllers.entries) {
+      _nativeStopPeripheral(entry.value);
+    }
     _peripheralControllers.clear();
     for (final key in _streamChannels.keys.toList()) {
       unawaited(_detachStreamChannel(key));
