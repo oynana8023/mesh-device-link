@@ -11,6 +11,7 @@ import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
 import 'error_reporting.dart';
 import 'audit/audit_log.dart';
+import 'device_state/device_state_store.dart';
 import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
@@ -229,6 +230,7 @@ class MeshRepository extends ChangeNotifier {
   final Map<String, List<BluetoothDevice>> _bluetooth = {};
   final List<AlertEvent> _alerts = [];
   final AuditLog _auditLog = AuditLog();
+  final DeviceStateStore _stateStore = DeviceStateStore();
   final List<FileTransferTask> _transfers = [];
   final Map<String, DirListing> _dirs = {};
 
@@ -236,11 +238,7 @@ class MeshRepository extends ChangeNotifier {
   final Map<String, TelemetryHistoryBuffer> _history = {};
   final List<ClipboardEntry> _clipboard = [];
   final List<DeviceNotification> _notifications = [];
-  final Map<String, List<DisplayInfo>> _displays = {};
-  final Map<String, MediaState> _media = {};
-  final Map<String, SystemSummary> _summary = {};
   final List<QuickAction> _quickActions = [];
-  final Map<String, int> _latencyMs = {};
 
   Timer? _localTimer;
   Timer? _relayTimer;
@@ -338,11 +336,10 @@ class MeshRepository extends ChangeNotifier {
   List<DeviceNotification> get notifications =>
       List.unmodifiable(_notifications);
   List<QuickAction> get quickActions => List.unmodifiable(_quickActions);
-  List<DisplayInfo> displaysOf(String peerId) =>
-      List.unmodifiable(_displays[peerId] ?? const []);
-  MediaState? mediaOf(String peerId) => _media[peerId];
-  SystemSummary? summaryOf(String peerId) => _summary[peerId];
-  int? latencyOf(String peerId) => _latencyMs[peerId];
+  List<DisplayInfo> displaysOf(String peerId) => _stateStore.displaysOf(peerId);
+  MediaState? mediaOf(String peerId) => _stateStore.mediaOf(peerId);
+  SystemSummary? summaryOf(String peerId) => _stateStore.summaryOf(peerId);
+  int? latencyOf(String peerId) => _stateStore.latencyOf(peerId);
 
   /// 取某指标键在某对端的历史序列。
   HistorySeries seriesOf(String peerId, String key) =>
@@ -577,10 +574,7 @@ class MeshRepository extends ChangeNotifier {
     _bluetooth.remove(peerId);
     _dirs.remove(peerId);
     _history.remove(peerId);
-    _displays.remove(peerId);
-    _media.remove(peerId);
-    _summary.remove(peerId);
-    _latencyMs.remove(peerId);
+    _stateStore.removePeer(peerId);
     final inflightKeys = _inFlightByPeer.remove(peerId);
     if (inflightKeys != null) {
       for (final key in inflightKeys) _inFlight.remove(key);
@@ -842,17 +836,17 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void replaceDisplays(String peerId, List<DisplayInfo> displays) {
-    _displays[peerId] = displays;
+    _stateStore.replaceDisplays(peerId, displays);
     _notify();
   }
 
   void replaceMedia(String peerId, MediaState state) {
-    _media[peerId] = state;
+    _stateStore.replaceMedia(peerId, state);
     _notify();
   }
 
   void replaceSummary(String peerId, SystemSummary summary) {
-    _summary[peerId] = summary;
+    _stateStore.replaceSummary(peerId, summary);
     _notify();
   }
 
@@ -955,7 +949,7 @@ class MeshRepository extends ChangeNotifier {
 
   /// 记录到某对端的最新往返延迟（毫秒）；未知为 null。
   void setLatency(String peerId, int latencyMs) {
-    _latencyMs[peerId] = latencyMs;
+    _stateStore.setLatency(peerId, latencyMs);
     _notify();
   }
 
