@@ -40,6 +40,9 @@ class PeripheralCard extends StatelessWidget {
   /// 会话错误信息；无错误为 null。
   final String? errorMessage;
 
+  /// 禁用原因文案；未提供时按角色默认"当前设备不支持"。
+  final String? disabledHint;
+
   final ValueChanged<bool>? onToggle;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
@@ -53,6 +56,7 @@ class PeripheralCard extends StatelessWidget {
     this.state,
     this.quality,
     this.errorMessage,
+    this.disabledHint,
     this.onToggle,
     this.onAccept,
     this.onReject,
@@ -73,7 +77,10 @@ class PeripheralCard extends StatelessWidget {
         return (errorMessage ?? '会话出错', DSTheme.danger);
       case PeripheralStreamState.idle:
       case null:
-        return (available ? '设备可用' : '当前设备不支持', DSTheme.textSecondary);
+        return (
+          available ? '设备可用' : (disabledHint ?? '当前设备不支持'),
+          DSTheme.textSecondary
+        );
     }
   }
 

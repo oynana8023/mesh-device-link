@@ -335,6 +335,10 @@ List<Widget> _peripheralSection(
     final declared =
         repository.localCapability?.peripheralRoles.contains(role) ?? false;
     final available = declared && peerId != null;
+    // 区分禁用原因：未选对端 → 先选设备；已连但角色管线未接通 → 如实标注，
+    // 避免误读为连接问题。
+    final disabledHint =
+        peerId == null ? '选择对端设备后可用' : (declared ? null : '该外设管线尚未接通');
     final session =
         peerId == null ? null : repository.peripheralSessionOf(peerId, role);
     final active = session?.isActive ?? false;
@@ -348,6 +352,7 @@ List<Widget> _peripheralSection(
       state: session?.state,
       quality: quality,
       errorMessage: session?.errorMessage,
+      disabledHint: disabledHint,
       onAccept: pending
           ? () => repository.acceptInboundPeripheral(peerId!, role)
           : null,
@@ -1276,7 +1281,6 @@ class PairingDialog extends StatefulWidget {
 }
 
 class _PairingDialogState extends State<PairingDialog> {
-  final _invited = <String>{};
   final _manualController = TextEditingController();
 
   @override
@@ -1289,7 +1293,7 @@ class _PairingDialogState extends State<PairingDialog> {
     final delivered = await widget.repository.sendPairingInvite(peerId);
     if (!mounted) return;
     if (delivered) {
-      setState(() => _invited.add(peerId));
+      setState(() {});
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('无可用控制通道：仅局域网发现，需连接中继或直连后才能配对')),
@@ -1311,136 +1315,155 @@ class _PairingDialogState extends State<PairingDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final peers = widget.repository.peers;
-    final channelAvailable = widget.repository.hasControlChannel;
-    return AlertDialog(
-      title: const Text('配对设备'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('选择在线设备发起邀请：'),
-          const SizedBox(height: 8),
-          if (!channelAvailable)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                '当前仅局域网发现，未连接中继或直连通道，暂不能发起配对。',
-                style: TextStyle(color: DSTheme.textSecondary),
-              ),
-            ),
-          if (peers.isEmpty)
-            const Text('暂无在线设备，等待局域网 / 中继发现…',
-                style: TextStyle(color: DSTheme.textSecondary))
-          else
-            ...peers.map((session) {
-              final peer = session.device;
-              final invited = _invited.contains(peer.deviceId);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Icon(Icons.devices,
-                        color: session.online
-                            ? DSTheme.success
-                            : DSTheme.textSecondary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(peer.info.displayName,
-                              style: theme.textTheme.titleMedium),
-                          Text(_deviceTypeLabel(peer.info.type),
-                              style: theme.textTheme.labelSmall),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: (!channelAvailable || invited)
-                          ? null
-                          : () => _invite(peer.deviceId),
-                      child: Text(
-                          channelAvailable ? (invited ? '已邀请' : '邀请') : '不可用'),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          const SizedBox(height: 12),
-          if (widget.repository.lanStatus != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                widget.repository.lanStatus!,
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: DSTheme.textSecondary),
-              ),
-            ),
-          if (widget.repository.localNetworkPermissionNote != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                widget.repository.localNetworkPermissionNote!,
-                style:
-                    theme.textTheme.labelSmall?.copyWith(color: DSTheme.danger),
-              ),
-            ),
-          if (widget.repository.localLanAddresses.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                '本机地址：${widget.repository.localLanAddresses.join('、')}',
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: DSTheme.textSecondary),
-              ),
-            ),
-          if (widget.repository.lanBroadcastError != null ||
-              widget.repository.lanMulticastError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                '发现报文发送受限：${[
-                  widget.repository.lanBroadcastError,
-                  widget.repository.lanMulticastError,
-                ].where((e) => e != null).join('；')}，'
-                '请确认两台同网段，或用下方手动直连。',
-                style:
-                    theme.textTheme.labelSmall?.copyWith(color: DSTheme.danger),
-              ),
-            ),
-          Text('手动直连（自动发现失败时）', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
-          Row(
+    return ListenableBuilder(
+      listenable: widget.repository,
+      builder: (context, _) {
+        final peers = widget.repository.peers;
+        final channelAvailable = widget.repository.hasControlChannel;
+        return AlertDialog(
+          title: const Text('配对设备'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _manualController,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    hintText: '192.168.1.20:37022',
-                    isDense: true,
+              const Text('选择在线设备发起邀请：'),
+              const SizedBox(height: 8),
+              if (!channelAvailable)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '当前仅局域网发现，未连接中继或直连通道，暂不能发起配对。',
+                    style: TextStyle(color: DSTheme.textSecondary),
                   ),
-                  onSubmitted: (_) => _connectManual(),
                 ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _connectManual,
-                child: const Text('连接'),
+              if (peers.isEmpty)
+                const Text('暂无在线设备，等待局域网 / 中继发现…',
+                    style: TextStyle(color: DSTheme.textSecondary))
+              else
+                ...peers.map((session) {
+                  final peer = session.device;
+                  final outgoing =
+                      widget.repository.outgoingStatusOf(peer.deviceId);
+                  final (label, color, canInvite) = switch (outgoing) {
+                    PairingStatus.pending => ('等待确认', DSTheme.warning, false),
+                    PairingStatus.accepted => ('已接受', DSTheme.success, false),
+                    PairingStatus.declined => ('已拒绝', DSTheme.danger, false),
+                    PairingStatus.expired => (
+                        '已过期',
+                        DSTheme.textSecondary,
+                        false
+                      ),
+                    null => ('邀请', DSTheme.textPrimary, true),
+                  };
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.devices,
+                            color: session.online
+                                ? DSTheme.success
+                                : DSTheme.textSecondary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(peer.info.displayName,
+                                  style: theme.textTheme.titleMedium),
+                              Text(_deviceTypeLabel(peer.info.type),
+                                  style: theme.textTheme.labelSmall),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: (!channelAvailable || !canInvite)
+                              ? null
+                              : () => _invite(peer.deviceId),
+                          child: Text(
+                            channelAvailable ? label : '不可用',
+                            style: TextStyle(color: color),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              const SizedBox(height: 12),
+              if (widget.repository.lanStatus != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    widget.repository.lanStatus!,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.textSecondary),
+                  ),
+                ),
+              if (widget.repository.localNetworkPermissionNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    widget.repository.localNetworkPermissionNote!,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.danger),
+                  ),
+                ),
+              if (widget.repository.localLanAddresses.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '本机地址：${widget.repository.localLanAddresses.join('、')}',
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.textSecondary),
+                  ),
+                ),
+              if (widget.repository.lanBroadcastError != null ||
+                  widget.repository.lanMulticastError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '发现报文发送受限：${[
+                      widget.repository.lanBroadcastError,
+                      widget.repository.lanMulticastError,
+                    ].where((e) => e != null).join('；')}，'
+                    '请确认两台同网段，或用下方手动直连。',
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.danger),
+                  ),
+                ),
+              Text('手动直连（自动发现失败时）', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _manualController,
+                      keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        hintText: '192.168.1.20:37022',
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => _connectManual(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _connectManual,
+                    child: const Text('连接'),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -907,6 +907,52 @@ void main() {
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
   });
 
+  test('本机发出邀请回显等待确认/已接受/已拒绝，解绑后清理', () async {
+    final channel =
+        RelayChannel(deviceId: 'local', sender: (_, __, ___) async {});
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+
+    await repo.sendPairingInvite('p1');
+    expect(repo.outgoingStatusOf('p1'), PairingStatus.pending);
+    expect(repo.outgoingStatusOf('p2'), isNull);
+
+    // 对端接受：纳入网格并回显已接受。
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'pair-x',
+        peerId: 'p1',
+        displayName: 'p1',
+        deviceType: DeviceType.android,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        status: PairingStatus.accepted,
+      ).toJson(),
+    });
+    expect(repo.outgoingStatusOf('p1'), PairingStatus.accepted);
+    expect(repo.peers.map((p) => p.device.deviceId), contains('p1'));
+
+    // 另一台拒绝：回显已拒绝。
+    await repo.sendPairingInvite('p2');
+    await repo.handleInboxMessage({
+      'from': 'p2',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'pair-y',
+        peerId: 'p2',
+        displayName: 'p2',
+        deviceType: DeviceType.windows,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        status: PairingStatus.declined,
+      ).toJson(),
+    });
+    expect(repo.outgoingStatusOf('p2'), PairingStatus.declined);
+
+    // 解绑后发出记录一并清理。
+    repo.removePeer('p1');
+    expect(repo.outgoingStatusOf('p1'), isNull);
+  });
+
   test('无控制通道时邀请返回 false 并记失败审计，不假投递', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     expect(repo.hasControlChannel, false);

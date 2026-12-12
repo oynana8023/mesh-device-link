@@ -39,6 +39,7 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final info = context.responsive(repo.platform);
+    final pendingCount = repo.pendingPairings.length;
 
     final body = Focus(
       autofocus: true,
@@ -55,11 +56,24 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
       ),
     );
 
+    // 有待确认配对邀请时，在非设备页顶部给出提示条并可跳转；设备页导航项带角标，
+    // 避免对端发来邀请却停留在概览页"没动静"。
+    final hostedBody = Column(
+      children: [
+        if (pendingCount > 0 && _index != 1)
+          _PendingPairingBanner(
+            count: pendingCount,
+            onTap: () => setState(() => _index = 1),
+          ),
+        Expanded(child: body),
+      ],
+    );
+
     // 订阅仓库：对端上线 / 遥测 / 回执 / 告警等变更驱动骨架重建，避免界面停留在
     // 首次快照。仓库未注入监听者时，上层通知不会刷新任何视图（卡屏观感）。
     return ListenableBuilder(
       listenable: repo,
-      builder: (context, _) => _navigationBody(context, info, body),
+      builder: (context, _) => _navigationBody(context, info, hostedBody),
     );
   }
 
@@ -74,11 +88,11 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
             selectedIndex: _index,
             onDestinationSelected: (i) => setState(() => _index = i),
             destinations: [
-              for (final d in _destinations)
+              for (var i = 0; i < _destinations.length; i++)
                 NavigationDestination(
-                  icon: Icon(d.icon),
-                  selectedIcon: Icon(d.selectedIcon),
-                  label: d.label,
+                  icon: _navIcon(i, _destinations[i]),
+                  selectedIcon: _navIcon(i, _destinations[i], selected: true),
+                  label: _destinations[i].label,
                 ),
             ],
           ),
@@ -98,11 +112,12 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
                   selectedIndex: _index,
                   onDestinationSelected: (i) => setState(() => _index = i),
                   destinations: [
-                    for (final d in _destinations)
+                    for (var i = 0; i < _destinations.length; i++)
                       NavigationRailDestination(
-                        icon: Icon(d.icon),
-                        selectedIcon: Icon(d.selectedIcon),
-                        label: Text(d.label),
+                        icon: _navIcon(i, _destinations[i]),
+                        selectedIcon:
+                            _navIcon(i, _destinations[i], selected: true),
+                        label: Text(_destinations[i].label),
                       ),
                   ],
                 ),
@@ -113,6 +128,14 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
           ),
         );
     }
+  }
+
+  /// 导航项图标：设备页（index 1）有待确认邀请时叠加数量角标。
+  Widget _navIcon(int index, _NavItem d, {bool selected = false}) {
+    final badge = index == 1 ? widget.repository.pendingPairings.length : 0;
+    final icon = Icon(selected ? d.selectedIcon : d.icon);
+    if (badge <= 0) return icon;
+    return Badge(label: Text('$badge'), child: icon);
   }
 
   /// 桌面端数字键 1–5 直接切换导航页；其余按键透传。
@@ -148,4 +171,40 @@ class _NavItem {
   final String label;
 
   const _NavItem(this.icon, this.selectedIcon, this.label);
+}
+
+/// 待确认配对邀请提示条：非设备页顶部展示，点击跳转设备页处理。
+class _PendingPairingBanner extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _PendingPairingBanner({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: DSTheme.warning.withValues(alpha: 0.12),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(Icons.person_add, size: 20, color: DSTheme.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  count == 1 ? '有 1 台设备请求配对，点击去确认' : '有 $count 台设备请求配对，点击去确认',
+                  style: theme.textTheme.labelMedium
+                      ?.copyWith(color: DSTheme.warning),
+                ),
+              ),
+              const Icon(Icons.chevron_right, size: 20, color: DSTheme.warning),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

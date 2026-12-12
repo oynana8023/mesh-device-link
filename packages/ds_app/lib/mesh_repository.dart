@@ -175,6 +175,21 @@ class MeshRepository extends ChangeNotifier {
   List<PairingRequest> get pendingPairings =>
       List.unmodifiable(_pendingPairings);
 
+  /// 本机主动发出、等待对端回执的配对邀请（含已接受 / 已拒绝终态，供界面回显）。
+  final List<PairingRequest> _outgoingPairings = [];
+  List<PairingRequest> get outgoingPairings =>
+      List.unmodifiable(_outgoingPairings);
+
+  /// 查询本机向某对端发出的邀请状态；无记录返回 null。
+  PairingStatus? outgoingStatusOf(String peerId) {
+    final match = _outgoingPairings
+        .where((r) => r.peerId == peerId)
+        .toList(growable: false);
+    if (match.isEmpty) return null;
+    match.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return match.first.status;
+  }
+
   /// 当前选中查看 / 控制的对端设备 ID；为空时概览退化为本机空态。
   String? _selectedPeerId;
   String? get selectedPeerId => _selectedPeerId;
@@ -555,6 +570,7 @@ class MeshRepository extends ChangeNotifier {
     _lastAlertAt.removeWhere((k, _) => k.startsWith('$peerId:'));
     // 清理仍指向该设备的待确认配对邀请，避免解绑后残留可响应条目。
     _pendingPairings.removeWhere((r) => r.peerId == peerId);
+    _outgoingPairings.removeWhere((r) => r.peerId == peerId);
     if (_selectedPeerId == peerId) _selectedPeerId = null;
     _notify();
   }
@@ -688,6 +704,10 @@ class MeshRepository extends ChangeNotifier {
       MeshMessageKind.pairing,
       request.toJson(),
     );
+    // 登记本机发出邀请，供界面回显"等待确认 / 已接受 / 已拒绝"；
+    // 同一对端重复发起按最新一条覆盖旧记录。
+    _outgoingPairings.removeWhere((r) => r.peerId == peerId);
+    _outgoingPairings.add(request);
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
       actorDeviceId: localDeviceId,
@@ -1012,7 +1032,10 @@ class MeshRepository extends ChangeNotifier {
   /// 待确认配对邀请的最长等待时间；超时未响应则自动清理，避免长期挂起。
   static const Duration _pairingTtl = Duration(seconds: 60);
 
-  /// 清理超过 TTL 仍处于 pending 状态的配对邀请。
+  /// 本机发出邀请终态（已接受 / 已拒绝）的回显保留时长。
+  static const Duration _outgoingFinalTtl = Duration(minutes: 5);
+
+  /// 清理超过 TTL 仍处于 pending 状态的配对邀请；发出表终态按更宽时限清理。
   void _pruneExpiredPairings(int now) {
     final expired = _pendingPairings
         .where((r) =>
@@ -1020,9 +1043,16 @@ class MeshRepository extends ChangeNotifier {
             now - r.createdAt > _pairingTtl.inMilliseconds)
         .map((r) => r.requestId)
         .toSet();
-    if (expired.isEmpty) return;
-    _pendingPairings.removeWhere((r) => expired.contains(r.requestId));
-    _notify();
+    if (expired.isNotEmpty) {
+      _pendingPairings.removeWhere((r) => expired.contains(r.requestId));
+    }
+    _outgoingPairings.removeWhere((r) {
+      final ttl = r.status == PairingStatus.pending
+          ? _pairingTtl.inMilliseconds
+          : _outgoingFinalTtl.inMilliseconds;
+      return now - r.createdAt > ttl;
+    });
+    if (expired.isNotEmpty || _outgoingPairings.isNotEmpty) _notify();
   }
 
   void _capList<T>(List<T> list, int max) {
@@ -1751,14 +1781,24 @@ class MeshRepository extends ChangeNotifier {
         // 对端接受了本机邀请：以 basic 权限纳入网格。
         _adoptPeer(request);
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
+        _markOutgoing(request, PairingStatus.accepted);
         _notify();
       case PairingStatus.declined:
         // 对端拒绝：清理本机对应邀请记录。
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
+        _markOutgoing(request, PairingStatus.declined);
         _notify();
       default:
         break;
     }
+  }
+
+  /// 更新本机发出邀请的回执状态（按 requestId 匹配，回退 peerId）。
+  void _markOutgoing(PairingRequest req, PairingStatus status) {
+    final idx = _outgoingPairings.indexWhere(
+        (r) => r.requestId == req.requestId || r.peerId == req.peerId);
+    if (idx < 0) return;
+    _outgoingPairings[idx] = _outgoingPairings[idx].copyWith(status: status);
   }
 
   void _handleCapability(String from, Map<String, dynamic> payload) {
