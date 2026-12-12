@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 107、relay 15；analyze 0 issue。
+> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 108、relay 15；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -305,8 +305,10 @@
 - **F-03.1（commit `14e9715`）**：新增 `ds_ui/lib/l10n/app_strings.dart`，`AppStrings` 通用/外设/显示器/趋势常量与模板函数，`permissionLabel`、`peripheralRoleLabel` 集中于此；`ds_ui.dart` 统一导出；权限面板、外设卡片、显示器、趋势曲线四组件改引集中层。
 - **F-03.2（commit `d346517`）**：告警级别、审计动作/结果/通道、链路徽标、媒体控制、快捷动作预设、文件/剪贴板/外设空态全部迁入集中层；`auditActionLabel`、`alertLevelLabel`、`auditResultLabel`、`channelBadgeLabel` 落于文案层。`app_strings_test.dart` 扩充至 9 条，ds_ui 测试 10 → 18。
 - **F-03.3（commit `980389d`）**：新增 `ds_app/lib/l10n/app_strings.dart`，集中视图层导航/配对邀请/卸载/中继/对话框/手动直连/快捷动作/空态/设置分组/链路状态文案与模板函数，枚举映射 `bluetoothKindLabel`/`deviceTypeLabel`/`transferStatusLabel`/`featureLabel`/`quickActionKindLabel`/`pairingStatusLabel`；`mesh_pages`/`mesh_home`/`touchpad_screen` 改引集中层，`ds_app.dart` 导出 l10n。补 `app_strings_test.dart` 5 条（枚举非空不重复、模板拼接、关键常量非空），ds_app 测试 102 → 107。
-- **F-03.3b（待跟进）**：`mesh_repository.dart` 内中文多为审计 action 名、协议错误提示与内部日志，需区分「用户可见反馈文案」与「内部日志/协议错误码」后分批迁移，不并入展示文案层。
-- **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验；协议/日志层中文错误码不属展示文案，单列。
+- **F-03.3b（commit `de10efb`）**：`mesh_repository.dart` 内静态、无参数的上屏文案迁入集中层——本机回落、链路断开、配对锁定、权限未授予、命令回执兜底（通道不可用/未注册/执行失败/未实现/超时/非输入类）、卸载回执（未落地/已调起/通道不可用/触发失败）、外设与对端可达性提示、5 条告警阈值、5 条链路诊断。补 `app_strings_test.dart` 一组兜底/告警/诊断非空断言，ds_app 测试 107 → 108。
+- **F-03.3b-2（待跟进，模板类）**：带参数的审计摘要/回执模板（含 `$peerId`/`$permission`/`$kind`/`$e`/命令名等，如「无可用控制通道…」「未授予 $permission，拒绝接收 $kind」「执行异常：$e」）需在 l10n 补模板函数后迁移，不并入静态常量层。
+- **保留不迁（内部/协议层）**：会话停止 `stop(reason)` 为内部日志原因不上屏；`contains('失败'/'异常'/'错误')` 为错误态判定关键字；协议错误码 `code`/`errorCode`/`channel` 标识属协议值，均不属展示文案。
+- **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
