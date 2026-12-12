@@ -63,6 +63,50 @@ void main() {
       expect(c.state, PeripheralStreamState.error);
       expect(c.session.errorMessage, '初始化失败');
     });
+
+    test('断线累计重连次数，恢复后归零；仅 reconnecting 可恢复', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.negotiate();
+      c.activate();
+
+      c.reconnect();
+      expect(c.state, PeripheralStreamState.reconnecting);
+      expect(c.session.reconnectAttempts, 1);
+      expect(c.session.lastDisconnectedAt, isNotNull);
+
+      c.reconnect();
+      expect(c.session.reconnectAttempts, 2);
+
+      c.restore();
+      expect(c.state, PeripheralStreamState.active);
+      expect(c.session.reconnectAttempts, 0);
+      expect(c.session.lastDisconnectedAt, isNull);
+    });
+
+    test('终态会话不被重连 / 恢复翻转', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.negotiate();
+      c.stop('对端离开');
+      c.reconnect();
+      expect(c.state, PeripheralStreamState.stopped);
+      c.restore();
+      expect(c.state, PeripheralStreamState.stopped);
+    });
+
+    test('非重连态调 restore 不翻转状态', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.restore();
+      expect(c.state, PeripheralStreamState.idle);
+    });
   });
 
   group('AudioStreamSpec 序列化与兜底', () {
