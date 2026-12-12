@@ -1,0 +1,230 @@
+/// 集中文案层（F-03.3）：ds_app 视图层专属文案与枚举映射。
+///
+/// 通用按钮与通道标签复用 `ds_ui` 的 `AppStrings`；本层只放双端视图专属内容。
+library app_strings;
+
+import 'package:ds_protocol/ds_protocol.dart';
+
+/// 视图层常量文案与模板。
+abstract final class AppStrings {
+  // ---- 底部导航 ----
+
+  static const navOverview = '概览';
+  static const navDevices = '设备';
+  static const navFiles = '文件';
+  static const navAlerts = '告警';
+  static const navSettings = '设置';
+
+  /// 待确认配对邀请横幅：{count} 台设备请求配对，点击去确认。
+  static String pendingPairingBanner(int count) => '有 $count 台设备请求配对，点击去确认';
+
+  // ---- 配对邀请 / 移除设备 ----
+
+  /// 邀请标题：{name} 请求加入网格。
+  static String pairInviteTitle(String name) => '$name 请求加入网格';
+  static const pairInviteHint = '配对后默认仅允许查看遥测';
+
+  static const removePeerTitle = '解除配对';
+  static const actionRemove = '移除';
+  static String removePeerConfirm(String name) =>
+      '确定要移除设备「$name」吗？移除后需重新配对才能连接。';
+
+  // ---- 卸载 ----
+
+  static const uninstallTitle = '卸载应用';
+  static const uninstallSubtitleUnavailable = '当前暂不可用';
+  static const uninstallSubtitleDesc = '移除应用、配置与配对记录';
+  static const uninstallButton = '卸载';
+  static const uninstallConfirmTitle = '卸载 DeviceMesh？';
+  static const uninstallConfirmDesc = '将移除应用本体、本地配置与本机保存的配对记录。确认后调起系统卸载流程。';
+  static const uninstallUnavailable = '卸载暂不可用';
+  static const uninstallConfirmButton = '确认卸载';
+
+  // ---- 中继 / 信令 ----
+
+  static const relayTitle = '中继 / 信令服务';
+  static const relayHint = '留空仅走局域网发现';
+  static const relayUrlHint = 'http://192.168.1.10:8760';
+  static const relayTokenLabel = '中继鉴权 Token（可选）';
+  static const relayTokenHint = '服务端启用密钥时填写';
+
+  // ---- 配对设备对话框 ----
+
+  static const pairDialogTitle = '配对设备';
+  static const pairDialogPrompt = '选择在线设备发起邀请：';
+  static const pairDialogNoChannel = '当前仅局域网发现，未连接中继或直连通道，暂不能发起配对。';
+  static const pairDialogEmpty = '暂无在线设备，等待局域网 / 中继发现…';
+  static const inviteAction = '邀请';
+  static const pairNoChannelSnack = '无可用控制通道：仅局域网发现，需连接中继或直连后才能配对';
+
+  static const manualConnectTitle = '手动直连（自动发现失败时）';
+  static const manualConnectHint = '192.168.1.20:37022';
+  static const manualConnectOk = '已发起直连，等待对端响应…';
+  static const manualConnectError = '地址格式应为 IP:端口，例如 192.168.1.20:37022';
+  static const noLanAdapter = '未检测到可用局域网网卡：当前可能仅有移动数据或未连 WiFi，'
+      '无法广播发现；可在下方手动直连。';
+  static String localAddresses(String addresses) => '本机地址：$addresses';
+  static String broadcastLimited(String errors) =>
+      '发现报文发送受限：$errors，请确认两台同网段，或用下方手动直连。';
+
+  static const actionConnect = '连接';
+  static const actionClose = '关闭';
+  static const deviceConnected = '已连接';
+  static const deviceDisconnected = '未连接';
+
+  // ---- 快捷动作 ----
+
+  static const quickActionTitle = '管理快捷动作';
+  static const quickActionEmpty = '暂无自定义动作，在下方添加';
+  static const quickActionDelete = '删除';
+  static const quickNameLabel = '名称';
+  static const quickNameHint = '如：打开音乐应用';
+  static const quickKindLabel = '类型';
+  static const quickKeyLabel = '主键';
+  static const quickKeyHint = '如 c、tab、d、enter';
+  static const quickTargetApp = '应用 / 路径';
+  static const quickTargetUrl = '网址';
+  static const quickTargetCommand = '命令 / 脚本';
+  static const quickTargetShortcut = '目标';
+  static const actionAdd = '添加';
+
+  // ---- 空态 ----
+
+  static const emptyProcess = '暂无进程数据';
+  static const emptyBluetooth = '暂无已连接的蓝牙设备';
+  static const emptyDisplay = '暂无显示器信息';
+  static const emptyTrend = '暂无趋势数据';
+  static const emptyDir = '暂无目录内容';
+  static const emptyTransfer = '暂无文件传输任务';
+  static const emptyClipboard = '暂无剪贴板内容';
+  static const emptyAlerts = '暂无告警事件';
+  static const emptyAudit = '暂无跨设备操作记录';
+  static const emptyTelemetry = '暂无遥测数据';
+  static const telemetryPeerNoMetric = '对端暂无可读指标';
+  static const telemetryNotReceived = '已连接，尚未收到对端遥测';
+
+  // ---- 设置分组 ----
+
+  static const sectionGeneral = '通用';
+  static const sectionProcess = '后台进程';
+  static const sectionBluetooth = '蓝牙外设';
+  static const sectionDisplay = '显示器';
+  static const sectionTrend = '趋势';
+  static const sectionMedia = '媒体';
+  static const settingAutoStart = '开机自动启动';
+  static const settingAutoStartSub = '暂未接入';
+  static const settingTelemetryShare = '遥测共享';
+  static const settingDiscoverable = '局域网可发现';
+  static const settingClipboardSync = '剪贴板同步';
+  static const settingNotifySync = '通知流转';
+  static const sectionMaintain = '维护';
+  static const sectionPeripheral = '外设复用';
+  static const sectionDir = '共享目录（只读）';
+  static const sectionTransfer = '传输任务';
+  static const sectionClipboard = '剪贴板';
+  static const sectionNotify = '设备通知';
+  static const sectionAlert = '告警事件';
+  static const sectionAudit = '操作记录';
+
+  // ---- 外设 / 触摸板 / 导航 ----
+
+  static const fallbackName = '设备';
+  static const touchpadMode = '触摸板模式';
+  static const touchpadAreaHint = '滑动控制指针 · 点按左键\n右键点按 · 滚轮滚动';
+  static const portraitHint = '触摸板模式建议横屏使用，横屏下触控区与控制列左右铺开。';
+  static const peripheralSelectHint = '选择对端设备后可用';
+  static const peripheralNotReady = '该外设管线尚未接通';
+  static const quickActionSection = '快捷动作';
+  static const quickActionSectionTooltip = '管理自定义动作';
+  static const devicesTab = '设备';
+  static const pairTooltip = '配对 / 手动加入';
+  static const unavailable = '不可用';
+
+  // ---- 通用按钮 ----
+
+  static const cancel = '取消';
+  static const reject = '拒绝';
+  static const accept = '接受';
+  static const retry = '重试';
+
+  // ---- 回执 / 空提醒 ----
+
+  static const receiptSuccess = '最近操作成功';
+  static const receiptFail = '操作失败';
+  static const emptyRemind = '暂无提醒';
+
+  // ---- 链路状态 ----
+
+  static const linkCollectingLocal = '正在采集本机数据…';
+  static const linkEstablishing = '正在建立链路…';
+  static const linkOnline = '链路在线';
+  static const linkOffline = '离线，等待自动重连';
+  static const linkFail = '连接失败';
+  static const linkIdle = '未连接';
+
+  // ---- 运行时长 ----
+
+  static String runtimeMinutes(int minutes) => '运行 $minutes 分钟';
+  static String runtimeHours(int hours, int rest) => '运行 $hours 小时 $rest 分';
+
+  // ---- 审计回落 ----
+
+  static const unknownDevice = '未知设备';
+  static const selfLabel = '本机';
+  static String idEllipsis(String id) => '${id.substring(0, 8)}…';
+}
+
+/// 蓝牙类型中文标签。
+String bluetoothKindLabel(BluetoothKind kind) => switch (kind) {
+      BluetoothKind.headset => '耳机',
+      BluetoothKind.speaker => '音箱',
+      BluetoothKind.input => '输入设备',
+      BluetoothKind.other => '其他',
+      BluetoothKind.unknown => '未知',
+    };
+
+/// 设备类型中文标签。
+String deviceTypeLabel(DeviceType type) => switch (type) {
+      DeviceType.windows => 'Windows 电脑',
+      DeviceType.android => 'Android 手机',
+      DeviceType.unknown => '未知设备',
+    };
+
+/// 传输任务状态中文标签。
+String transferStatusLabel(TransferStatus status) => switch (status) {
+      TransferStatus.queued => '排队中',
+      TransferStatus.transferring => '传输中',
+      TransferStatus.paused => '已暂停',
+      TransferStatus.done => '已完成',
+      TransferStatus.failed => '失败',
+      TransferStatus.canceled => '已取消',
+    };
+
+/// 特性标识 → 可读中文；未覆盖原样返回。
+String featureLabel(String feature) => switch (feature) {
+      'telemetry' => '遥测',
+      'processes' => '进程',
+      'bluetooth' => '蓝牙',
+      'clipboard' => '剪贴板',
+      'notify' => '通知',
+      'media' => '媒体',
+      'displays' => '显示器',
+      'fileBrowse' => '文件浏览',
+      _ => feature,
+    };
+
+/// 快捷动作类型中文标签。
+String quickActionKindLabel(QuickActionKind kind) => switch (kind) {
+      QuickActionKind.shortcut => '组合快捷键',
+      QuickActionKind.launchApp => '启动应用',
+      QuickActionKind.openUrl => '打开网址',
+      QuickActionKind.runCommand => '运行命令',
+    };
+
+/// 配对状态中文标签。
+String pairingStatusLabel(PairingStatus status) => switch (status) {
+      PairingStatus.pending => '等待确认',
+      PairingStatus.accepted => '已接受',
+      PairingStatus.declined => '已拒绝',
+      PairingStatus.expired => '已过期',
+    };

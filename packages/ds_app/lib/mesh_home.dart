@@ -1,7 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:ds_ui/ds_ui.dart';
+import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import 'l10n/app_strings.dart';
 import 'mesh_pages.dart';
 import 'mesh_repository.dart';
 
@@ -28,11 +29,12 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
   int _index = 0;
 
   static const _destinations = [
-    _NavItem(Icons.dashboard_outlined, Icons.dashboard, '概览'),
-    _NavItem(Icons.devices_outlined, Icons.devices, '设备'),
-    _NavItem(Icons.folder_outlined, Icons.folder, '文件'),
-    _NavItem(Icons.notifications_outlined, Icons.notifications, '告警'),
-    _NavItem(Icons.settings_outlined, Icons.settings, '设置'),
+    _NavItem(Icons.dashboard_outlined, Icons.dashboard, AppStrings.navOverview),
+    _NavItem(Icons.devices_outlined, Icons.devices, AppStrings.navDevices),
+    _NavItem(Icons.folder_outlined, Icons.folder, AppStrings.navFiles),
+    _NavItem(Icons.notifications_outlined, Icons.notifications,
+        AppStrings.navAlerts),
+    _NavItem(Icons.settings_outlined, Icons.settings, AppStrings.navSettings),
   ];
 
   @override
@@ -202,7 +204,7 @@ class _PendingPairingBanner extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  count == 1 ? '有 1 台设备请求配对，点击去确认' : '有 $count 台设备请求配对，点击去确认',
+                  AppStrings.pendingPairingBanner(count),
                   style: theme.textTheme.labelMedium
                       ?.copyWith(color: DSTheme.warning),
                 ),

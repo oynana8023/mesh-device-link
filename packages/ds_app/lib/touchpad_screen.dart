@@ -2,8 +2,9 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
-import 'package:ds_ui/ds_ui.dart';
+import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import 'l10n/app_strings.dart';
 import 'mesh_repository.dart';
 
 /// 手机横屏触摸板模式：左侧触控区，右侧媒体 / 快捷键控制列。
@@ -73,7 +74,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        title: const Text('触摸板模式'),
+        title: const Text(AppStrings.touchpadMode),
         actions: [
           if (peer != null)
             Padding(
@@ -183,7 +184,7 @@ class _TouchpadArea extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     const Text(
-                      '滑动控制指针 · 点按左键\n右键点按 · 滚轮滚动',
+                      AppStrings.touchpadAreaHint,
                       textAlign: TextAlign.center,
                       style: TextStyle(color: DSTheme.textSecondary),
                     ),
@@ -300,7 +301,7 @@ class _PortraitHint extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '触摸板模式建议横屏使用，横屏下触控区与控制列左右铺开。',
+              AppStrings.portraitHint,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),

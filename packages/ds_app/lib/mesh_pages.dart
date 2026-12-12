@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
-import 'package:ds_ui/ds_ui.dart';
+import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import 'l10n/app_strings.dart';
 import 'mesh_repository.dart';
 import 'touchpad_screen.dart';
 
@@ -33,36 +34,20 @@ String _formatValue(double value) => value.truncateToDouble() == value
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
 
-String _bluetoothKindLabel(BluetoothKind kind) => switch (kind) {
-      BluetoothKind.headset => '耳机',
-      BluetoothKind.speaker => '音箱',
-      BluetoothKind.input => '输入设备',
-      BluetoothKind.other => '其他',
-      BluetoothKind.unknown => '未知',
-    };
+String _bluetoothKindLabel(BluetoothKind kind) => bluetoothKindLabel(kind);
 
-String _deviceTypeLabel(DeviceType type) => switch (type) {
-      DeviceType.windows => 'Windows 电脑',
-      DeviceType.android => 'Android 手机',
-      DeviceType.unknown => '未知设备',
-    };
+String _deviceTypeLabel(DeviceType type) => deviceTypeLabel(type);
 
-String _transferStatusLabel(TransferStatus status) => switch (status) {
-      TransferStatus.queued => '排队中',
-      TransferStatus.transferring => '传输中',
-      TransferStatus.paused => '已暂停',
-      TransferStatus.done => '已完成',
-      TransferStatus.failed => '失败',
-      TransferStatus.canceled => '已取消',
-    };
+String _transferStatusLabel(TransferStatus status) =>
+    transferStatusLabel(status);
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
 String _auditDeviceLabel(MeshRepository repo, String deviceId) {
-  if (deviceId.isEmpty) return '未知设备';
-  if (deviceId == repo.localDeviceId) return '本机';
+  if (deviceId.isEmpty) return AppStrings.unknownDevice;
+  if (deviceId == repo.localDeviceId) return AppStrings.selfLabel;
   final name = repo.displayNameOf(deviceId);
   if (name != null && name.isNotEmpty) return name;
-  return deviceId.length <= 8 ? deviceId : '${deviceId.substring(0, 8)}…';
+  return deviceId.length <= 8 ? deviceId : AppStrings.idEllipsis(deviceId);
 }
 
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
@@ -115,7 +100,7 @@ class OverviewPage extends StatelessWidget {
     final busy = peerId != null && repository.hasInFlight(peerId);
     final activeName = peerId == null
         ? repository.localDisplayName
-        : peer?.device.info.displayName ?? '设备';
+        : peer?.device.info.displayName ?? AppStrings.fallbackName;
 
     final sideBySide = info.twoColumnContent;
     // 双栏时主列收窄，网格最多两列，避免卡片被挤扁。
@@ -164,9 +149,9 @@ class OverviewPage extends StatelessWidget {
                   ))
               .toList(),
         ),
-      const SectionHeader(title: '趋势'),
+      const SectionHeader(title: AppStrings.sectionTrend),
       _TrendSection(repository: repository, peerId: peerId),
-      const SectionHeader(title: '媒体'),
+      const SectionHeader(title: AppStrings.sectionMedia),
       MediaControlBar(
         state: media,
         busy: busy,
@@ -189,9 +174,9 @@ class OverviewPage extends StatelessWidget {
       ),
       ..._peripheralSection(context, repository, peerId),
       SectionHeader(
-        title: '快捷动作',
+        title: AppStrings.quickActionSection,
         trailing: IconButton(
-          tooltip: '管理自定义动作',
+          tooltip: AppStrings.quickActionSectionTooltip,
           onPressed: () => showDialog<void>(
             context: context,
             builder: (_) => QuickActionEditorDialog(repository: repository),
@@ -214,8 +199,8 @@ class OverviewPage extends StatelessWidget {
             const Icon(Icons.touch_app_outlined, color: DSTheme.primary),
             const SizedBox(width: 10),
             Expanded(
-              child:
-                  Text('触摸板模式', style: Theme.of(context).textTheme.titleMedium),
+              child: Text(AppStrings.touchpadMode,
+                  style: Theme.of(context).textTheme.titleMedium),
             ),
             const Icon(Icons.chevron_right, color: DSTheme.textSecondary),
           ],
@@ -240,9 +225,9 @@ class OverviewPage extends StatelessWidget {
     ];
 
     final sideChildren = <Widget>[
-      const SectionHeader(title: '后台进程'),
+      const SectionHeader(title: AppStrings.sectionProcess),
       if (processes.isEmpty)
-        const _EmptyHint(text: '暂无进程数据')
+        const _EmptyHint(text: AppStrings.emptyProcess)
       else
         ...processes.map((p) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -255,17 +240,17 @@ class OverviewPage extends StatelessWidget {
                 packageName: p.packageName,
               ),
             )),
-      const SectionHeader(title: '蓝牙外设'),
+      const SectionHeader(title: AppStrings.sectionBluetooth),
       if (bluetooth.isEmpty)
-        const _EmptyHint(text: '暂无已连接的蓝牙设备')
+        const _EmptyHint(text: AppStrings.emptyBluetooth)
       else
         ...bluetooth.map((b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _BluetoothRow(device: b),
             )),
-      const SectionHeader(title: '显示器'),
+      const SectionHeader(title: AppStrings.sectionDisplay),
       if (displays.isEmpty)
-        const _EmptyHint(text: '暂无显示器信息')
+        const _EmptyHint(text: AppStrings.emptyDisplay)
       else
         ...displays.map((d) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -337,8 +322,9 @@ List<Widget> _peripheralSection(
     final available = declared && peerId != null;
     // 区分禁用原因：未选对端 → 先选设备；已连但角色管线未接通 → 如实标注，
     // 避免误读为连接问题。
-    final disabledHint =
-        peerId == null ? '选择对端设备后可用' : (declared ? null : '该外设管线尚未接通');
+    final disabledHint = peerId == null
+        ? AppStrings.peripheralSelectHint
+        : (declared ? null : AppStrings.peripheralNotReady);
     final session =
         peerId == null ? null : repository.peripheralSessionOf(peerId, role);
     final active = session?.isActive ?? false;
@@ -380,7 +366,7 @@ List<Widget> _peripheralSection(
   }
 
   return [
-    const SectionHeader(title: '外设复用'),
+    const SectionHeader(title: AppStrings.sectionPeripheral),
     for (final role in PeripheralRole.values)
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -417,7 +403,7 @@ class _TrendSection extends StatelessWidget {
         .where((s) => s.points.isNotEmpty)
         .toList();
     if (series.isEmpty) {
-      return const _EmptyHint(text: '暂无趋势数据');
+      return const _EmptyHint(text: AppStrings.emptyTrend);
     }
     return Column(
       children: [
@@ -466,10 +452,10 @@ class _SummaryChip extends StatelessWidget {
 
 String _formatUptime(int ms) {
   final minutes = ms ~/ 60000;
-  if (minutes < 60) return '运行 ${minutes} 分钟';
+  if (minutes < 60) return AppStrings.runtimeMinutes(minutes);
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
-  return '运行 ${hours} 小时 ${rest} 分';
+  return AppStrings.runtimeHours(hours, rest);
 }
 
 IconData _typeIcon(DeviceType type) => switch (type) {
@@ -492,9 +478,9 @@ class DevicesPage extends StatelessWidget {
     return Column(
       children: [
         SectionHeader(
-          title: '设备',
+          title: AppStrings.devicesTab,
           trailing: IconButton(
-            tooltip: '配对 / 手动加入',
+            tooltip: AppStrings.pairTooltip,
             onPressed: () => _openPairing(context),
             icon: const Icon(Icons.person_add),
           ),
@@ -545,16 +531,16 @@ class DevicesPage extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('解除配对'),
-        content: Text('确定要移除设备「$name」吗？移除后需重新配对才能连接。'),
+        title: const Text(AppStrings.removePeerTitle),
+        content: Text(AppStrings.removePeerConfirm(name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
+            child: const Text(AppStrings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('移除'),
+            child: const Text(AppStrings.actionRemove),
           ),
         ],
       ),
@@ -611,7 +597,7 @@ class _LocalDeviceCard extends StatelessWidget {
                             color: DSTheme.primary.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Text('本机',
+                          child: Text(AppStrings.selfLabel,
                               style: theme.textTheme.labelSmall
                                   ?.copyWith(color: DSTheme.primary)),
                         ),
@@ -723,7 +709,7 @@ class _PeerDeviceCard extends StatelessWidget {
                 latencyMs: repository.latencyOf(peer.deviceId),
               ),
               IconButton(
-                tooltip: '解除配对',
+                tooltip: AppStrings.removePeerTitle,
                 icon: const Icon(Icons.link_off, size: 18),
                 onPressed: onRemove,
               ),
@@ -773,32 +759,24 @@ class _PendingPairingCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('${request.displayName} 请求加入网格',
+                Text(AppStrings.pairInviteTitle(request.displayName),
                     style: Theme.of(context).textTheme.titleMedium),
-                Text('配对后默认仅允许查看遥测',
+                Text(AppStrings.pairInviteHint,
                     style: Theme.of(context).textTheme.labelSmall),
               ],
             ),
           ),
-          TextButton(onPressed: onDecline, child: const Text('拒绝')),
-          ElevatedButton(onPressed: onAccept, child: const Text('接受')),
+          TextButton(
+              onPressed: onDecline, child: const Text(AppStrings.reject)),
+          ElevatedButton(
+              onPressed: onAccept, child: const Text(AppStrings.accept)),
         ],
       ),
     );
   }
 }
 
-String _featureLabel(String feature) => switch (feature) {
-      'telemetry' => '遥测',
-      'processes' => '进程',
-      'bluetooth' => '蓝牙',
-      'clipboard' => '剪贴板',
-      'notify' => '通知',
-      'media' => '媒体',
-      'displays' => '显示器',
-      'fileBrowse' => '文件浏览',
-      _ => feature,
-    };
+String _featureLabel(String feature) => featureLabel(feature);
 
 /// 对端能力只读标签：外设角色 + 特性标记，不提供开关。
 class _CapabilityChips extends StatelessWidget {
@@ -903,8 +881,10 @@ class _PeerReceiptLine extends StatelessWidget {
     final theme = Theme.of(context);
     final color = r.success ? DSTheme.success : DSTheme.danger;
     final text = r.success
-        ? (r.message?.isNotEmpty == true ? r.message! : '最近操作成功')
-        : (receiptMessage(r) ?? '操作失败');
+        ? (r.message?.isNotEmpty == true
+            ? r.message!
+            : AppStrings.receiptSuccess)
+        : (receiptMessage(r) ?? AppStrings.receiptFail);
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -946,17 +926,17 @@ class FilesPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(title: '共享目录（只读）'),
+          const SectionHeader(title: AppStrings.sectionDir),
           if (dir == null || dir.entries.isEmpty)
-            const _EmptyHint(text: '暂无目录内容')
+            const _EmptyHint(text: AppStrings.emptyDir)
           else
             ...dir.entries.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: FileBrowseTile(entry: e),
                 )),
-          const SectionHeader(title: '传输任务'),
+          const SectionHeader(title: AppStrings.sectionTransfer),
           if (transfers.isEmpty)
-            const _EmptyHint(text: '暂无文件传输任务')
+            const _EmptyHint(text: AppStrings.emptyTransfer)
           else
             ...transfers.map((t) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -988,9 +968,9 @@ class FilesPage extends StatelessWidget {
                     ),
                   ),
                 )),
-          const SectionHeader(title: '剪贴板'),
+          const SectionHeader(title: AppStrings.sectionClipboard),
           if (repository.clipboard.isEmpty)
-            const _EmptyHint(text: '暂无剪贴板内容')
+            const _EmptyHint(text: AppStrings.emptyClipboard)
           else
             ...repository.clipboard.map((c) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -1018,7 +998,7 @@ class AlertsPage extends StatelessWidget {
     if (alerts.isEmpty && notifications.isEmpty) {
       return const _CenterEmpty(
         icon: Icons.notifications_none,
-        title: '暂无提醒',
+        title: AppStrings.emptyRemind,
       );
     }
 
@@ -1028,7 +1008,7 @@ class AlertsPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (notifications.isNotEmpty) ...[
-            const SectionHeader(title: '设备通知'),
+            const SectionHeader(title: AppStrings.sectionNotify),
             ...notifications.map((n) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: NotificationTile(
@@ -1037,9 +1017,9 @@ class AlertsPage extends StatelessWidget {
                   ),
                 )),
           ],
-          const SectionHeader(title: '告警事件'),
+          const SectionHeader(title: AppStrings.sectionAlert),
           if (alerts.isEmpty)
-            const _EmptyHint(text: '暂无告警事件')
+            const _EmptyHint(text: AppStrings.emptyAlerts)
           else
             ...alerts.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -1066,37 +1046,37 @@ class SettingsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SectionHeader(title: '通用'),
+        const SectionHeader(title: AppStrings.sectionGeneral),
         SettingsTile(
-          title: '开机自动启动',
-          subtitle: '暂未接入',
+          title: AppStrings.settingAutoStart,
+          subtitle: AppStrings.settingAutoStartSub,
           value: settings.autoStart,
           onChanged: null,
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: '遥测共享',
+          title: AppStrings.settingTelemetryShare,
           value: settings.telemetryShare,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(telemetryShare: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: '局域网可发现',
+          title: AppStrings.settingDiscoverable,
           value: settings.discoverable,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(discoverable: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: '剪贴板同步',
+          title: AppStrings.settingClipboardSync,
           value: settings.clipboardSync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(clipboardSync: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: '通知流转',
+          title: AppStrings.settingNotifySync,
           value: settings.notifySync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(notifySync: v)),
@@ -1112,7 +1092,7 @@ class SettingsPage extends StatelessWidget {
             settings.copyWith(relayToken: token.trim()),
           ),
         ),
-        const SectionHeader(title: '维护'),
+        const SectionHeader(title: AppStrings.sectionMaintain),
         GlassPanel(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -1124,12 +1104,12 @@ class SettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('卸载应用',
+                    Text(AppStrings.uninstallTitle,
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
                       repository.platform == AppPlatformKind.desktop
-                          ? '当前暂不可用'
-                          : '移除应用、配置与配对记录',
+                          ? AppStrings.uninstallSubtitleUnavailable
+                          : AppStrings.uninstallSubtitleDesc,
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                   ],
@@ -1139,15 +1119,15 @@ class SettingsPage extends StatelessWidget {
                 onPressed: repository.platform == AppPlatformKind.desktop
                     ? null
                     : () => _confirmUninstall(context),
-                child: const Text('卸载'),
+                child: const Text(AppStrings.uninstallButton),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        const SectionHeader(title: '操作记录'),
+        const SectionHeader(title: AppStrings.sectionAudit),
         if (audits.isEmpty)
-          const _EmptyHint(text: '暂无跨设备操作记录')
+          const _EmptyHint(text: AppStrings.emptyAudit)
         else
           ...audits.map((e) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -1165,14 +1145,12 @@ class SettingsPage extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('卸载 DeviceMesh？'),
-        content: const Text(
-          '将移除应用本体、本地配置与本机保存的配对记录。确认后调起系统卸载流程。',
-        ),
+        title: const Text(AppStrings.uninstallConfirmTitle),
+        content: const Text(AppStrings.uninstallConfirmDesc),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+            child: const Text(AppStrings.cancel),
           ),
           TextButton(
             onPressed: () async {
@@ -1181,11 +1159,13 @@ class SettingsPage extends StatelessWidget {
               Navigator.of(context).pop();
               if (!receipt.success) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(receipt.message ?? '卸载暂不可用')),
+                  SnackBar(
+                      content: Text(
+                          receipt.message ?? AppStrings.uninstallUnavailable)),
                 );
               }
             },
-            child: const Text('确认卸载'),
+            child: const Text(AppStrings.uninstallConfirmButton),
           ),
         ],
       ),
@@ -1238,16 +1218,16 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('中继 / 信令服务', style: theme.textTheme.titleMedium),
+          Text(AppStrings.relayTitle, style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text('留空仅走局域网发现', style: theme.textTheme.labelSmall),
+          Text(AppStrings.relayHint, style: theme.textTheme.labelSmall),
           const SizedBox(height: 12),
           TextField(
             controller: _controller,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             decoration: const InputDecoration(
-              hintText: 'http://192.168.1.10:8760',
+              hintText: AppStrings.relayUrlHint,
               isDense: true,
             ),
             onSubmitted: widget.onSubmitted,
@@ -1259,8 +1239,8 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
             keyboardType: TextInputType.visiblePassword,
             textInputAction: TextInputAction.done,
             decoration: const InputDecoration(
-              labelText: '中继鉴权 Token（可选）',
-              hintText: '服务端启用密钥时填写',
+              labelText: AppStrings.relayTokenLabel,
+              hintText: AppStrings.relayTokenHint,
               isDense: true,
             ),
             onSubmitted: widget.onTokenChanged,
@@ -1296,7 +1276,7 @@ class _PairingDialogState extends State<PairingDialog> {
       setState(() {});
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('无可用控制通道：仅局域网发现，需连接中继或直连后才能配对')),
+        const SnackBar(content: Text(AppStrings.pairNoChannelSnack)),
       );
     }
   }
@@ -1306,8 +1286,8 @@ class _PairingDialogState extends State<PairingDialog> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       SnackBar(
-        content:
-            Text(ok ? '已发起直连，等待对端响应…' : '地址格式应为 IP:端口，例如 192.168.1.20:37022'),
+        content: Text(
+            ok ? AppStrings.manualConnectOk : AppStrings.manualConnectError),
       ),
     );
   }
@@ -1321,23 +1301,23 @@ class _PairingDialogState extends State<PairingDialog> {
         final peers = widget.repository.peers;
         final channelAvailable = widget.repository.hasControlChannel;
         return AlertDialog(
-          title: const Text('配对设备'),
+          title: const Text(AppStrings.pairDialogTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('选择在线设备发起邀请：'),
+              const Text(AppStrings.pairDialogPrompt),
               const SizedBox(height: 8),
               if (!channelAvailable)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '当前仅局域网发现，未连接中继或直连通道，暂不能发起配对。',
+                    AppStrings.pairDialogNoChannel,
                     style: TextStyle(color: DSTheme.textSecondary),
                   ),
                 ),
               if (peers.isEmpty)
-                const Text('暂无在线设备，等待局域网 / 中继发现…',
+                const Text(AppStrings.pairDialogEmpty,
                     style: TextStyle(color: DSTheme.textSecondary))
               else
                 ...peers.map((session) {
@@ -1345,15 +1325,31 @@ class _PairingDialogState extends State<PairingDialog> {
                   final outgoing =
                       widget.repository.outgoingStatusOf(peer.deviceId);
                   final (label, color, canInvite) = switch (outgoing) {
-                    PairingStatus.pending => ('等待确认', DSTheme.warning, false),
-                    PairingStatus.accepted => ('已接受', DSTheme.success, false),
-                    PairingStatus.declined => ('已拒绝', DSTheme.danger, false),
-                    PairingStatus.expired => (
-                        '已过期',
-                        DSTheme.textSecondary,
-                        false
+                    PairingStatus.pending => (
+                        pairingStatusLabel(PairingStatus.pending),
+                        DSTheme.warning,
+                        false,
                       ),
-                    null => ('邀请', DSTheme.textPrimary, true),
+                    PairingStatus.accepted => (
+                        pairingStatusLabel(PairingStatus.accepted),
+                        DSTheme.success,
+                        false,
+                      ),
+                    PairingStatus.declined => (
+                        pairingStatusLabel(PairingStatus.declined),
+                        DSTheme.danger,
+                        false,
+                      ),
+                    PairingStatus.expired => (
+                        pairingStatusLabel(PairingStatus.expired),
+                        DSTheme.textSecondary,
+                        false,
+                      ),
+                    null => (
+                        AppStrings.inviteAction,
+                        DSTheme.textPrimary,
+                        true
+                      ),
                   };
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -1381,7 +1377,7 @@ class _PairingDialogState extends State<PairingDialog> {
                               ? null
                               : () => _invite(peer.deviceId),
                           child: Text(
-                            channelAvailable ? label : '不可用',
+                            channelAvailable ? label : AppStrings.unavailable,
                             style: TextStyle(color: color),
                           ),
                         ),
@@ -1412,7 +1408,8 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '本机地址：${widget.repository.localLanAddresses.join('、')}',
+                    AppStrings.localAddresses(
+                        widget.repository.localLanAddresses.join('、')),
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.textSecondary),
                   ),
@@ -1421,8 +1418,7 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '未检测到可用局域网网卡：当前可能仅有移动数据或未连 WiFi，'
-                    '无法广播发现；可在下方手动直连。',
+                    AppStrings.noLanAdapter,
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.peach),
                   ),
@@ -1432,16 +1428,16 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '发现报文发送受限：${[
+                    AppStrings.broadcastLimited([
                       widget.repository.lanBroadcastError,
                       widget.repository.lanMulticastError,
-                    ].where((e) => e != null).join('；')}，'
-                    '请确认两台同网段，或用下方手动直连。',
+                    ].where((e) => e != null).join('；')),
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.danger),
                   ),
                 ),
-              Text('手动直连（自动发现失败时）', style: theme.textTheme.titleSmall),
+              Text(AppStrings.manualConnectTitle,
+                  style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -1451,7 +1447,7 @@ class _PairingDialogState extends State<PairingDialog> {
                       keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.done,
                       decoration: const InputDecoration(
-                        hintText: '192.168.1.20:37022',
+                        hintText: AppStrings.manualConnectHint,
                         isDense: true,
                       ),
                       onSubmitted: (_) => _connectManual(),
@@ -1460,7 +1456,7 @@ class _PairingDialogState extends State<PairingDialog> {
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _connectManual,
-                    child: const Text('连接'),
+                    child: const Text(AppStrings.actionConnect),
                   ),
                 ],
               ),
@@ -1469,7 +1465,7 @@ class _PairingDialogState extends State<PairingDialog> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
+              child: const Text(AppStrings.actionClose),
             ),
           ],
         );
@@ -1504,7 +1500,10 @@ class _BluetoothRow extends StatelessWidget {
               ],
             ),
           ),
-          Text(device.connected ? '已连接' : '未连接',
+          Text(
+              device.connected
+                  ? AppStrings.deviceConnected
+                  : AppStrings.deviceDisconnected,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color:
                     device.connected ? DSTheme.success : DSTheme.textSecondary,
@@ -1593,27 +1592,29 @@ class _LinkBanner extends StatelessWidget {
       MeshLinkStatus.connecting => (
           DSTheme.primary,
           Icons.cloud_sync_outlined,
-          localPendingText ? '正在采集本机数据…' : '正在建立链路…'
+          localPendingText
+              ? AppStrings.linkCollectingLocal
+              : AppStrings.linkEstablishing
         ),
       MeshLinkStatus.online => (
           DSTheme.success,
           Icons.cloud_done_outlined,
-          '链路在线'
+          AppStrings.linkOnline
         ),
       MeshLinkStatus.offline => (
           DSTheme.peach,
           Icons.cloud_off_outlined,
-          '离线，等待自动重连'
+          AppStrings.linkOffline
         ),
       MeshLinkStatus.error => (
           DSTheme.danger,
           Icons.error_outline,
-          repository.linkError ?? '连接失败'
+          repository.linkError ?? AppStrings.linkFail
         ),
       MeshLinkStatus.disconnected => (
           DSTheme.textSecondary,
           Icons.cloud_outlined,
-          '未连接'
+          AppStrings.linkIdle
         ),
     };
     final isBusy = status == MeshLinkStatus.connecting;
@@ -1645,7 +1646,7 @@ class _LinkBanner extends StatelessWidget {
             if (isError)
               TextButton(
                 onPressed: () => repository.startRelayDiscovery(),
-                child: const Text('重试'),
+                child: const Text(AppStrings.retry),
               ),
           ],
         ),
@@ -1657,9 +1658,11 @@ class _LinkBanner extends StatelessWidget {
 /// 遥测空态文案：区分"尚未收到对端帧"、"收到过但对端无读数"、离线 / 本机空态。
 String _telemetryEmptyHint(
     PeerSession? peer, String? peerId, MeshRepository repo) {
-  if (peer == null || peerId == null) return '暂无遥测数据';
-  if (!peer.online) return '暂无遥测数据';
-  return repo.hasTelemetrySeen(peerId) ? '对端暂无可读指标' : '已连接，尚未收到对端遥测';
+  if (peer == null || peerId == null) return AppStrings.emptyTelemetry;
+  if (!peer.online) return AppStrings.emptyTelemetry;
+  return repo.hasTelemetrySeen(peerId)
+      ? AppStrings.telemetryPeerNoMetric
+      : AppStrings.telemetryNotReceived;
 }
 
 class _EmptyHint extends StatelessWidget {
@@ -1685,12 +1688,8 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
-String _quickActionKindLabel(QuickActionKind kind) => switch (kind) {
-      QuickActionKind.shortcut => '组合快捷键',
-      QuickActionKind.launchApp => '启动应用',
-      QuickActionKind.openUrl => '打开网址',
-      QuickActionKind.runCommand => '运行命令',
-    };
+String _quickActionKindLabel(QuickActionKind kind) =>
+    quickActionKindLabel(kind);
 
 /// 自定义快捷动作管理：列出现有动作（可删除）并提供新增表单。
 ///
@@ -1772,7 +1771,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
     final actions = widget.repository.quickActions;
 
     return AlertDialog(
-      title: const Text('管理快捷动作'),
+      title: const Text(AppStrings.quickActionTitle),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
         child: SingleChildScrollView(
@@ -1781,7 +1780,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (actions.isEmpty)
-                const _EmptyHint(text: '暂无自定义动作，在下方添加')
+                const _EmptyHint(text: AppStrings.quickActionEmpty)
               else
                 ...actions.map((a) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -1811,7 +1810,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                                 style: theme.textTheme.labelSmall),
                             const SizedBox(width: 8),
                             IconButton(
-                              tooltip: '删除',
+                              tooltip: AppStrings.quickActionDelete,
                               onPressed: () {
                                 widget.repository.removeQuickAction(a.id);
                                 setState(() {});
@@ -1827,8 +1826,8 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
               TextField(
                 controller: _label,
                 decoration: const InputDecoration(
-                  labelText: '名称',
-                  hintText: '如：打开音乐应用',
+                  labelText: AppStrings.quickNameLabel,
+                  hintText: AppStrings.quickNameHint,
                   isDense: true,
                 ),
               ),
@@ -1836,7 +1835,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
               DropdownButtonFormField<QuickActionKind>(
                 initialValue: _kind,
                 decoration: const InputDecoration(
-                  labelText: '类型',
+                  labelText: AppStrings.quickKindLabel,
                   isDense: true,
                 ),
                 items: [
@@ -1853,8 +1852,8 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                 TextField(
                   controller: _key,
                   decoration: const InputDecoration(
-                    labelText: '主键',
-                    hintText: '如 c、tab、d、enter',
+                    labelText: AppStrings.quickKeyLabel,
+                    hintText: AppStrings.quickKeyHint,
                     isDense: true,
                   ),
                 ),
@@ -1889,10 +1888,12 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                   controller: _target,
                   decoration: InputDecoration(
                     labelText: switch (_kind) {
-                      QuickActionKind.launchApp => '应用 / 路径',
-                      QuickActionKind.openUrl => '网址',
-                      QuickActionKind.runCommand => '命令 / 脚本',
-                      QuickActionKind.shortcut => '目标',
+                      QuickActionKind.launchApp => AppStrings.quickTargetApp,
+                      QuickActionKind.openUrl => AppStrings.quickTargetUrl,
+                      QuickActionKind.runCommand =>
+                        AppStrings.quickTargetCommand,
+                      QuickActionKind.shortcut =>
+                        AppStrings.quickTargetShortcut,
                     },
                     isDense: true,
                   ),
@@ -1905,11 +1906,11 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: const Text(AppStrings.actionClose),
         ),
         ElevatedButton(
           onPressed: _canSave() ? _save : null,
-          child: const Text('添加'),
+          child: const Text(AppStrings.actionAdd),
         ),
       ],
     );
