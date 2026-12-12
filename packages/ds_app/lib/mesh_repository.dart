@@ -194,6 +194,10 @@ class MeshRepository extends ChangeNotifier {
   String? _selectedPeerId;
   String? get selectedPeerId => _selectedPeerId;
 
+  /// 用户是否已手动点选过设备；一旦手动选择，后续对端心跳 / 状态刷新不再
+  /// 自动把选中切走，避免切回本机面板后又被下一条消息抢回对端。
+  bool _userPickedPeer = false;
+
   /// 选中的对端会话；选中项已不在列表中时返回 null。
   PeerSession? get selectedPeer {
     final id = _selectedPeerId;
@@ -204,12 +208,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 切换当前选中设备；[peerId] 为 null 表示选中本机，ID 不在列表中时忽略。
   void selectPeer(String? peerId) {
-    if (peerId == null) {
-      _selectedPeerId = null;
-      _notify();
+    if (peerId != null && !_peers.any((p) => p.device.deviceId == peerId))
       return;
-    }
-    if (!_peers.any((p) => p.device.deviceId == peerId)) return;
+    _userPickedPeer = true;
     _selectedPeerId = peerId;
     _notify();
   }
@@ -537,8 +538,9 @@ class MeshRepository extends ChangeNotifier {
     } else {
       _peers.add(session);
     }
-    // 尚未选中任何对端时，默认选中新出现的首台设备。
-    if (_selectedPeerId == null) {
+    // 尚未手动选过设备时，默认选中新出现的首台设备；用户手动点过本机 / 对端后
+    // 不再随心跳自动抢占选中。
+    if (_selectedPeerId == null && !_userPickedPeer) {
       _selectedPeerId = session.device.deviceId;
     }
     _notify();

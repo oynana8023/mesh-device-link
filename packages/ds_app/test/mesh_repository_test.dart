@@ -40,6 +40,23 @@ void main() {
     expect(repo.peers, isEmpty);
   });
 
+  test('手动切回本机后，对端心跳刷新不再抢占选中', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    // 首台对端出现时默认选中。
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.selectedPeerId, 'p1');
+
+    // 手动切回本机。
+    repo.selectPeer(null);
+    expect(repo.selectedPeerId, isNull);
+
+    // 后续对端心跳 / 状态刷新不再把选中抢回对端。
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.selectedPeerId, isNull);
+  });
+
   test('遥测推送与进程/蓝牙替换', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

@@ -1564,15 +1564,26 @@ class _LinkBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = repository.linkStatus;
+    var status = repository.linkStatus;
     if (status == MeshLinkStatus.disconnected) return const SizedBox.shrink();
+
+    // 选中本机时，横幅以本机采集读数为准，不套用对端直连 / 中继链路的
+    // connecting / offline，避免本机面板被对端握手状态污染成"正在建立链路"。
+    var localPendingText = false;
+    final isLocal = repository.selectedPeerId == null;
+    if (isLocal && status != MeshLinkStatus.error) {
+      final hasLocal =
+          repository.metricsOf(repository.localDeviceId).isNotEmpty;
+      status = hasLocal ? MeshLinkStatus.online : MeshLinkStatus.connecting;
+      localPendingText = !hasLocal;
+    }
 
     final theme = Theme.of(context);
     final (Color color, IconData icon, String text) = switch (status) {
       MeshLinkStatus.connecting => (
           DSTheme.primary,
           Icons.cloud_sync_outlined,
-          '正在建立链路…'
+          localPendingText ? '正在采集本机数据…' : '正在建立链路…'
         ),
       MeshLinkStatus.online => (
           DSTheme.success,
