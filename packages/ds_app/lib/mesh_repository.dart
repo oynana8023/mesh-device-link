@@ -10,6 +10,7 @@ import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
 import 'error_reporting.dart';
+import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
 /// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
@@ -166,7 +167,7 @@ class MeshRepository extends ChangeNotifier {
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
   /// 本机展示名（回落「本机」），供统一设备网格置顶卡片使用。
-  String get localDisplayName => _localDisplayName ?? '本机';
+  String get localDisplayName => _localDisplayName ?? AppStrings.selfLabel;
 
   /// 本机对外声明的能力边界。
   DeviceCapability? get localCapability => _localCapability;
@@ -389,7 +390,7 @@ class MeshRepository extends ChangeNotifier {
           case ConnectionStatus.connecting:
             _setLink(MeshLinkStatus.connecting, null);
           case ConnectionStatus.disconnected:
-            _setLink(MeshLinkStatus.offline, '直连链路已断开');
+            _setLink(MeshLinkStatus.offline, AppStrings.linkDirectDropped);
         }
       },
     );
@@ -435,7 +436,7 @@ class MeshRepository extends ChangeNotifier {
           case ConnectionStatus.connecting:
             _setLink(MeshLinkStatus.connecting, null);
           case ConnectionStatus.disconnected:
-            _setLink(MeshLinkStatus.offline, '直连监听已断开');
+            _setLink(MeshLinkStatus.offline, AppStrings.linkListenDropped);
         }
       },
     );
@@ -710,7 +711,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'pair-locked',
         channel: 'unknown',
-        summary: '配对尝试已锁定，请稍后再试',
+        summary: AppStrings.pairingLocked,
         requestId: 'pair-lock-${DateTime.now().microsecondsSinceEpoch}',
       ));
       return false;
@@ -734,7 +735,7 @@ class MeshRepository extends ChangeNotifier {
     final request = PairingRequest(
       requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
       peerId: peerId,
-      displayName: _localDisplayName ?? '本机',
+      displayName: _localDisplayName ?? AppStrings.selfLabel,
       deviceType: _localType ?? DeviceType.unknown,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       status: PairingStatus.pending,
@@ -1020,7 +1021,7 @@ class MeshRepository extends ChangeNotifier {
         key: 'cpu.usage',
         comparator: AlertComparator.gte,
         threshold: 90,
-        message: 'CPU 占用偏高',
+        message: AppStrings.alertCpuUsageHigh,
       ),
     ),
     _AlertRuleSpec(
@@ -1029,7 +1030,7 @@ class MeshRepository extends ChangeNotifier {
         key: 'cpu.temperature',
         comparator: AlertComparator.gte,
         threshold: 85,
-        message: 'CPU 温度偏高',
+        message: AppStrings.alertCpuTempHigh,
       ),
     ),
     _AlertRuleSpec(
@@ -1038,7 +1039,7 @@ class MeshRepository extends ChangeNotifier {
         key: 'battery.temperature',
         comparator: AlertComparator.gte,
         threshold: 45,
-        message: '电池温度偏高',
+        message: AppStrings.alertBatteryTempHigh,
       ),
     ),
     _AlertRuleSpec(
@@ -1047,7 +1048,7 @@ class MeshRepository extends ChangeNotifier {
         key: 'battery.temperature',
         comparator: AlertComparator.gte,
         threshold: 50,
-        message: '电池温度过高',
+        message: AppStrings.alertBatteryTempCritical,
       ),
     ),
     _AlertRuleSpec(
@@ -1056,7 +1057,7 @@ class MeshRepository extends ChangeNotifier {
         key: 'battery.level',
         comparator: AlertComparator.lte,
         threshold: 15,
-        message: '电量偏低',
+        message: AppStrings.alertBatteryLow,
         cooldownMs: 10 * 60 * 1000,
       ),
     ),
@@ -1359,7 +1360,8 @@ class MeshRepository extends ChangeNotifier {
     // 可读提示并保留中继 / 手动直连兜底，不再裸露底层异常。
     final localNetworkOk = await _ensureLocalNetworkPermission();
     if (!localNetworkOk) {
-      final note = _localNetworkPermissionNote ?? '本地网络 / 附近设备权限未授予';
+      final note =
+          _localNetworkPermissionNote ?? AppStrings.permissionNotGranted;
       _setLanStatus(note);
       addAudit(AuditEntry(
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -1628,34 +1630,34 @@ class MeshRepository extends ChangeNotifier {
     if (!seen) {
       issues.add(const DiagnosticIssue(
         code: 'peer-not-seen',
-        message: '未在局域网或中继发现该设备：确认两台在同一 Wi-Fi，或已登录同一中继服务。',
+        message: AppStrings.diagPeerNotSeen,
         severity: DiagnosticSeverity.error,
       ));
     } else if (!online) {
       issues.add(const DiagnosticIssue(
         code: 'peer-offline',
-        message: '设备当前离线，等待自动重连；长时间未恢复可检查网络后重试。',
+        message: AppStrings.diagPeerOffline,
         severity: DiagnosticSeverity.warn,
       ));
     } else {
       if (!hasChannel) {
         issues.add(const DiagnosticIssue(
           code: 'no-control-channel',
-          message: '仅被发现，尚未建立控制通道：等待直连/中继建链，或手动直连该地址。',
+          message: AppStrings.diagNoChannel,
           severity: DiagnosticSeverity.warn,
         ));
       }
       if (channel == ChannelMode.relay) {
         issues.add(const DiagnosticIssue(
           code: 'via-relay',
-          message: '当前经云端中继转发，延迟与抖动通常高于局域网直连。',
+          message: AppStrings.diagViaRelay,
           severity: DiagnosticSeverity.info,
         ));
       }
       if (hasChannel) {
         issues.add(const DiagnosticIssue(
           code: 'healthy',
-          message: '链路正常，控制通道已建立。',
+          message: AppStrings.diagHealthy,
           severity: DiagnosticSeverity.ok,
         ));
       }
@@ -1838,7 +1840,7 @@ class MeshRepository extends ChangeNotifier {
     if (bridge == null) {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        '当前平台命令执行通道不可用',
+        AppStrings.cmdChannelUnavailable,
       );
     }
     try {
@@ -1850,12 +1852,12 @@ class MeshRepository extends ChangeNotifier {
     } on MissingPluginException {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        '原生命令执行通道未注册',
+        AppStrings.cmdChannelNotRegistered,
       );
     } on PlatformException catch (e) {
       return CommandReceipt.failed(
         CommandError.failed,
-        e.message ?? '命令执行失败',
+        e.message ?? AppStrings.cmdExecFailed,
       );
     }
   }
@@ -1864,7 +1866,7 @@ class MeshRepository extends ChangeNotifier {
     if (result == null) {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        '原生侧未实现该命令',
+        AppStrings.cmdNativeUnimplemented,
       );
     }
     return CommandReceipt(
@@ -1996,7 +1998,7 @@ class MeshRepository extends ChangeNotifier {
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
         return CommandReceipt.failed(
-            CommandError.timeout, '回执超时（10 秒），对端可能无响应');
+            CommandError.timeout, AppStrings.cmdTimeout);
       } catch (e) {
         return CommandReceipt.failed(CommandError.failed, '执行异常：$e');
       }
@@ -2052,7 +2054,7 @@ class MeshRepository extends ChangeNotifier {
     if (!allowed.contains(command)) {
       return CommandReceipt.failed(
         CommandError.invalidArg,
-        '非输入类命令不可经触摸回传下发',
+        AppStrings.cmdNonInputRejected,
       );
     }
     return sendCommand(peerId, command, args);
@@ -2067,24 +2069,24 @@ class MeshRepository extends ChangeNotifier {
     if (bridge == null) {
       final receipt = CommandReceipt.failed(
         CommandError.unsupported,
-        '当前平台卸载流程尚未落地',
+        AppStrings.uninstallNotSupported,
       );
       _auditUninstall(receipt);
       return receipt;
     }
     try {
       await bridge.invokeMethod<bool>('uninstallApp');
-      final receipt = CommandReceipt.ok('已调起系统卸载流程');
+      final receipt = CommandReceipt.ok(AppStrings.uninstallInvoked);
       _auditUninstall(receipt);
       return receipt;
     } on MissingPluginException {
-      final receipt =
-          CommandReceipt.failed(CommandError.unsupported, '原生卸载通道不可用');
+      final receipt = CommandReceipt.failed(
+          CommandError.unsupported, AppStrings.uninstallChannelUnavailable);
       _auditUninstall(receipt);
       return receipt;
     } on PlatformException catch (e) {
-      final receipt =
-          CommandReceipt.failed(CommandError.failed, e.message ?? '卸载触发失败');
+      final receipt = CommandReceipt.failed(
+          CommandError.failed, e.message ?? AppStrings.uninstallTriggerFailed);
       _auditUninstall(receipt);
       return receipt;
     }
@@ -2395,11 +2397,13 @@ class MeshRepository extends ChangeNotifier {
   }) async {
     final targetId = peerId ?? selectedPeerId;
     if (targetId == null) {
-      return CommandReceipt.failed(CommandError.failed, '未选择对端设备');
+      return CommandReceipt.failed(
+          CommandError.failed, AppStrings.peerNotSelected);
     }
     final session = _sessionOf(targetId);
     if (session == null || !session.online) {
-      return CommandReceipt.failed(CommandError.failed, '对端不可达，无法发起串流');
+      return CommandReceipt.failed(
+          CommandError.failed, AppStrings.peerUnreachableSession);
     }
 
     final old = _peripheralControllers[_peripheralKey(targetId, role)];
@@ -2448,7 +2452,7 @@ class MeshRepository extends ChangeNotifier {
       controller.activate();
       _nativeStartSource(controller);
     } else {
-      controller.fail(receipt.message ?? '外设启动失败');
+      controller.fail(receipt.message ?? AppStrings.peripheralStartFailed);
     }
     // 失败同样保留 error 会话，便于 UI 呈现可读错误；停止时统一清空。
     final key = _peripheralKey(targetId, role);

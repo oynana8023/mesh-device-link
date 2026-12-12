@@ -52,4 +52,43 @@ void main() {
     expect(AppStrings.quickActionTitle, isNotEmpty);
     expect(AppStrings.touchpadMode, isNotEmpty);
   });
+
+  test('告警 / 诊断 / 命令兜底 / 卸载外设常量非空', () {
+    const alertMessages = [
+      AppStrings.alertCpuUsageHigh,
+      AppStrings.alertCpuTempHigh,
+      AppStrings.alertBatteryTempHigh,
+      AppStrings.alertBatteryTempCritical,
+      AppStrings.alertBatteryLow,
+    ];
+    expect(alertMessages.every((m) => m.trim().isNotEmpty), isTrue);
+
+    const diagMessages = [
+      AppStrings.diagPeerNotSeen,
+      AppStrings.diagPeerOffline,
+      AppStrings.diagNoChannel,
+      AppStrings.diagViaRelay,
+      AppStrings.diagHealthy,
+    ];
+    expect(diagMessages.every((m) => m.trim().isNotEmpty), isTrue);
+
+    const receipts = [
+      AppStrings.cmdChannelUnavailable,
+      AppStrings.cmdChannelNotRegistered,
+      AppStrings.cmdExecFailed,
+      AppStrings.cmdNativeUnimplemented,
+      AppStrings.cmdTimeout,
+      AppStrings.cmdNonInputRejected,
+      AppStrings.uninstallNotSupported,
+      AppStrings.uninstallInvoked,
+      AppStrings.uninstallChannelUnavailable,
+      AppStrings.uninstallTriggerFailed,
+      AppStrings.peerNotSelected,
+      AppStrings.peerUnreachableSession,
+      AppStrings.peripheralStartFailed,
+      AppStrings.pairingLocked,
+      AppStrings.permissionNotGranted,
+    ];
+    expect(receipts.every((m) => m.trim().isNotEmpty), isTrue);
+  });
 }

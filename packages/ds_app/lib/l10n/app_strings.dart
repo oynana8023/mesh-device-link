@@ -103,6 +103,48 @@ abstract final class AppStrings {
   static const telemetryPeerNoMetric = '对端暂无可读指标';
   static const telemetryNotReceived = '已连接，尚未收到对端遥测';
 
+  // ---- 告警阈值文案 ----
+
+  static const alertCpuUsageHigh = 'CPU 占用偏高';
+  static const alertCpuTempHigh = 'CPU 温度偏高';
+  static const alertBatteryTempHigh = '电池温度偏高';
+  static const alertBatteryTempCritical = '电池温度过高';
+  static const alertBatteryLow = '电量偏低';
+
+  // ---- 链路诊断文案 ----
+
+  static const diagPeerNotSeen = '未在局域网或中继发现该设备：确认两台在同一 Wi-Fi，或已登录同一中继服务。';
+  static const diagPeerOffline = '设备当前离线，等待自动重连；长时间未恢复可检查网络后重试。';
+  static const diagNoChannel = '仅被发现，尚未建立控制通道：等待直连/中继建链，或手动直连该地址。';
+  static const diagViaRelay = '当前经云端中继转发，延迟与抖动通常高于局域网直连。';
+  static const diagHealthy = '链路正常，控制通道已建立。';
+
+  // ---- 链路断开 / 配对锁定 ----
+
+  static const linkDirectDropped = '直连链路已断开';
+  static const linkListenDropped = '直连监听已断开';
+  static const pairingLocked = '配对尝试已锁定，请稍后再试';
+  static const permissionNotGranted = '本地网络 / 附近设备权限未授予';
+
+  // ---- 命令回执兜底 ----
+
+  static const cmdChannelUnavailable = '当前平台命令执行通道不可用';
+  static const cmdChannelNotRegistered = '原生命令执行通道未注册';
+  static const cmdExecFailed = '命令执行失败';
+  static const cmdNativeUnimplemented = '原生侧未实现该命令';
+  static const cmdTimeout = '回执超时（10 秒），对端可能无响应';
+  static const cmdNonInputRejected = '非输入类命令不可经触摸回传下发';
+
+  // ---- 卸载 / 外设 ----
+
+  static const uninstallNotSupported = '当前平台卸载流程尚未落地';
+  static const uninstallInvoked = '已调起系统卸载流程';
+  static const uninstallChannelUnavailable = '原生卸载通道不可用';
+  static const uninstallTriggerFailed = '卸载触发失败';
+  static const peerNotSelected = '未选择对端设备';
+  static const peerUnreachableSession = '对端不可达，无法发起串流';
+  static const peripheralStartFailed = '外设启动失败';
+
   // ---- 设置分组 ----
 
   static const sectionGeneral = '通用';
