@@ -2028,13 +2028,15 @@ class MeshRepository extends ChangeNotifier {
         ? VideoStreamSpec.fromJson(args['videoSpec'] as Map<String, dynamic>)
         : null;
 
-    // 本机默认能力与对端声明规格协商；本机能力未细化（第一入参为 null）时
-    // 保留对端声明规格，后续能力声明扩展后替换为本地声明值。
+    // 本机声明规格与对端声明规格协商；任一端未声明时保留已声明一端，
+    // 两端都缺省才回落默认安全规格。
+    final localAudio = _localCapability?.preferredAudioSpec;
+    final localVideo = _localCapability?.preferredVideoSpec;
     final spec =
-        remoteSpec == null ? null : negotiateAudioSpec(null, remoteSpec);
+        remoteSpec == null ? null : negotiateAudioSpec(localAudio, remoteSpec);
     final videoSpec = remoteVideoSpec == null
         ? null
-        : negotiateVideoSpec(null, remoteVideoSpec);
+        : negotiateVideoSpec(localVideo, remoteVideoSpec);
 
     final controller = PeripheralStreamController(
       role: role,
@@ -2097,12 +2099,14 @@ class MeshRepository extends ChangeNotifier {
     final old = _peripheralControllers[_peripheralKey(targetId, role)];
     old?.stop('重新发起串流');
 
-    // 本机期望规格与对端能力协商；对端能力尚未细化到编码 / 采样率（第二入参
-    // 为 null）时保留本机请求规格，后续能力声明扩展后替换为对端声明值。
+    // 本机请求规格与对端声明规格协商；对端未声明时保留本机请求规格。
+    final peerSession = _sessionOf(targetId);
+    final peerAudio = peerSession?.capability?.preferredAudioSpec;
+    final peerVideo = peerSession?.capability?.preferredVideoSpec;
     final negotiatedAudio =
-        spec == null ? null : negotiateAudioSpec(spec, null);
+        spec == null ? null : negotiateAudioSpec(spec, peerAudio);
     final negotiatedVideo =
-        videoSpec == null ? null : negotiateVideoSpec(videoSpec, null);
+        videoSpec == null ? null : negotiateVideoSpec(videoSpec, peerVideo);
 
     final controller = PeripheralStreamController(
       role: role,

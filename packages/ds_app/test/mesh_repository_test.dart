@@ -1830,6 +1830,45 @@ void main() {
 
     expect(repo.peripheralSessionOf('p1', PeripheralRole.microphone), isNull);
   });
+
+  test('发起外设会话：本机请求规格与对端声明规格协商落参', () async {
+    final peerCapability = DeviceCapability(
+      preferredAudioSpec: const AudioStreamSpec(
+        sampleRate: 44100,
+        channels: 1,
+        bitDepth: 16,
+        encoding: AudioEncoding.pcm16,
+      ),
+    );
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      capability: const DeviceCapability(),
+    );
+    repo.upsertPeer(PeerSession(
+      device: _peer('p1'),
+      capability: peerCapability,
+      status: ConnectionStatus.connected,
+    ));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      spec: const AudioStreamSpec(
+        sampleRate: 48000,
+        channels: 2,
+        bitDepth: 16,
+        encoding: AudioEncoding.opus,
+      ),
+      peerId: 'p1',
+    );
+
+    final session = repo.peripheralSessionOf('p1', PeripheralRole.microphone);
+    expect(session, isNotNull);
+    // 采样率 / 声道取保守下限；编码无交集回落兼容性最好的 pcm16。
+    expect(session!.spec?.sampleRate, 44100);
+    expect(session.spec?.channels, 1);
+    expect(session.spec?.encoding, AudioEncoding.pcm16);
+  });
 }
 
 class _FakeCollector implements SensorCollector {

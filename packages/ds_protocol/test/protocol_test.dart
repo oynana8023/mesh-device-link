@@ -208,10 +208,34 @@ void main() {
         supportedCommands: [DeviceCommand.ringPhone],
         peripheralRoles: [PeripheralRole.microphone],
         features: ['fileBrowse'],
+        preferredAudioSpec: AudioStreamSpec(
+          sampleRate: 48000,
+          channels: 2,
+          encoding: AudioEncoding.opus,
+        ),
+        preferredVideoSpec: VideoStreamSpec(
+          width: 1920,
+          height: 1080,
+          fps: 30,
+        ),
       );
       final restored = DeviceCapability.fromJson(cap.toJson());
       expect(restored.supportsCommand(DeviceCommand.ringPhone), true);
       expect(restored.supportsFeature('fileBrowse'), true);
+      expect(restored.preferredAudioSpec?.sampleRate, 48000);
+      expect(restored.preferredAudioSpec?.encoding, AudioEncoding.opus);
+      expect(restored.preferredVideoSpec?.width, 1920);
+      expect(restored.preferredVideoSpec?.fps, 30);
+    });
+
+    test('能力声明未声明规格时为 null，序列化不落键', () {
+      const cap = DeviceCapability();
+      final json = cap.toJson();
+      expect(json.containsKey('preferredAudioSpec'), false);
+      expect(json.containsKey('preferredVideoSpec'), false);
+      final restored = DeviceCapability.fromJson(json);
+      expect(restored.preferredAudioSpec, isNull);
+      expect(restored.preferredVideoSpec, isNull);
     });
 
     test('应用设置往返一致', () {
