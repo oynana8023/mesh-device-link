@@ -1250,6 +1250,41 @@ void main() {
     expect(repo.hasControlChannel, false);
   });
 
+  test('服务端首帧到达后挂出站通道；已有中继通道不被覆盖', () async {
+    // 无既有通道：未连入前不挂出站通道；首个入站帧到达后挂载直连出站。
+    final repo = MeshRepository(localDeviceId: 'local');
+    final server = P2pTcpLink.server(port: 0);
+    await repo.startDirectServer(link: server);
+    expect(repo.hasControlChannel, isFalse);
+
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    const payload = {
+      'deviceId': 'p1',
+      'timestamp': 1700000000000,
+      'metrics': [
+        {'key': 'cpu.usage', 'value': 30, 'unit': '%'},
+      ],
+    };
+    server.onFrame
+        ?.call({'from': 'p1', 'kind': 'telemetry', 'payload': payload});
+    expect(repo.hasControlChannel, isTrue);
+    expect(repo.metricsOf('p1').single.key, 'cpu.usage');
+    repo.dispose();
+
+    // 已有中继通道：服务端入站帧不覆盖中继出站。
+    final relayRepo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(deviceId: 'local', sender: (_, __, ___) async {}),
+    );
+    final relayServer = P2pTcpLink.server(port: 0);
+    await relayRepo.startDirectServer(link: relayServer);
+    relayServer.onFrame
+        ?.call({'from': 'p1', 'kind': 'telemetry', 'payload': payload});
+    expect(relayRepo.hasControlChannel, isTrue);
+    relayRepo.dispose();
+  });
+
   test('手动直连：非法地址返回 false 且不建链；合法格式发起直连并记审计', () {
     final repo = MeshRepository(localDeviceId: 'local');
     // 空 / 缺端口 / 非法端口均不建链。

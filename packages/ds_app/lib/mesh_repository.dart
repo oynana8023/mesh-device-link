@@ -106,6 +106,9 @@ class MeshRepository extends ChangeNotifier {
   /// 常驻局域网 TCP 监听：接受同网段对端主动连入，入站帧回灌收件箱。
   P2pTcpLink? _directServer;
 
+  /// 服务端链路对应的直连出站通道；首个入站帧到达后挂载，未连入时为 null。
+  P2pDirectChannel? _directServerChannel;
+
   final SensorCollector? _localCollector;
 
   /// 本机对外声明的能力边界。
@@ -396,16 +399,31 @@ class MeshRepository extends ChangeNotifier {
   /// 启动常驻局域网 TCP 监听，接受同网段对端主动连入。
   ///
   /// 入站帧直接回灌收件箱；监听失败记审计但不阻断本机采集与发现。
-  Future<void> startDirectServer({int port = defaultDirectTcpPort}) async {
+  /// [link] 仅供测试注入桩链路，真机默认按 [port] 起监听。
+  Future<void> startDirectServer({
+    int port = defaultDirectTcpPort,
+    P2pTcpLink? link,
+  }) async {
     if (_disposed || _directServer != null) return;
-    final server = P2pTcpLink.server(port: port);
+    final server = link ?? P2pTcpLink.server(port: port);
+    final directChannel = P2pDirectChannel(
+      deviceId: localDeviceId,
+      capability: _localCapability ?? const DeviceCapability(),
+      sender: server.tcpLinkSender(),
+    );
+    _directServer = server;
+    _directServerChannel = directChannel;
     server.bindHandlers(
       onFrame: (frame) {
         if (_disposed) return;
+        // 服务端首个入站帧到达后挂出站通道；已有中继 / 客户端通道时不覆盖。
+        if (_channel == null) attachChannel(directChannel);
+        directChannel.setStatus(ConnectionStatus.connected);
         handleInboxMessage(Map<String, dynamic>.of(frame));
       },
       onStatus: (status) {
         if (_disposed) return;
+        directChannel.setStatus(status);
         switch (status) {
           case ConnectionStatus.connected:
           case ConnectionStatus.relay:
@@ -417,7 +435,6 @@ class MeshRepository extends ChangeNotifier {
         }
       },
     );
-    _directServer = server;
     try {
       await server.start();
     } catch (e) {
@@ -2455,6 +2472,8 @@ class MeshRepository extends ChangeNotifier {
     _directLink = null;
     _directServer?.dispose();
     _directServer = null;
+    _directServerChannel?.dispose();
+    _directServerChannel = null;
     _channel?.dispose();
     _channel = null;
     _inFlight.clear();
