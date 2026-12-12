@@ -123,6 +123,20 @@ void MeshPlatformHandler::HandleMethodCall(
     });
     return;
   }
+  if (method == "startSystemAudioCapture" || method == "stopSystemAudioCapture") {
+    // 扬声器回传的电脑侧采集为 WASAPI loopback（系统回放声音）；采集管线未落地前
+    // 启动回 unsupported，停止无资源可释放即成功。不伪造可运行采集。
+    if (method == "startSystemAudioCapture") {
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "unsupported"},
+          {"message", "Windows 系统声音采集尚未接入（WASAPI loopback 待落地）"},
+      });
+    } else {
+      result->Success(flutter::EncodableMap{{"success", true}});
+    }
+    return;
+  }
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;

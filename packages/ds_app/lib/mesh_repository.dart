@@ -225,6 +225,9 @@ class MeshRepository extends ChangeNotifier {
   /// 接入本通道，仓库只做挂载、取用与释放，不伪造媒体管线。
   final Map<String, StreamChannel> _streamChannels = {};
 
+  /// sink 会话回放订阅：把通道入站帧推给原生回放桥接；与会话同 key。
+  final Map<String, StreamSubscription<Uint8List>> _sinkPlaybackSubs = {};
+
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
   /// 该对端是否有在途命令。
@@ -486,6 +489,13 @@ class MeshRepository extends ChangeNotifier {
     }
     _lastReceipt.remove(peerId);
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _sinkPlaybackSubs.removeWhere((k, sub) {
+      if (k.startsWith('$peerId:')) {
+        unawaited(sub.cancel());
+        return true;
+      }
+      return false;
+    });
     _streamChannels.removeWhere((k, ch) {
       if (k.startsWith('$peerId:')) {
         unawaited(ch.close());
@@ -1712,19 +1722,44 @@ class MeshRepository extends ChangeNotifier {
     final old = _streamChannels[key];
     if (old != null) unawaited(old.close());
     _streamChannels[key] = channel;
+    _wireSinkPlayback(key, channel);
+  }
+
+  /// 解绑会话对应的码流通道：取消回放订阅并关闭通道。
+  Future<void> _detachStreamChannel(String key) async {
+    await _sinkPlaybackSubs.remove(key)?.cancel();
+    final channel = _streamChannels.remove(key);
+    if (channel != null) await channel.close();
   }
 
   /// 取会话对应的码流通道；未挂载返回 null。
   StreamChannel? streamChannelOf(String peerId, PeripheralRole role) =>
       _streamChannels[_peripheralKey(peerId, role)];
 
-  /// 原生采集帧入口：送入本机作为采集方（source）的麦克风会话码流通道。
+  /// sink 会话：订阅通道入站帧，经原生桥接推给回放侧车。
+  /// 原生未实现 / 桥接缺失时静默忽略，不伪造回放成功。
+  void _wireSinkPlayback(String key, StreamChannel channel) {
+    _sinkPlaybackSubs[key]?.cancel();
+    final session = _peripheralControllers[key]?.session;
+    if (session == null ||
+        session.direction != PeripheralStreamDirection.sink) {
+      return;
+    }
+    final spec = session.spec?.toJson();
+    _sinkPlaybackSubs[key] = channel.inbound.listen((frame) {
+      _platformBridge?.invokeMethod<Map<Object?, Object?>>(
+        'playAudioFrame',
+        <String, dynamic>{'payload': frame, 'spec': spec},
+      ).catchError((_) => null);
+    });
+  }
+
+  /// 原生采集帧入口：送入本机作为采集方（source）的会话码流通道。
   /// 未挂载通道或无对应会话时静默丢弃，不伪造媒体管线。
   void handleNativeAudioFrame(Uint8List frame) {
     if (frame.isEmpty) return;
     for (final entry in _peripheralControllers.entries) {
       final session = entry.value.session;
-      if (session.role != PeripheralRole.microphone) continue;
       if (session.direction != PeripheralStreamDirection.source) continue;
       final channel = _streamChannels[entry.key];
       if (channel != null) unawaited(channel.send(frame));
@@ -1784,7 +1819,10 @@ class MeshRepository extends ChangeNotifier {
 
   /// 同意一条入站外设会话（本地决策）；真实采集 / 播放由侧车激活。
   void acceptInboundPeripheral(String peerId, PeripheralRole role) {
-    _peripheralControllers[_peripheralKey(peerId, role)]?.acceptInbound();
+    final key = _peripheralKey(peerId, role);
+    _peripheralControllers[key]?.acceptInbound();
+    final channel = _streamChannels[key];
+    if (channel != null) _wireSinkPlayback(key, channel);
     _notify();
   }
 
@@ -1878,8 +1916,7 @@ class MeshRepository extends ChangeNotifier {
     for (final entry in toStop) {
       final controller = _peripheralControllers.remove(entry.key)!;
       controller.stop('用户停止串流');
-      final channel = _streamChannels.remove(entry.key);
-      if (channel != null) unawaited(channel.close());
+      await _detachStreamChannel(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
       });
@@ -1906,8 +1943,8 @@ class MeshRepository extends ChangeNotifier {
     _lastReceipt.clear();
     _lastAlertAt.clear();
     _peripheralControllers.clear();
-    for (final channel in _streamChannels.values) {
-      unawaited(channel.close());
+    for (final key in _streamChannels.keys.toList()) {
+      unawaited(_detachStreamChannel(key));
     }
     _streamChannels.clear();
     _relayRegistered = false;

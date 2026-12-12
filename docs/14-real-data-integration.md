@@ -118,6 +118,7 @@
 | 启动闪退与图标打包修复 | Android Manifest 补 `CHANGE_WIFI_MULTICAST_STATE` 组播权限，原生组播锁 `acquire` 包 `SecurityException` 降级守卫，缺权限不阻断启动；双端 `pubspec.yaml` 补 `uses-material-design: true`，否则 release 包不打包内置 `MaterialIcons-Regular.otf`，所有图标渲染成缺字形方框；APK 解包确认 `assets/flutter_assets/fonts/MaterialIcons-Regular.otf` 与字体清单已落包 |
 | 局域网发现加固与手动直连兜底 | 发现宣告同时发定向广播（`255.255.255.255:37021`）与组播兜底地址（`239.255.255.250`）；收包 / 解析异常不再静默，补可后置日志回调与 `lastError` / 收发计数观测字段；仓库回灌发现运行状态，错误与异常入审计；配对弹窗新增「手动直连」`IP:端口` 输入行，自动发现失败时可直连 `host:37022` 兜底。Dart:io `RawDatagramSocket` 不暴露组播组加入 / 退出接口，组播当前仅作发送兜底，真正组播组加入待原生侧车；Manifest 另补 `ACCESS_NETWORK_STATE` |
 | 麦克风媒体链路 Dart 管线 | 新增二进制音频帧信封（`magic DM` + 版本 + flags + 编码 + 序号 + 毫秒时间戳 + 载荷长度 + 载荷，大端，16KiB 载荷上限）与流式拆帧器（粘包 / 半包 / 坏魔数重同步 / 超长判脏计数）；`BinaryStreamChannel` 实现 `StreamChannel`，出站成帧写出、入站拆帧流出，未打开 / 空载荷静默丢弃；仓库按 `peerId:role` 挂载 / 取用 / 释放码流通道，重复挂载先关旧通道，停止会话与解绑对端时统一关闭；原生 `onAudioFrame` 帧只路由到本机 source 方向麦克风会话；Android 补 `RECORD_AUDIO` 运行时授权与 `AudioRecord` 采集循环骨架，Windows 回放占位回 unsupported；补编解码往返 / 粘包半包 / 坏帧判脏 / 通道开关丢弃 / 通道挂载释放与帧路由单测 |
+| 扬声器回传链路 Dart 管线与 sink 回放桥接 | 帧路由泛化：原生采集帧按本机 source 方向送对应会话通道，不再限麦克风；sink 会话（手机外放）激活后订阅通道入站帧，经 `playAudioFrame` 推原生回放桥接，未挂桥接 / 原生未实现静默忽略，不伪造回放成功；停止会话、解绑对端、`dispose` 统一取消回放订阅并关闭通道；Android 落地 `AudioTrack` 回放骨架（首帧惰性创建 44.1kHz 单声道 PCM16，`write` 外放，`onPause` / `onDestroy` 释放）；Windows 侧车补 WASAPI loopback 采集占位（启动回 unsupported、停止无资源即成功）与回放占位；补 sink 入站帧推回放、source 会话不挂回放的仓库单测 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 
@@ -127,6 +128,7 @@
 | 通知 / 剪贴板 / 媒体真机读数 | 对应原生读取通道与 Dart 采集出口已落地；需在真机授予通知使用权、前台读取后核对真实条目 |
 | 输入注入 / 外设串流 / 拍照 / 锁屏重启 | 需辅助功能 / 设备管理员等特殊权限，真机逐项验收；不在普通应用内强制执行关机 |
 | 麦克风回传链路（首条媒体链路） | Dart 层已落地：二进制音频帧信封（魔数 / 版本 / 编码 / 序号 / 时间戳 / 长度）、`BinaryStreamChannel` 成帧拆帧转发、会话 ↔ 通道挂载 / 取用 / 释放、原生采集帧路由到 source 麦克风会话；Android `AudioRecord` 44.1kHz 单声道 PCM16 采集循环骨架（`RECORD_AUDIO` 运行时授权，`onAudioFrame` 上行，生命周期释放）；Windows `playAudioFrame` 占位回 unsupported。**待真机 / 侧车**：独立音频 TCP / UDP socket 装配、Opus / AAC 编码、WASAPI 回放渲染、断线重连与抖动缓冲；云端 Linux 无法交叉编译与真机验证 |
+| 扬声器回传链路（电脑声音 → 手机外放） | Dart 层 sink 回放桥接已落地：sink 会话订阅通道入站帧推 `playAudioFrame`，source 会话不挂回放；Android `AudioTrack` 回放骨架（首帧惰性创建、`write` 外放、生命周期释放）；Windows loopback 采集与回放均为占位。**待真机 / 侧车**：WASAPI loopback 系统声音采集、独立音频 socket 装配、采样规格与编码对齐（当前固定 44.1kHz 单声道 PCM16）、抖动缓冲与断线重连；云端 Linux 无法交叉编译与真机验证 |
 | Windows 蓝牙枚举 | 侧车进程列表已用 `ToolHelp32` 快照落地源码；蓝牙枚举仍依赖 WinRT 异步 API / WMI，待 Windows 编译运行后验收；云端 Linux 无法交叉编译 |
 | 桌面双向被控链路 | 桌面定位为双向节点（控制 + 被控）；仓库被控命令调度、回执回送链路已与手机对称，`platformBridge` 已接入；侧车命令分发仅留命令名骨架，受控命令的真实 Win32 执行映射待 Windows 真机落地验收 |
 | LAN P2P 直连自动装配 | 双端启动常驻 TCP 监听（端口 37022）；LAN 宣告包携带 `tcpPort`，发现对端后按设备 ID 字典序由较小一方主动连出，接入 `P2pDirectChannel` 回灌收件箱；已接中继时出站仍走中继，不另建直连；通道释放后状态 / 遥测回调静默忽略。真机 Socket 生命周期、断线对齐、模拟器 NAT 入站受限与 WebRTC 打洞仍待真机 / 桥接网络联调 |

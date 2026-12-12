@@ -17,9 +17,11 @@ import android.os.StatFs
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.media.AudioManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.MediaMetadata
 import android.media.RingtoneManager
@@ -58,6 +60,9 @@ class MainActivity : FlutterActivity() {
   /// 采集循环标志；置 false 后线程退出并释放 AudioRecord。
   @Volatile
   private var micCapturing = false
+
+  /// 扬声器回放：AudioTrack 实例；未回放为 null。首帧惰性创建。
+  private var speakerTrack: AudioTrack? = null
 
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
@@ -129,6 +134,15 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 扬声器回放：对端推来的 PCM 块写入 AudioTrack 外放；停止时释放
+        "playAudioFrame" -> {
+          playAudioFrame(call.argument<ByteArray>("payload"), result)
+        }
+        "stopSpeakerPlayback" -> {
+          stopSpeakerPlayback()
+          result.success(true)
+        }
+
         // 卸载：调起系统卸载流程（移除应用本体与本机配置）
         "uninstallApp" -> {
           val intent = Intent(
@@ -176,12 +190,14 @@ class MainActivity : FlutterActivity() {
   override fun onPause() {
     releaseMulticastLock()
     stopMicCapture()
+    stopSpeakerPlayback()
     super.onPause()
   }
 
   override fun onDestroy() {
     releaseMulticastLock()
     stopMicCapture()
+    stopSpeakerPlayback()
     super.onDestroy()
   }
 
@@ -542,6 +558,74 @@ class MainActivity : FlutterActivity() {
     micRecord?.stop()
     micRecord?.release()
     micRecord = null
+  }
+
+  /// 惰性创建扬声器 AudioTrack：44.1kHz 单声道 16-bit PCM。
+  /// 初始化失败释放半成品并返回 null，由调用方回执 unsupported，不假播放。
+  private fun ensureSpeakerTrack(): AudioTrack? {
+    speakerTrack?.let { return it }
+    val sampleRate = 44100
+    val minBuffer = AudioTrack.getMinBufferSize(
+      sampleRate,
+      AudioFormat.CHANNEL_OUT_MONO,
+      AudioFormat.ENCODING_PCM_16BIT,
+    )
+    val track = try {
+      AudioTrack.Builder()
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build(),
+        )
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .build(),
+        )
+        .setBufferSizeInBytes(maxOf(minBuffer, sampleRate / 10))
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .build()
+    } catch (_: Exception) {
+      null
+    }
+    if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+      track?.release()
+      return null
+    }
+    speakerTrack = track
+    return track
+  }
+
+  /// 回放一帧对端 PCM 块：写入 AudioTrack 外放。空块静默丢弃；
+  /// 轨道初始化失败回执 unsupported。采样规格暂固定，spec 待编码落地后对齐。
+  private fun playAudioFrame(payload: ByteArray?, result: MethodChannel.Result) {
+    if (payload == null || payload.isEmpty()) {
+      result.success(true)
+      return
+    }
+    val track = ensureSpeakerTrack()
+    if (track == null) {
+      result.success(unsupported("扬声器初始化失败：设备可能被占用或受限"))
+      return
+    }
+    track.write(payload, 0, payload.size)
+    result.success(true)
+  }
+
+  /// 停止回放并释放 AudioTrack；重复调用安全。
+  private fun stopSpeakerPlayback() {
+    speakerTrack?.let {
+      try {
+        it.stop()
+      } catch (_: Exception) {
+        // 未处于播放态时 stop 可能抛异常，忽略后释放。
+      }
+      it.release()
+    }
+    speakerTrack = null
   }
 
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。

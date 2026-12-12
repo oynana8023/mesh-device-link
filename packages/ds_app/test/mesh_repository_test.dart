@@ -1,5 +1,6 @@
-import 'dart:typed_data';
+import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
@@ -1310,7 +1311,7 @@ void main() {
     expect(repo.streamChannelOf('p1', PeripheralRole.microphone), isNull);
   });
 
-  test('原生音频帧只送采集方麦克风通道，忽略喇叭等其他角色', () async {
+  test('原生采集帧只送本机采集方（source）会话，sink 会话不参与上行', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
     repo.upsertPeer(
@@ -1336,6 +1337,58 @@ void main() {
 
     expect(mic.sentCount, 1);
     expect(speaker.sentCount, 0);
+  });
+
+  test('sink 会话入站帧经桥接推送原生回放，source 会话不挂回放', () async {
+    const channelName = 'devicemesh/bridge-test';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final calls = <Map<String, Object?>>[];
+    String? invokedMethod;
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      invokedMethod = call.method;
+      calls.add(
+          (call.arguments as Map<Object?, Object?>).cast<String, Object?>());
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    // sink 会话（手机外放扬声器）：入站帧推原生回放。
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    // source 会话（本机采集）：不参与回放桥接。
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    final mic = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, mic);
+
+    final frame = Uint8List.fromList([9, 8, 7]);
+    speaker.emit(frame);
+    mic.emit(frame);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls.length, 1);
+    expect(invokedMethod, 'playAudioFrame');
+    expect(calls.first['payload'], equals(frame));
   });
 
   test('外设串流：未选对端返回失败回执，不建会话', () async {
@@ -1658,12 +1711,16 @@ class _StubControlChannel extends ControlChannel {
 class _StubStreamChannel implements StreamChannel {
   bool closed = false;
   int sentCount = 0;
+  final StreamController<Uint8List> _inbound =
+      StreamController<Uint8List>.broadcast();
 
   @override
   bool get isOpen => !closed;
 
   @override
-  Stream<Uint8List> get inbound => const Stream.empty();
+  Stream<Uint8List> get inbound => _inbound.stream;
+
+  void emit(Uint8List frame) => _inbound.add(frame);
 
   @override
   Future<void> open() async {}
@@ -1678,4 +1735,21 @@ class _StubStreamChannel implements StreamChannel {
     closed = true;
     return Future.value();
   }
+}
+
+/// 极简 BinaryMessenger 假实现：仅用于承载 TestDefaultBinaryMessenger，
+/// 不承接真实平台消息。
+class _FakeMessenger implements BinaryMessenger {
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    PlatformMessageResponseCallback? callback,
+  ) async {}
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) async => null;
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) {}
 }
