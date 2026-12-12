@@ -1,0 +1,75 @@
+import 'command.dart';
+import 'permission.dart';
+import 'peripheral_stream.dart';
+
+/// 各平台原生侧车**已真实落地**的命令 / 编码目录。
+
+/// Android（mobile）已落地命令，对应 `MainActivity.kt` 的命令分发。
+/// 与真机验收清单 A-01.3 的 9 项一致。
+const Set<DeviceCommand> mobileImplementedCommands = {
+  DeviceCommand.volumeSet,
+  DeviceCommand.displayBrightnessSet,
+  DeviceCommand.flashlightToggle,
+  DeviceCommand.ringPhone,
+  DeviceCommand.mediaNext,
+  DeviceCommand.mediaPrevious,
+  DeviceCommand.mediaPlayPause,
+  DeviceCommand.mediaStop,
+  DeviceCommand.mediaMuteToggle,
+};
+
+/// Windows（desktop）已落地命令。当前桌面侧车命令分发全回 `unsupported`，
+/// 保持空集合；真实 Win32 映射落地后再追加（见台账 E-02）。
+const Set<DeviceCommand> desktopImplementedCommands = {};
+
+/// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。
+/// 远程关机（shutdown）按协议红线不提供；此处覆盖其余高风险动作。
+const Set<DeviceCommand> dangerousCommands = {
+  DeviceCommand.systemRestart,
+  DeviceCommand.systemSleep,
+  DeviceCommand.systemWake,
+  DeviceCommand.systemLock,
+  DeviceCommand.systemLogoff,
+  DeviceCommand.processLaunch,
+  DeviceCommand.processTerminate,
+  DeviceCommand.capturePhoto,
+};
+
+/// 通道直传可用的裸帧兜底编码；压缩编码（Opus/AAC、H.264/H.265）待编码器落地后补。
+const Set<AudioEncoding> baselineAudioEncodings = {AudioEncoding.pcm16};
+const Set<VideoEncoding> baselineVideoEncodings = {VideoEncoding.rawYuv};
+
+/// 平台落地目录校验。
+///
+/// 返回错误描述列表；空列表表示目录一致、合法：
+/// - 目录内每条命令都有权限映射（不悬空）；
+/// - 高危命令未混入落地目录；
+/// - 高危集合本身只引用合法枚举。
+List<String> validatePlatformCatalog() {
+  final errors = <String>[];
+
+  const directories = <String, Set<DeviceCommand>>{
+    'mobile': mobileImplementedCommands,
+    'desktop': desktopImplementedCommands,
+  };
+
+  for (final entry in directories.entries) {
+    final platform = entry.key;
+    for (final command in entry.value) {
+      if (!commandPermission.containsKey(command)) {
+        errors.add('$platform: 命令 ${command.name} 缺少权限映射');
+      }
+      if (dangerousCommands.contains(command)) {
+        errors.add('$platform: 高危命令 ${command.name} 未审批不得落地');
+      }
+    }
+  }
+
+  for (final command in dangerousCommands) {
+    if (!DeviceCommand.values.contains(command)) {
+      errors.add('高危集合含未知命令 ${command.name}');
+    }
+  }
+
+  return errors;
+}

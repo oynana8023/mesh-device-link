@@ -27,6 +27,7 @@ export 'packet.dart';
 export 'peripheral.dart';
 export 'peripheral_stream.dart';
 export 'permission.dart';
+export 'platform_capability.dart';
 export 'process_entry.dart';
 export 'quick_action.dart';
 export 'system_summary.dart';

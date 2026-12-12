@@ -1,0 +1,52 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+void main() {
+  group('平台落地目录一致性', () {
+    test('目录校验无错误：命令有权限映射、高危未混入', () {
+      expect(validatePlatformCatalog(), isEmpty);
+    });
+
+    test('落地目录不含高危 / 不可逆命令', () {
+      for (final command in {
+        ...mobileImplementedCommands,
+        ...desktopImplementedCommands
+      }) {
+        expect(dangerousCommands.contains(command), isFalse,
+            reason: '$command 属高危命令，未审批不得落地');
+      }
+    });
+
+    test('mobile 目录与 Android 真机已实现的 9 项命令一致', () {
+      expect(
+        mobileImplementedCommands,
+        equals({
+          DeviceCommand.volumeSet,
+          DeviceCommand.displayBrightnessSet,
+          DeviceCommand.flashlightToggle,
+          DeviceCommand.ringPhone,
+          DeviceCommand.mediaNext,
+          DeviceCommand.mediaPrevious,
+          DeviceCommand.mediaPlayPause,
+          DeviceCommand.mediaStop,
+          DeviceCommand.mediaMuteToggle,
+        }),
+      );
+    });
+
+    test('desktop 目录保持空：桌面侧车命令未落地前不暴露可用入口', () {
+      expect(desktopImplementedCommands, isEmpty);
+    });
+
+    test('兜底编码仅裸帧直传档，压缩编码待编码器落地后补', () {
+      expect(baselineAudioEncodings, {AudioEncoding.pcm16});
+      expect(baselineVideoEncodings, {VideoEncoding.rawYuv});
+    });
+
+    test('高危集合只引用合法命令枚举', () {
+      for (final command in dangerousCommands) {
+        expect(DeviceCommand.values.contains(command), isTrue);
+      }
+    });
+  });
+}
