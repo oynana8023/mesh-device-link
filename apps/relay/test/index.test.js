@@ -294,3 +294,29 @@ test('超长请求体被丢弃，不返回 200', async () => {
     assert.notEqual(settled, 200);
   });
 });
+
+test('Bearer 前缀大小写 / 多余空格兼容，非 Bearer 方案拒绝', async () => {
+  await withServer(async (base) => {
+    const lower = await request('GET', base, '/peers', null, {
+      Authorization: 'bearer secret',
+    });
+    assert.equal(lower.status, 200);
+
+    const spaced = await request('GET', base, '/peers', null, {
+      Authorization: 'Bearer   secret',
+    });
+    assert.equal(spaced.status, 200);
+
+    const basic = await request('GET', base, '/peers', null, {
+      Authorization: 'Basic secret',
+    });
+    assert.equal(basic.status, 401);
+  }, { token: 'secret' });
+});
+
+test('未配置令牌时为宽松模式，免授权访问（仅限可信内网部署）', async () => {
+  await withServer(async (base) => {
+    const res = await request('GET', base, '/peers');
+    assert.equal(res.status, 200);
+  });
+});

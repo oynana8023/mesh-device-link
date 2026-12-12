@@ -18,6 +18,7 @@
 'use strict';
 
 const http = require('http');
+const crypto = require('crypto');
 const { URL } = require('url');
 
 const PORT = Number(process.env.PORT || 8760);
@@ -48,11 +49,26 @@ function normalizeInfo(info) {
   return info && typeof info === 'object' && !Array.isArray(info) ? info : {};
 }
 
-/** 鉴权校验；未配置密钥时放行。 */
+/** 常量时间字符串比较，避免 token 比对产生时序侧信道。 */
+function safeEqual(a, b) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * 鉴权校验。
+ *
+ * 未配置密钥时为宽松模式：默认仅限可信本地 / 内网部署，不对外暴露；
+ * 公网部署必须设置 RELAY_TOKEN。配置密钥后，除 /health 外均需 Bearer 令牌。
+ */
 function isAuthorized(req, token) {
   if (!token) return true;
   const header = req.headers.authorization || '';
-  return header === `Bearer ${token}`;
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) return false;
+  return safeEqual(match[1], token);
 }
 
 function sendJson(res, code, obj) {
@@ -282,6 +298,11 @@ const server = createServer();
 
 if (require.main === module) {
   server.listen(PORT, () => {
+    if (!DEFAULT_RELAY_TOKEN) {
+      console.warn(
+        '[device-mesh-relay] 未配置 RELAY_TOKEN：鉴权为宽松模式，仅限可信本地/内网部署，公网暴露前务必设置令牌。',
+      );
+    }
     console.log(`[device-mesh-relay] 信令/中继已启动 :::${PORT}`);
   });
 }
