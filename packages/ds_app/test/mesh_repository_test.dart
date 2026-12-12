@@ -528,6 +528,53 @@ void main() {
     expect(sends, 0);
   });
 
+  test('出站命令审计渠道标签跟随会话 lan/relay，不写死 channel', () async {
+    final channel = RelayChannel(
+      deviceId: 'local',
+      commandTimeout: const Duration(milliseconds: 20),
+      sender: (_, __, ___) async {},
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(PeerSession(
+        device: _peer('p1').copyWith(channel: ChannelMode.relay),
+        status: ConnectionStatus.relay));
+    repo.upsertPeer(
+        PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+
+    await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+    var audit = repo.audits.lastWhere((a) => a.targetDeviceId == 'p1');
+    expect(audit.channel, 'relay');
+
+    await repo.sendCommand('p2', DeviceCommand.ringPhone, const {});
+    audit = repo.audits.lastWhere((a) => a.targetDeviceId == 'p2');
+    expect(audit.channel, 'lan');
+  });
+
+  test('周期上报仅投递在线对端，离线会话不积压遥测/进程/能力', () async {
+    final calls = <(String, String)>[];
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(
+        deviceId: 'local',
+        sender: (peerId, kind, _) async => calls.add((peerId, kind)),
+      ),
+      localCollector: const _FakeCollector(),
+      capability: const DeviceCapability(),
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.upsertPeer(PeerSession(
+        device: _peer('p2'), status: ConnectionStatus.disconnected));
+
+    repo.startLocalPolling(interval: const Duration(milliseconds: 20));
+    await Future.delayed(const Duration(milliseconds: 60));
+
+    expect(calls.where((c) => c.$1 == 'p2'), isEmpty);
+    expect(calls.any((c) => c.$1 == 'p1'), isTrue);
+    repo.dispose();
+  });
+
   test('接受配对邀请后以 basic 权限纳入网格，拒绝则移除', () {
     final repo = MeshRepository(localDeviceId: 'local');
     final now = DateTime.now().millisecondsSinceEpoch;

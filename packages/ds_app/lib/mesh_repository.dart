@@ -1223,6 +1223,8 @@ class MeshRepository extends ChangeNotifier {
       'bluetooth': devices.map((b) => b.toJson()).toList(),
     };
     for (final peer in _peers) {
+      // 仅向在线对端上报；离线会话投递无意义，避免向不可达目标积压消息。
+      if (!peer.online) continue;
       final pid = peer.device.deviceId;
       if (shareTelemetry) {
         await channel.sendTo(
@@ -1988,7 +1990,7 @@ class MeshRepository extends ChangeNotifier {
       permission: commandPermission[command]?.name,
       result: _auditResult(receipt),
       errorCode: receipt.errorCode,
-      channel: _channel == null ? 'unconnected' : 'channel',
+      channel: _channel == null ? 'unconnected' : _channelLabelOf(peerId),
       summary: receipt.message,
       requestId: requestId,
     ));
