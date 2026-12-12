@@ -127,6 +127,10 @@
 | 原生采集 / 回放启停接线 | 会话进入 active 或入站被接纳后，按角色与方向经桥接拉起原生采集（麦克风 `startMicCapture`、摄像头 `startCameraCapture`、副屏 `startScreenCapture`）；停止会话、拒绝入站、解绑对端、`dispose` 时统一停采集并释放 sink 回放轨道（`stopMicCapture` / `stopCameraCapture` / `stopScreenCapture` / `stopSpeakerPlayback`）；桥接缺失或调用失败静默忽略，不伪造启停成功；补 source 启动方法调用与 sink 回放仅触发一次的桥接单测。真实编码（Opus/AAC、H.264）、WASAPI loopback 与虚拟设备挂载仍待原生侧车落地 |
 | 摄像头预览回传管线与 sink 渲染桥接 | 采集帧按音频 / 视频角色分流：音频帧只送麦克风 / 扬声器会话，视频帧只送摄像头 / 副屏会话，互不串流；sink 摄像头 / 副屏会话订阅通道入站帧，经 `renderVideoFrame` 推原生渲染并携带视频规范，未挂桥接 / 原生未实现静默忽略；停止会话、解绑对端、`dispose` 统一取消渲染订阅并关闭通道；原生回调新增 `onVideoFrame` 上行入口；Android 注册 Camera2 采集与渲染桥接占位（校验相机授权，真实 ImageReader 预览帧循环待真机落地）；Windows 补视频渲染与摄像头 / 桌面采集占位；补 sink 推渲染、音视频帧角色分流的仓库单测 |
 | 副屏扩展链路与触摸回传 | 视频规范随会话透传信令，副屏 sink 会话复用 `renderVideoFrame` 渲染桥接；触摸回传入仓：`sendPointerInput` 仅放行指针移动 / 点击 / 滚轮 / 拖拽 / 文本输入命令，非输入类命令拒绝并回 `invalidArg`，避免越权控制；Android 注册 MediaProjection 屏幕采集占位（授权与 VirtualDisplay 帧循环待真机落地），Windows 补桌面复制屏幕采集占位；Manifest 补 `FOREGROUND_SERVICE_MEDIA_PROJECTION` 前台服务类型；补副屏 sink 推渲染、触摸回传放行 / 拒绝的仓库单测 |
+| 编码集合能力声明与交集协商 | `DeviceCapability` 新增 `supportedAudioEncodings` / `supportedVideoEncodings`（JSON 往返、未知枚举过滤）；`negotiateAudioSpec` / `negotiateVideoSpec` 增加双端编码集合参数，两端集合均非空走 `commonAudioEncoding` / `commonVideoEncoding` 交集，否则回落旧单条 spec；一端规格为 null 仍走集合交集，双 null 回落默认编码；规格模型补 `copyWith` 与值相等；双端 `main.dart` 仅声明裸帧兜底编码（音频 PCM16、视频 rawYuv），压缩编码未落地不声明，`peripheralRoles` 保持空 |
+| 视频帧信封与通道双信封分离 | 对称音频信封新建 `video_stream_codec.dart`：`VideoFrame`、`encodeVideoFrame`、`VideoFrameDecoder`（帧头 codec/seq/ts/len + 关键帧位，粘包 / 半包 / 坏魔数重同步 / 超长判脏，256KiB 载荷上限）；通道按 `StreamFrameKind {audio, video}` 选对应信封与编码空间，修复原硬绑音频信封、视频帧被错包成音频帧头的缺陷；视频通道支持关键帧回调，音频行为保持兼容 |
+| 帧序号丢包 / 乱序统计与质量回填 | 接口新增 `StreamFramePacket {payload, seq}` 与默认空出口 `inboundPackets`；通道入站帧同时带出信封序号；仓库 `_FrameSample` 按序号缺口累计丢失 / 到达帧数，乱序重复不计丢包且不回退基线序号，缺口封顶 60 防脏序号刷爆；`packetLoss` 回填 `StreamQualityStats`，与抖动一并分级 good / fair / poor |
+| 重连恢复路径守卫补测 | 控制器补单测：多次断线累计 `reconnectAttempts`、restore 后归零并清断线时间；终态 stopped/error 不被 reconnect/restore 翻转；非重连态 restore 不生效；对齐串流场景重连状态机守卫，无业务逻辑改动 |
 
 ### 5.2 仍遗留、待后续处理（部分需真机 / 原生）
 
