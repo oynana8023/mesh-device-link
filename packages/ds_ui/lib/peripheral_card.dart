@@ -1,18 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
+import 'l10n/app_strings.dart';
 import 'app_theme.dart';
 import 'ds_toggle.dart';
 import 'glass_panel.dart';
-
-/// 外设角色中文标签。
-String peripheralRoleLabel(PeripheralRole role) => switch (role) {
-      PeripheralRole.camera => '外置摄像头',
-      PeripheralRole.microphone => '外置麦克风',
-      PeripheralRole.speaker => '外置喇叭',
-      PeripheralRole.radio => '收音机扩展',
-      PeripheralRole.extendedScreen => '副屏扩展',
-    };
 
 IconData _roleIcon(PeripheralRole role) => switch (role) {
       PeripheralRole.camera => Icons.videocam,
@@ -66,19 +58,24 @@ class PeripheralCard extends StatelessWidget {
   (String, Color?) _status(ThemeData theme) {
     switch (state) {
       case PeripheralStreamState.negotiating:
-        return ('协商中…', DSTheme.warning);
+        return (AppStrings.statusNegotiating, DSTheme.warning);
       case PeripheralStreamState.active:
-        return (quality == null ? '在线' : '链路正常', DSTheme.mint);
+        return (
+          quality == null ? AppStrings.statusOnline : AppStrings.statusHealthy,
+          DSTheme.mint
+        );
       case PeripheralStreamState.reconnecting:
-        return ('链路重连中…', DSTheme.warning);
+        return (AppStrings.statusReconnecting, DSTheme.warning);
       case PeripheralStreamState.stopped:
-        return ('已停止', DSTheme.textSecondary);
+        return (AppStrings.statusStopped, DSTheme.textSecondary);
       case PeripheralStreamState.error:
-        return (errorMessage ?? '会话出错', DSTheme.danger);
+        return (errorMessage ?? AppStrings.statusError, DSTheme.danger);
       case PeripheralStreamState.idle:
       case null:
         return (
-          available ? '设备可用' : (disabledHint ?? '当前设备不支持'),
+          available
+              ? AppStrings.statusAvailable
+              : (disabledHint ?? AppStrings.statusUnsupported),
           DSTheme.textSecondary
         );
     }
@@ -93,11 +90,12 @@ class PeripheralCard extends StatelessWidget {
     final segments = <String>[
       '${q.fps.toStringAsFixed(0)} fps',
       '$mbps Mbps',
-      '抖动 $jitter ms',
+      AppStrings.jitterLabel(jitter),
     ];
     // 丢包仅在 >0.05% 时上屏，避免零值干扰常态观感。
     if (q.packetLoss > 0.0005) {
-      segments.add('丢包 ${(q.packetLoss * 100).toStringAsFixed(1)}%');
+      segments.add(
+          AppStrings.packetLossLabel((q.packetLoss * 100).toStringAsFixed(1)));
     }
     final color = switch (q.grade) {
       'good' => DSTheme.mint,
@@ -118,7 +116,7 @@ class PeripheralCard extends StatelessWidget {
     final theme = Theme.of(context);
     final accent = available ? DSTheme.mint : DSTheme.textSecondary;
     final (statusText, statusColor) = _status(theme);
-    final subtitle = pending ? '对端请求接入，待本地决策' : statusText;
+    final subtitle = pending ? AppStrings.pendingSubtitle : statusText;
     final subtitleColor = pending ? DSTheme.textSecondary : statusColor;
     final qualityLine = _qualityLine();
 
@@ -168,7 +166,7 @@ class PeripheralCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     minimumSize: const Size(0, 36),
                   ),
-                  child: const Text('同意'),
+                  child: const Text(AppStrings.accept),
                 ),
                 TextButton(
                   onPressed: onReject,
@@ -177,7 +175,7 @@ class PeripheralCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     minimumSize: const Size(0, 36),
                   ),
-                  child: const Text('拒绝'),
+                  child: const Text(AppStrings.decline),
                 ),
               ],
             )

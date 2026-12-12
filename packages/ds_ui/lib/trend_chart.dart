@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'l10n/app_strings.dart';
 import 'app_theme.dart';
 
 /// 迷你趋势折线：把短时历史样本绘成柔和折线 + 底部淡渐变填充。
@@ -29,7 +31,8 @@ class TrendChart extends StatelessWidget {
       return SizedBox(
         height: height,
         child: Center(
-          child: Text('暂无足够数据', style: Theme.of(context).textTheme.labelSmall),
+          child: Text(AppStrings.insufficientData,
+              style: Theme.of(context).textTheme.labelSmall),
         ),
       );
     }

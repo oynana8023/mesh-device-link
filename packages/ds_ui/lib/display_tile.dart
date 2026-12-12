@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
+import 'l10n/app_strings.dart';
 import 'app_theme.dart';
 import 'glass_panel.dart';
 
@@ -15,7 +16,7 @@ class DisplayTile extends StatelessWidget {
     final theme = Theme.of(context);
     final resolution = display.widthPx > 0 && display.heightPx > 0
         ? '${display.widthPx} × ${display.heightPx}'
-        : '分辨率未知';
+        : AppStrings.unknownResolution;
     final brightness = display.brightnessPercent;
 
     return GlassPanel(
@@ -42,7 +43,9 @@ class DisplayTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        display.name.isEmpty ? '显示器' : display.name,
+                        display.name.isEmpty
+                            ? AppStrings.unnamedDisplay
+                            : display.name,
                         style: theme.textTheme.titleMedium,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -56,7 +59,7 @@ class DisplayTile extends StatelessWidget {
                           color: DSTheme.mint.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text('主屏',
+                        child: Text(AppStrings.primaryTag,
                             style: theme.textTheme.labelSmall
                                 ?.copyWith(color: DSTheme.mint)),
                       ),
@@ -70,7 +73,7 @@ class DisplayTile extends StatelessWidget {
           ),
           if (brightness != null)
             Text(
-              '${brightness.toStringAsFixed(0)}% 亮度',
+              AppStrings.brightnessLabel(brightness.toStringAsFixed(0)),
               style: theme.textTheme.bodyMedium,
             ),
         ],
