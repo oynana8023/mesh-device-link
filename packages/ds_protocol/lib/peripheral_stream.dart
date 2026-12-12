@@ -269,6 +269,35 @@ class AudioStreamSpec {
   /// 每声道单样本字节数。
   int get bytesPerSample => bitDepth ~/ 8;
 
+  AudioStreamSpec copyWith({
+    int? sampleRate,
+    int? channels,
+    int? bitDepth,
+    AudioEncoding? encoding,
+    int? targetBufferMs,
+  }) =>
+      AudioStreamSpec(
+        sampleRate: sampleRate ?? this.sampleRate,
+        channels: channels ?? this.channels,
+        bitDepth: bitDepth ?? this.bitDepth,
+        encoding: encoding ?? this.encoding,
+        targetBufferMs: targetBufferMs ?? this.targetBufferMs,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AudioStreamSpec &&
+          other.sampleRate == sampleRate &&
+          other.channels == channels &&
+          other.bitDepth == bitDepth &&
+          other.encoding == encoding &&
+          other.targetBufferMs == targetBufferMs;
+
+  @override
+  int get hashCode =>
+      Object.hash(sampleRate, channels, bitDepth, encoding, targetBufferMs);
+
   Map<String, dynamic> toJson() => {
         'sampleRate': sampleRate,
         'channels': channels,
@@ -336,6 +365,34 @@ class VideoStreamSpec {
 
   /// 总像素量（用于按分辨率选码率 / 估算开销）。
   int get pixels => width * height;
+
+  VideoStreamSpec copyWith({
+    int? width,
+    int? height,
+    int? fps,
+    VideoEncoding? encoding,
+    int? bitrateKbps,
+  }) =>
+      VideoStreamSpec(
+        width: width ?? this.width,
+        height: height ?? this.height,
+        fps: fps ?? this.fps,
+        encoding: encoding ?? this.encoding,
+        bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VideoStreamSpec &&
+          other.width == width &&
+          other.height == height &&
+          other.fps == fps &&
+          other.encoding == encoding &&
+          other.bitrateKbps == bitrateKbps;
+
+  @override
+  int get hashCode => Object.hash(width, height, fps, encoding, bitrateKbps);
 
   Map<String, dynamic> toJson() => {
         'width': width,
@@ -483,15 +540,26 @@ AudioStreamSpec negotiateAudioSpec(
   Set<AudioEncoding>? localCodecs,
   Set<AudioEncoding>? remoteCodecs,
 }) {
-  if (local == null) return remote ?? const AudioStreamSpec();
-  if (remote == null) return local;
   final lc = localCodecs;
   final rc = remoteCodecs;
   final useCodecSets =
       lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
-  final encoding = useCodecSets
-      ? commonAudioEncoding(lc, rc)
-      : commonAudioEncoding({local.encoding}, {remote.encoding});
+
+  final AudioEncoding encoding;
+  if (useCodecSets) {
+    encoding = commonAudioEncoding(lc, rc);
+  } else if (local == null || remote == null) {
+    encoding = (local ?? remote)?.encoding ?? AudioEncoding.pcm16;
+  } else {
+    encoding = commonAudioEncoding({local.encoding}, {remote.encoding});
+  }
+
+  if (local == null) {
+    return (remote ?? const AudioStreamSpec()).copyWith(encoding: encoding);
+  }
+  if (remote == null) {
+    return local.copyWith(encoding: encoding);
+  }
   return AudioStreamSpec(
     sampleRate: [local.sampleRate, remote.sampleRate]
         .reduce((x, y) => x < y ? x : y)
@@ -527,15 +595,26 @@ VideoStreamSpec negotiateVideoSpec(
   Set<VideoEncoding>? localCodecs,
   Set<VideoEncoding>? remoteCodecs,
 }) {
-  if (local == null) return remote ?? const VideoStreamSpec();
-  if (remote == null) return local;
   final lc = localCodecs;
   final rc = remoteCodecs;
   final useCodecSets =
       lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
-  final encoding = useCodecSets
-      ? commonVideoEncoding(lc, rc)
-      : commonVideoEncoding({local.encoding}, {remote.encoding});
+
+  final VideoEncoding encoding;
+  if (useCodecSets) {
+    encoding = commonVideoEncoding(lc, rc);
+  } else if (local == null || remote == null) {
+    encoding = (local ?? remote)?.encoding ?? VideoEncoding.h264;
+  } else {
+    encoding = commonVideoEncoding({local.encoding}, {remote.encoding});
+  }
+
+  if (local == null) {
+    return (remote ?? const VideoStreamSpec()).copyWith(encoding: encoding);
+  }
+  if (remote == null) {
+    return local.copyWith(encoding: encoding);
+  }
   return VideoStreamSpec(
     width: [local.width, remote.width]
         .reduce((x, y) => x < y ? x : y)

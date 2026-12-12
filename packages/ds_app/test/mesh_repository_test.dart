@@ -1771,6 +1771,42 @@ void main() {
     expect(start['spec'], audioSpec.toJson());
   });
 
+  test('外设串流：按双端编码能力集合交集协商音频编码', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final localCap = DeviceCapability(
+      supportedAudioEncodings: const [AudioEncoding.opus, AudioEncoding.pcm16],
+    );
+    final peerCap = DeviceCapability(
+      supportedAudioEncodings: const [AudioEncoding.aac, AudioEncoding.pcm16],
+    );
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: channel,
+      capability: localCap,
+    );
+    repo.upsertPeer(PeerSession(
+      device: _peer('p1'),
+      status: ConnectionStatus.connected,
+      capability: peerCap,
+    ));
+
+    const audioSpec = AudioStreamSpec(
+      sampleRate: 48000,
+      channels: 1,
+      encoding: AudioEncoding.opus,
+    );
+    final receipt = await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      spec: audioSpec,
+      peerId: 'p1',
+    );
+
+    expect(receipt.success, true);
+    // 双端集合交集仅 pcm16，协商编码回落裸帧兜底，而非本机偏好 opus。
+    expect(repo.peripheralSession?.spec?.encoding, AudioEncoding.pcm16);
+  });
+
   test('外设串流：副屏会话为接收方向并携带视频规范', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);

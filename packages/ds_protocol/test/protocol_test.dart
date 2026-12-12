@@ -640,6 +640,17 @@ void main() {
       const remote = AudioStreamSpec(encoding: AudioEncoding.aac);
       expect(negotiateAudioSpec(local, remote).encoding, AudioEncoding.pcm16);
     });
+
+    test('一端规格为空时，编码集合交集仍生效', () {
+      const local = AudioStreamSpec(encoding: AudioEncoding.opus);
+      final spec = negotiateAudioSpec(
+        local,
+        null,
+        localCodecs: {AudioEncoding.opus, AudioEncoding.pcm16},
+        remoteCodecs: {AudioEncoding.aac, AudioEncoding.pcm16},
+      );
+      expect(spec.encoding, AudioEncoding.pcm16);
+    });
   });
 
   group('链路质量采样模型', () {

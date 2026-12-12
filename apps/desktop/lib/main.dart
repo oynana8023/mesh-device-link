@@ -103,6 +103,9 @@ class _HomePageState extends State<HomePage> {
       supportedMetrics: localCollector.supportedKeys(),
       supportedCommands: const [],
       features: const [],
+      // 仅声明通道直传可用的裸帧兜底编码；压缩编码待侧车编码器落地后再补。
+      supportedAudioEncodings: const [AudioEncoding.pcm16],
+      supportedVideoEncodings: const [VideoEncoding.rawYuv],
       // 外设复用角色：待原生采集 / 播放（WASAPI loopback / 桌面捕获 / 虚拟设备）
       // 落地后在此声明本机支持的角色；未落地前保持空，卡片禁用，不造假可用。
       peripheralRoles: const [],

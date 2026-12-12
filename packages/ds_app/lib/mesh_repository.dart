@@ -2203,11 +2203,23 @@ class MeshRepository extends ChangeNotifier {
     // 两端都缺省才回落默认安全规格。
     final localAudio = _localCapability?.preferredAudioSpec;
     final localVideo = _localCapability?.preferredVideoSpec;
-    final spec =
-        remoteSpec == null ? null : negotiateAudioSpec(localAudio, remoteSpec);
+    final peerInbound = _sessionOf(from)?.capability;
+    final spec = remoteSpec == null
+        ? null
+        : negotiateAudioSpec(
+            localAudio,
+            remoteSpec,
+            localCodecs: _localCapability?.supportedAudioEncodings.toSet(),
+            remoteCodecs: peerInbound?.supportedAudioEncodings.toSet(),
+          );
     final videoSpec = remoteVideoSpec == null
         ? null
-        : negotiateVideoSpec(localVideo, remoteVideoSpec);
+        : negotiateVideoSpec(
+            localVideo,
+            remoteVideoSpec,
+            localCodecs: _localCapability?.supportedVideoEncodings.toSet(),
+            remoteCodecs: peerInbound?.supportedVideoEncodings.toSet(),
+          );
 
     final controller = PeripheralStreamController(
       role: role,
@@ -2277,10 +2289,24 @@ class MeshRepository extends ChangeNotifier {
     final peerSession = _sessionOf(targetId);
     final peerAudio = peerSession?.capability?.preferredAudioSpec;
     final peerVideo = peerSession?.capability?.preferredVideoSpec;
-    final negotiatedAudio =
-        spec == null ? null : negotiateAudioSpec(spec, peerAudio);
-    final negotiatedVideo =
-        videoSpec == null ? null : negotiateVideoSpec(videoSpec, peerVideo);
+    final negotiatedAudio = spec == null
+        ? null
+        : negotiateAudioSpec(
+            spec,
+            peerAudio,
+            localCodecs: _localCapability?.supportedAudioEncodings.toSet(),
+            remoteCodecs:
+                peerSession?.capability?.supportedAudioEncodings.toSet(),
+          );
+    final negotiatedVideo = videoSpec == null
+        ? null
+        : negotiateVideoSpec(
+            videoSpec,
+            peerVideo,
+            localCodecs: _localCapability?.supportedVideoEncodings.toSet(),
+            remoteCodecs:
+                peerSession?.capability?.supportedVideoEncodings.toSet(),
+          );
 
     final controller = PeripheralStreamController(
       role: role,
