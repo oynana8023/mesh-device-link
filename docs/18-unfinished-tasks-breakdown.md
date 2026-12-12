@@ -53,6 +53,12 @@
 
 **风险**：旧包可能含已修复问题；必须先用最新 main 复测排除（见 G-01）。
 
+**本轮云端收口（commit `6fe5d6f`，纯代码，已单测回归）**：
+- 出站命令审计渠道标签由写死 `channel` 改为跟随会话 `_channelLabelOf(peerId)`，与入站审计口径一致，真机排查可区分直连/中继。
+- 周期本机上报（遥测/进程/蓝牙/能力）只投递在线对端，离线会话不再积压消息。
+- 诊断出口已核对齐备：`diagnosticsFor`（peerSeen/online/channel/hasControlChannel/lastError/issues）、`linkStatus`、`hasInFlight`、`lastReceiptOf`、`lanStatus`/`lanBroadcastError`/`lanMulticastError`，设备页与设置页均已呈现。
+- **仍待真机验证（云端不可替代）**：A-01.1 发现/直连/配对、A-01.2 双向读数、A-01.3 九项命令回执；A-01.4 诊断基线需在真机留档后回填。
+
 ### A-02 局域网发现 EPERM 根因闭环
 
 **目标**：定位 `SocketException EPERM errno=1, 0.0.0.0:37021` 真机根因，给出可执行规避。
