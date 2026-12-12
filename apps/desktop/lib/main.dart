@@ -136,7 +136,7 @@ class _HomePageState extends State<HomePage> {
       settingsStore: widget.settingsStore,
     );
 
-    // 同网段自动发现，无需手动填写 IP。
+    _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();
     _repo.startLanDiscovery();
     // 常驻局域网 TCP 监听，接受同网段对端主动连入；中继配置时出站仍走中继。

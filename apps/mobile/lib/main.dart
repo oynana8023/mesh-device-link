@@ -136,6 +136,7 @@ class _HomePageState extends State<HomePage> {
       platformBridge: const MethodChannel('com.devicemesh/control'),
     );
 
+    _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();
     // 同网段自动发现，无需手动填写 IP。
     _repo.startLanDiscovery();

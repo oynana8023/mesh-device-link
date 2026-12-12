@@ -9,6 +9,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
+import 'error_reporting.dart';
 import 'settings_store.dart';
 
 /// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
@@ -249,6 +250,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 是否已释放；异步回调到达后不再触发通知。
   bool _disposed = false;
+
+  /// 全局错误处理器卸载函数；安装后由 dispose 恢复原处理器。
+  void Function()? _restoreGlobalHandlers;
 
   /// 通知监听者；已释放后不再回调，避免对已 dispose 的 ChangeNotifier 触发通知。
   void _notify() {
@@ -972,6 +976,39 @@ class MeshRepository extends ChangeNotifier {
   void addAudit(AuditEntry entry) {
     _audits.insert(0, entry);
     _notify();
+  }
+
+  /// 安装全局错误处理器，把框架 / 平台未捕获异常落到本机审计面板。
+  ///
+  /// 仅安装一次；重复调用不覆盖已挂载的处理器。卸载由 [dispose] 负责。
+  void installGlobalErrorReporting() {
+    _restoreGlobalHandlers ??= installGlobalErrorHandlers(
+      (message, stackTrace, source) =>
+          recordUncaughtError(message, stackTrace: stackTrace, source: source),
+    );
+  }
+
+  /// 记录一条未捕获错误审计：归入本机，区分框架 / 平台来源，供错误面板追溯。
+  void recordUncaughtError(
+    String message, {
+    String? stackTrace,
+    String source = 'uncaught',
+  }) {
+    final summary = stackTrace == null || stackTrace.isEmpty
+        ? message
+        : '$message\n$stackTrace';
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'uncaught.error',
+      permission: null,
+      result: AuditResult.failed,
+      errorCode: source,
+      channel: 'local',
+      summary: summary,
+      requestId: 'err-${DateTime.now().microsecondsSinceEpoch}',
+    ));
   }
 
   /// 本机默认告警规则：只对读数口径明确的占用 / 温度 / 电量键判断；
@@ -2461,6 +2498,8 @@ class MeshRepository extends ChangeNotifier {
   /// 释放周期定时器与中继连接。
   void dispose() {
     _disposed = true;
+    _restoreGlobalHandlers?.call();
+    _restoreGlobalHandlers = null;
     _localTimer?.cancel();
     _relayTimer?.cancel();
     _lanTimer?.cancel();

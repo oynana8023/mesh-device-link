@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2199,6 +2200,29 @@ void main() {
       }),
       false,
     );
+  });
+
+  test('未捕获错误记入本机审计，区分框架 / 平台来源并带堆栈', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.recordUncaughtError('boom',
+        stackTrace: 'trace-line', source: 'platform');
+
+    final audit = repo.audits.firstWhere((a) => a.action == 'uncaught.error');
+    expect(audit.targetDeviceId, 'local');
+    expect(audit.errorCode, 'platform');
+    expect(audit.summary, contains('boom'));
+    expect(audit.summary, contains('trace-line'));
+    repo.dispose();
+  });
+
+  test('安装全局错误报告后，dispose 恢复原处理器', () {
+    final previous = PlatformDispatcher.instance.onError;
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.installGlobalErrorReporting();
+    expect(PlatformDispatcher.instance.onError, isNotNull);
+
+    repo.dispose();
+    expect(identical(PlatformDispatcher.instance.onError, previous), isTrue);
   });
 }
 
