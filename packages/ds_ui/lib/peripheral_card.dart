@@ -84,19 +84,28 @@ class PeripheralCard extends StatelessWidget {
     }
   }
 
-  /// 质量摘要行：帧率 / 码率 / 抖动，按观感分级着色。
+  /// 质量摘要行：帧率 / 码率 / 抖动 / 丢包，按观感分级着色。
   Widget? _qualityLine() {
     final q = quality;
     if (q == null || q.fps <= 0) return null;
     final mbps = (q.bytesPerSec * 8 / 1000 / 1000).toStringAsFixed(1);
     final jitter = q.jitterMs.toStringAsFixed(0);
+    final segments = <String>[
+      '${q.fps.toStringAsFixed(0)} fps',
+      '$mbps Mbps',
+      '抖动 $jitter ms',
+    ];
+    // 丢包仅在 >0.05% 时上屏，避免零值干扰常态观感。
+    if (q.packetLoss > 0.0005) {
+      segments.add('丢包 ${(q.packetLoss * 100).toStringAsFixed(1)}%');
+    }
     final color = switch (q.grade) {
       'good' => DSTheme.mint,
       'fair' => DSTheme.warning,
       _ => DSTheme.danger,
     };
     return Text(
-      '${q.fps.toStringAsFixed(0)} fps · $mbps Mbps · 抖动 ${jitter}ms',
+      segments.join(' · '),
       style: themeLabel(color),
     );
   }
@@ -111,6 +120,7 @@ class PeripheralCard extends StatelessWidget {
     final (statusText, statusColor) = _status(theme);
     final subtitle = pending ? '对端请求接入，待本地决策' : statusText;
     final subtitleColor = pending ? DSTheme.textSecondary : statusColor;
+    final qualityLine = _qualityLine();
 
     return GlassPanel(
       padding: const EdgeInsets.all(14),
@@ -138,10 +148,10 @@ class PeripheralCard extends StatelessWidget {
                   style: theme.textTheme.labelSmall
                       ?.copyWith(color: subtitleColor),
                 ),
-                _qualityLine() != null
+                qualityLine != null
                     ? Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: _qualityLine(),
+                        child: qualityLine,
                       )
                     : const SizedBox.shrink(),
               ],

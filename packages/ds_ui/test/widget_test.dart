@@ -93,4 +93,33 @@ void main() {
     expect(find.textContaining('target-internal'), findsNothing);
     expect(find.textContaining('actor-internal'), findsNothing);
   });
+
+  testWidgets('PeripheralCard 质量行按丢包率上屏，零丢包不显示丢包段', (tester) async {
+    const loss = StreamQualityStats(
+      fps: 24,
+      bytesPerSec: 120000,
+      jitterMs: 12,
+      packetLoss: 0.03,
+    );
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      quality: loss,
+    )));
+    expect(find.textContaining('丢包 3.0%'), findsOneWidget);
+    expect(find.textContaining('24 fps'), findsOneWidget);
+
+    const clean = StreamQualityStats(
+      fps: 24,
+      bytesPerSec: 120000,
+      jitterMs: 12,
+      packetLoss: 0,
+    );
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      quality: clean,
+    )));
+    expect(find.textContaining('丢包'), findsNothing);
+  });
 }
