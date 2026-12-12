@@ -12,7 +12,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { createServer } = require('../src/index.js');
+const { createServer, isTrustedLocalAddress } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
 async function withServer(fn, options) {
@@ -319,4 +319,43 @@ test('未配置令牌时为宽松模式，免授权访问（仅限可信内网�
     const res = await request('GET', base, '/peers');
     assert.equal(res.status, 200);
   });
+});
+
+test('可信本地/内网地址判定：公网地址不被信任', () => {
+  const trusted = [
+    '127.0.0.1',
+    '::1',
+    '::ffff:127.0.0.1',
+    '10.0.0.5',
+    '192.168.1.20',
+    '172.16.4.8',
+    '172.31.9.1',
+    '169.254.1.10',
+    'fe80::1',
+    'fd00::1',
+  ];
+  const untrusted = [
+    '8.8.8.8',
+    '203.0.113.9',
+    '198.51.100.4',
+    '172.15.0.1',
+    '172.32.0.1',
+    '2606:4700:4700::1111',
+    '',
+    null,
+  ];
+  for (const a of trusted) assert.ok(isTrustedLocalAddress(a), `应可信: ${a}`);
+  for (const a of untrusted) assert.ok(!isTrustedLocalAddress(a), `不应信任: ${a}`);
+});
+
+test('宽松模式：公网远端 401，内网来源放行', async () => {
+  await withServer(async (base) => {
+    const remote = await request('GET', base, '/peers');
+    assert.equal(remote.status, 401);
+  }, { remoteAddress: '203.0.113.9' });
+
+  await withServer(async (base) => {
+    const local = await request('GET', base, '/peers');
+    assert.equal(local.status, 200);
+  }, { remoteAddress: '192.168.1.20' });
 });

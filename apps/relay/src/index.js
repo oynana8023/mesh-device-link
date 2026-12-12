@@ -57,18 +57,46 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/** 去掉 IPv4-mapped IPv6 前缀，便于按 IPv4 规则判定。 */
+function normalizeAddr(addr) {
+  if (!addr) return '';
+  return addr.replace(/^::ffff:/, '');
+}
+
+/**
+ * 判断来源地址是否属于可信本地 / 内网范围。
+ * 覆盖回环、RFC1918 私网、链路本地与 IPv6 唯一本地地址（ULA）；
+ * 公网地址一律返回 false，供宽松模式拒绝远端访问。
+ */
+function isTrustedLocalAddress(addr) {
+  const a = normalizeAddr(addr);
+  if (!a) return false;
+  if (a === '127.0.0.1' || a === '::1' || a === 'localhost') return true;
+  if (a.startsWith('10.')) return true;
+  if (a.startsWith('192.168.')) return true;
+  if (a.startsWith('169.254.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(a)) return true;
+  if (a.startsWith('fe80:')) return true;
+  if (/^fd/i.test(a)) return true;
+  return false;
+}
+
 /**
  * 鉴权校验。
  *
- * 未配置密钥时为宽松模式：默认仅限可信本地 / 内网部署，不对外暴露；
- * 公网部署必须设置 RELAY_TOKEN。配置密钥后，除 /health 外均需 Bearer 令牌。
+ * 配置密钥后，除 /health 外均需 `Authorization: Bearer <token>`。
+ * 未配置密钥为宽松模式：仅放行可信本地 / 内网来源，公网远端一律 401；
+ * 公网部署必须设置 RELAY_TOKEN。
  */
-function isAuthorized(req, token) {
-  if (!token) return true;
-  const header = req.headers.authorization || '';
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) return false;
-  return safeEqual(match[1], token);
+function isAuthorized(req, token, remoteOverride) {
+  if (token) {
+    const header = req.headers.authorization || '';
+    const match = /^Bearer\s+(.+)$/i.exec(header);
+    if (!match) return false;
+    return safeEqual(match[1], token);
+  }
+  const remote = remoteOverride || (req.socket && req.socket.remoteAddress);
+  return isTrustedLocalAddress(remote);
 }
 
 function sendJson(res, code, obj) {
@@ -120,6 +148,8 @@ function readBody(req) {
 function createServer(options = {}) {
   /** 实例级共享密钥；缺省回落环境变量，便于测试注入。 */
   const relayToken = options.token || DEFAULT_RELAY_TOKEN;
+  /** 测试注入的远端地址覆盖；正常运行取 socket.remoteAddress。 */
+  const remoteOverride = options.remoteAddress || null;
   /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
   const peers = new Map();
   /** 当前挂起的长轮询定时器，关闭实例时统一清理，避免句柄泄漏。 */
@@ -195,7 +225,7 @@ function createServer(options = {}) {
       return sendJson(res, 204, {});
     }
 
-    if (!isAuthorized(req, relayToken)) {
+    if (!isAuthorized(req, relayToken, remoteOverride)) {
       return sendJson(res, 401, { error: 'unauthorized' });
     }
 
@@ -298,9 +328,11 @@ const server = createServer();
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    if (!DEFAULT_RELAY_TOKEN) {
+    if (DEFAULT_RELAY_TOKEN) {
+      console.log('[device-mesh-relay] 鉴权已启用：除 /health 外需 Bearer 令牌。');
+    } else {
       console.warn(
-        '[device-mesh-relay] 未配置 RELAY_TOKEN：鉴权为宽松模式，仅限可信本地/内网部署，公网暴露前务必设置令牌。',
+        '[device-mesh-relay] 未配置 RELAY_TOKEN：宽松模式，仅可信本地/内网来源可访问，公网暴露前务必设置令牌。',
       );
     }
     console.log(`[device-mesh-relay] 信令/中继已启动 :::${PORT}`);
@@ -309,3 +341,4 @@ if (require.main === module) {
 
 module.exports = server;
 module.exports.createServer = createServer;
+module.exports.isTrustedLocalAddress = isTrustedLocalAddress;
