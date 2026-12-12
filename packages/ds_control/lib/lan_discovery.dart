@@ -254,12 +254,14 @@ class LanDiscovery {
   }
 
   void _handlePacket(Uint8List data, String address) {
-    final peer = parseAnnounce(data, address, deviceId);
+    final result = parseAnnounceWithReason(data, address, deviceId);
+    final peer = result.peer;
     if (peer == null) {
-      // 本机包在解析内已过滤；这里统计无法识别的外部包，日志采样避免刷屏。
+      // 本机自环包不计数、不打日志；其余外部包统计无法识别次数并打印具体原因。
+      if (result.reason == '本机自环包') return;
       _unrecognizedCount++;
       if (_unrecognizedCount <= 5 || _unrecognizedCount % 20 == 0) {
-        _log('收到无法识别的发现包（$address），已忽略');
+        _log('收到无法识别的发现包（$address）：${result.reason ?? '未知原因'}，已忽略');
       }
       return;
     }
@@ -281,17 +283,38 @@ class LanDiscovery {
     String selfId, {
     int defaultTcpPort = 37022,
   }) {
+    return parseAnnounceWithReason(
+      data,
+      address,
+      selfId,
+      defaultTcpPort: defaultTcpPort,
+    ).peer;
+  }
+
+  /// 解析宣告包并附带拒绝原因；[peer] 为 null 时 [reason] 说明被忽略原因，
+  /// 便于真机在诊断面板定位是 JSON 非法、缺字段还是类型不符。
+  static ({PeerDevice? peer, String? reason}) parseAnnounceWithReason(
+    Uint8List data,
+    String address,
+    String selfId, {
+    int defaultTcpPort = 37022,
+  }) {
     Map<String, dynamic> body;
     try {
       final decoded = jsonDecode(utf8.decode(data));
-      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded is! Map<String, dynamic>) {
+        return (peer: null, reason: '包体非 JSON 对象');
+      }
       body = decoded;
     } catch (_) {
-      return null;
+      return (peer: null, reason: 'JSON 解码失败');
     }
     final peerId = asStringOrNull(body['deviceId']);
-    if (peerId == null || peerId == selfId) return null;
-    if (body['type'] != 'announce') return null;
+    if (peerId == null) return (peer: null, reason: '缺少 deviceId');
+    if (peerId == selfId) return (peer: null, reason: '本机自环包');
+    if (body['type'] != 'announce') {
+      return (peer: null, reason: "type 非 announce（${body['type']}）");
+    }
 
     final rawInfo = body['info'];
     final infoMap = rawInfo is Map<String, dynamic>
@@ -304,14 +327,17 @@ class LanDiscovery {
     final host = address.contains(':')
         ? address.substring(0, address.lastIndexOf(':'))
         : address;
-    return PeerDevice(
-      deviceId: peerId,
-      info: DeviceInfo.fromJson(infoMap),
-      online: true,
-      permissions: PermissionSet.defaults(),
-      lastHeartbeatAt: ts,
-      channel: ChannelMode.lan,
-      address: '$host:$tcpPort',
+    return (
+      peer: PeerDevice(
+        deviceId: peerId,
+        info: DeviceInfo.fromJson(infoMap),
+        online: true,
+        permissions: PermissionSet.defaults(),
+        lastHeartbeatAt: ts,
+        channel: ChannelMode.lan,
+        address: '$host:$tcpPort',
+      ),
+      reason: null,
     );
   }
 

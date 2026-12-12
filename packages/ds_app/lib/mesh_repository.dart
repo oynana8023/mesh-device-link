@@ -239,6 +239,10 @@ class MeshRepository extends ChangeNotifier {
   Timer? _relayTimer;
   Timer? _lanTimer;
 
+  /// 单轮采集超时所对应的一次性定时器；纳入清单以便 dispose 统一取消，
+  /// 避免测试 / 退出后残留挂起定时器。
+  final List<Timer> _pendingTimers = [];
+
   /// 是否已释放；异步回调到达后不再触发通知。
   bool _disposed = false;
 
@@ -1106,26 +1110,54 @@ class MeshRepository extends ChangeNotifier {
     _localTimer = Timer.periodic(interval, (_) => _collectLocal());
   }
 
+  /// 给采集动作套超时兜底：超时回落 [fallback]，定时器纳入可取消清单，
+  /// 退出 / dispose 时统一取消，不残留挂起定时器。
+  Future<T> _collectWithTimeout<T>(
+    Future<T> Function() action,
+    T fallback,
+  ) {
+    final completer = Completer<T>();
+    late final Timer timer;
+    timer = Timer(_collectTimeout, () {
+      if (!completer.isCompleted) completer.complete(fallback);
+    });
+    _pendingTimers.add(timer);
+
+    void settle() {
+      timer.cancel();
+      _pendingTimers.remove(timer);
+    }
+
+    action().then((value) {
+      if (!completer.isCompleted) completer.complete(value);
+      settle();
+    }, onError: (Object error, StackTrace stack) {
+      settle();
+      if (!completer.isCompleted) completer.completeError(error, stack);
+    });
+
+    return completer.future;
+  }
+
   Future<void> _collectLocal() async {
     final collector = _localCollector;
     if (collector == null || _localBusy) return;
     _localBusy = true;
     // 单轮采集超时兜底：原生桥接若一轮不回包，不永久占用轮询锁，
     // 回落空态并释放 busy，下一轮自动重试，避免链路状态长期卡在建立中。
-    final collectTimeout = _collectTimeout;
     try {
-      final metricsFuture = collector.collect().timeout(
-            collectTimeout,
-            onTimeout: () => <TelemetryMetric>[],
-          );
-      final processesFuture = collector.collectProcesses().timeout(
-            collectTimeout,
-            onTimeout: () => <ProcessEntry>[],
-          );
-      final bluetoothFuture = collector.collectBluetooth().timeout(
-            collectTimeout,
-            onTimeout: () => <BluetoothDevice>[],
-          );
+      final metricsFuture = _collectWithTimeout(
+        collector.collect,
+        <TelemetryMetric>[],
+      );
+      final processesFuture = _collectWithTimeout(
+        collector.collectProcesses,
+        <ProcessEntry>[],
+      );
+      final bluetoothFuture = _collectWithTimeout(
+        collector.collectBluetooth,
+        <BluetoothDevice>[],
+      );
       final metrics = await metricsFuture;
       final processes = await processesFuture;
       final bluetooth = await bluetoothFuture;
@@ -2411,6 +2443,10 @@ class MeshRepository extends ChangeNotifier {
     _localTimer?.cancel();
     _relayTimer?.cancel();
     _lanTimer?.cancel();
+    for (final timer in _pendingTimers) {
+      timer.cancel();
+    }
+    _pendingTimers.clear();
     _relay?.dispose();
     _lan?.dispose();
     _directLink?.dispose();

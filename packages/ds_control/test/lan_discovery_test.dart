@@ -89,6 +89,41 @@ void main() {
     );
   });
 
+  test('解析失败附带具体拒绝原因，便于真机诊断', () {
+    expect(
+      LanDiscovery.parseAnnounceWithReason(
+        Uint8List.fromList([1, 2, 3]),
+        'x:1',
+        's',
+      ).reason,
+      'JSON 解码失败',
+    );
+    expect(
+      LanDiscovery.parseAnnounceWithReason(
+        _announce({'type': 'announce'}),
+        'x:1',
+        's',
+      ).reason,
+      '缺少 deviceId',
+    );
+    expect(
+      LanDiscovery.parseAnnounceWithReason(
+        _announce({'type': 'heartbeat', 'deviceId': 'b'}),
+        'x:1',
+        's',
+      ).reason,
+      contains('type 非 announce'),
+    );
+    expect(
+      LanDiscovery.parseAnnounceWithReason(
+        _announce({'type': 'announce', 'deviceId': 'self'}),
+        '127.0.0.1:1',
+        'self',
+      ).reason,
+      '本机自环包',
+    );
+  });
+
   test('info 缺字段时兜底为未知设备，不抛异常', () {
     final peer = LanDiscovery.parseAnnounce(
       _announce({'type': 'announce', 'deviceId': 'b'}),
