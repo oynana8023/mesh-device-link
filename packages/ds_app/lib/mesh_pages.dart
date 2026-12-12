@@ -143,7 +143,7 @@ class OverviewPage extends StatelessWidget {
         ),
       SectionHeader(title: activeName),
       if (metrics.isEmpty)
-        const _EmptyHint(text: '暂无遥测数据')
+        _EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository))
       else
         GridView.count(
           crossAxisCount: mainColumns,
@@ -1631,6 +1631,14 @@ class _LinkBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 遥测空态文案：区分"尚未收到对端帧"、"收到过但对端无读数"、离线 / 本机空态。
+String _telemetryEmptyHint(
+    PeerSession? peer, String? peerId, MeshRepository repo) {
+  if (peer == null || peerId == null) return '暂无遥测数据';
+  if (!peer.online) return '暂无遥测数据';
+  return repo.hasTelemetrySeen(peerId) ? '对端暂无可读指标' : '已连接，尚未收到对端遥测';
 }
 
 class _EmptyHint extends StatelessWidget {

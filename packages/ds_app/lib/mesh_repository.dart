@@ -215,6 +215,9 @@ class MeshRepository extends ChangeNotifier {
   }
 
   final Map<String, List<TelemetryMetric>> _metrics = {};
+
+  /// 曾上报过遥测帧的设备 ID（用于空态区分"未收到帧"与"对端无读数"）。
+  final Set<String> _telemetrySeen = {};
   final Map<String, List<ProcessEntry>> _processes = {};
   final Map<String, List<BluetoothDevice>> _bluetooth = {};
   final List<AlertEvent> _alerts = [];
@@ -302,6 +305,9 @@ class MeshRepository extends ChangeNotifier {
 
   List<TelemetryMetric> metricsOf(String peerId) =>
       List.unmodifiable(_metrics[peerId] ?? const []);
+
+  /// 该设备是否曾上报过遥测帧（区分"未收到帧"与"对端暂无读数"）。
+  bool hasTelemetrySeen(String peerId) => _telemetrySeen.contains(peerId);
   List<ProcessEntry> processesOf(String peerId) =>
       List.unmodifiable(_processes[peerId] ?? const []);
   List<BluetoothDevice> bluetoothOf(String peerId) =>
@@ -534,6 +540,7 @@ class MeshRepository extends ChangeNotifier {
   void removePeer(String peerId) {
     _peers.removeWhere((p) => p.device.deviceId == peerId);
     _metrics.remove(peerId);
+    _telemetrySeen.remove(peerId);
     _processes.remove(peerId);
     _bluetooth.remove(peerId);
     _dirs.remove(peerId);
@@ -781,6 +788,7 @@ class MeshRepository extends ChangeNotifier {
   /// 推送一条遥测快照（同时写入短时历史缓冲）。
   void pushTelemetry(TelemetryPacket packet) {
     _metrics[packet.deviceId] = packet.metrics;
+    _telemetrySeen.add(packet.deviceId);
     final buffer =
         _history.putIfAbsent(packet.deviceId, () => TelemetryHistoryBuffer());
     buffer.addMetrics(packet.metrics, packet.timestamp);

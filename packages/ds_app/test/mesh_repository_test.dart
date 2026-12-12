@@ -67,6 +67,23 @@ void main() {
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
+  test('遥测标记：收到帧后置位，解绑对端后清除', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.hasTelemetrySeen('p1'), isFalse);
+
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 30, unit: '%')],
+    ));
+    expect(repo.hasTelemetrySeen('p1'), isTrue);
+
+    repo.removePeer('p1');
+    expect(repo.hasTelemetrySeen('p1'), isFalse);
+  });
+
   test('局域网直连优先，中继结果不覆盖已有 LAN 对端', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
