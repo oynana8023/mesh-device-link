@@ -23,6 +23,12 @@ class DeviceCapability {
   /// 本机期望 / 可接受的视频规范；未声明为 null，协商时保留对端规格。
   final VideoStreamSpec? preferredVideoSpec;
 
+  /// 本端支持的音频编码集合；空列表表示未声明，协商回落单条偏好规格。
+  final List<AudioEncoding> supportedAudioEncodings;
+
+  /// 本端支持的视频编码集合；空列表表示未声明。
+  final List<VideoEncoding> supportedVideoEncodings;
+
   const DeviceCapability({
     this.supportedMetrics = const [],
     this.supportedCommands = const [],
@@ -30,6 +36,8 @@ class DeviceCapability {
     this.features = const [],
     this.preferredAudioSpec,
     this.preferredVideoSpec,
+    this.supportedAudioEncodings = const [],
+    this.supportedVideoEncodings = const [],
   });
 
   bool supportsCommand(DeviceCommand command) =>
@@ -46,6 +54,10 @@ class DeviceCapability {
           'preferredAudioSpec': preferredAudioSpec!.toJson(),
         if (preferredVideoSpec != null)
           'preferredVideoSpec': preferredVideoSpec!.toJson(),
+        'supportedAudioEncodings':
+            supportedAudioEncodings.map((e) => e.name).toList(),
+        'supportedVideoEncodings':
+            supportedVideoEncodings.map((e) => e.name).toList(),
       };
 
   factory DeviceCapability.fromJson(Map<String, dynamic> json) =>
@@ -79,5 +91,17 @@ class DeviceCapability {
             ? VideoStreamSpec.fromJson(
                 json['preferredVideoSpec'] as Map<String, dynamic>)
             : null,
+        supportedAudioEncodings: (json['supportedAudioEncodings'] is List
+                ? json['supportedAudioEncodings'] as List
+                : const [])
+            .map((e) => decodeEnumOrNull(AudioEncoding.values, e))
+            .whereType<AudioEncoding>()
+            .toList(),
+        supportedVideoEncodings: (json['supportedVideoEncodings'] is List
+                ? json['supportedVideoEncodings'] as List
+                : const [])
+            .map((e) => decodeEnumOrNull(VideoEncoding.values, e))
+            .whereType<VideoEncoding>()
+            .toList(),
       );
 }

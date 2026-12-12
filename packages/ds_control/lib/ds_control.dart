@@ -13,6 +13,7 @@ export 'p2p_tcp_link.dart';
 export 'peripheral_stream.dart';
 export 'secure_cipher.dart';
 export 'audio_stream_codec.dart';
+export 'video_stream_codec.dart';
 export 'binary_stream_channel.dart';
 
 /// 通道连接状态。

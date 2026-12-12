@@ -218,6 +218,8 @@ void main() {
           height: 1080,
           fps: 30,
         ),
+        supportedAudioEncodings: const [AudioEncoding.opus, AudioEncoding.aac],
+        supportedVideoEncodings: const [VideoEncoding.h264, VideoEncoding.h265],
       );
       final restored = DeviceCapability.fromJson(cap.toJson());
       expect(restored.supportsCommand(DeviceCommand.ringPhone), true);
@@ -226,6 +228,10 @@ void main() {
       expect(restored.preferredAudioSpec?.encoding, AudioEncoding.opus);
       expect(restored.preferredVideoSpec?.width, 1920);
       expect(restored.preferredVideoSpec?.fps, 30);
+      expect(restored.supportedAudioEncodings,
+          [AudioEncoding.opus, AudioEncoding.aac]);
+      expect(restored.supportedVideoEncodings,
+          [VideoEncoding.h264, VideoEncoding.h265]);
     });
 
     test('能力声明未声明规格时为 null，序列化不落键', () {
@@ -593,6 +599,46 @@ void main() {
       const localVideo = VideoStreamSpec(width: 1920, height: 1080, fps: 60);
       expect(negotiateVideoSpec(localVideo, null), localVideo);
       expect(negotiateVideoSpec(null, localVideo), localVideo);
+    });
+
+    test('音频按支持编码集合交集选编码，无交集回落 pcm16', () {
+      const local = AudioStreamSpec(encoding: AudioEncoding.aac);
+      const remote = AudioStreamSpec(encoding: AudioEncoding.pcm16);
+      // 偏好序 opus 不在远端，aac 命中 → aac。
+      final spec = negotiateAudioSpec(
+        local,
+        remote,
+        localCodecs: {AudioEncoding.opus, AudioEncoding.aac},
+        remoteCodecs: {AudioEncoding.aac, AudioEncoding.pcm16},
+      );
+      expect(spec.encoding, AudioEncoding.aac);
+
+      // 集合无共同项 → 回落 pcm16。
+      final none = negotiateAudioSpec(
+        local,
+        remote,
+        localCodecs: {AudioEncoding.opus},
+        remoteCodecs: {AudioEncoding.aac},
+      );
+      expect(none.encoding, AudioEncoding.pcm16);
+    });
+
+    test('视频按支持编码集合交集选编码，无交集回落 h264', () {
+      const local = VideoStreamSpec();
+      const remote = VideoStreamSpec();
+      final spec = negotiateVideoSpec(
+        local,
+        remote,
+        localCodecs: {VideoEncoding.h264, VideoEncoding.h265},
+        remoteCodecs: {VideoEncoding.h265, VideoEncoding.rawYuv},
+      );
+      expect(spec.encoding, VideoEncoding.h265);
+    });
+
+    test('编码集合缺省时回落单条规格编码做交集（旧行为兼容）', () {
+      const local = AudioStreamSpec(encoding: AudioEncoding.opus);
+      const remote = AudioStreamSpec(encoding: AudioEncoding.aac);
+      expect(negotiateAudioSpec(local, remote).encoding, AudioEncoding.pcm16);
     });
   });
 

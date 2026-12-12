@@ -474,16 +474,24 @@ AudioEncoding commonAudioEncoding(
 /// 协商一条双方都能兼容的音频规范：编码取交集，采样率 / 声道 / 位宽取保守
 /// 下限，缓冲时长取上限。任一端未提供规范时保留已声明的一端；两端都缺省
 /// 才回落默认安全规格——能力未知时不臆造对端只支持最低档位。
+///
+/// 传入两端支持的编码集合时，按集合交集选编码；集合缺省（空）时回落单条
+/// 偏好规格的编码做交集，保持旧行为兼容。
 AudioStreamSpec negotiateAudioSpec(
   AudioStreamSpec? local,
-  AudioStreamSpec? remote,
-) {
+  AudioStreamSpec? remote, {
+  Set<AudioEncoding>? localCodecs,
+  Set<AudioEncoding>? remoteCodecs,
+}) {
   if (local == null) return remote ?? const AudioStreamSpec();
   if (remote == null) return local;
-  final encoding = commonAudioEncoding(
-    {local.encoding},
-    {remote.encoding},
-  );
+  final lc = localCodecs;
+  final rc = remoteCodecs;
+  final useCodecSets =
+      lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
+  final encoding = useCodecSets
+      ? commonAudioEncoding(lc, rc)
+      : commonAudioEncoding({local.encoding}, {remote.encoding});
   return AudioStreamSpec(
     sampleRate: [local.sampleRate, remote.sampleRate]
         .reduce((x, y) => x < y ? x : y)
@@ -510,13 +518,24 @@ VideoEncoding commonVideoEncoding(
 
 /// 协商一条双方都能兼容的视频规范：分辨率 / 帧率 / 码率取保守下限，
 /// 编码取交集。任一端未提供规范时保留已声明的一端；两端都缺省才回落默认。
+///
+/// 传入两端支持的编码集合时，按集合交集选编码；集合缺省（空）时回落单条
+/// 偏好规格的编码做交集，保持旧行为兼容。
 VideoStreamSpec negotiateVideoSpec(
   VideoStreamSpec? local,
-  VideoStreamSpec? remote,
-) {
+  VideoStreamSpec? remote, {
+  Set<VideoEncoding>? localCodecs,
+  Set<VideoEncoding>? remoteCodecs,
+}) {
   if (local == null) return remote ?? const VideoStreamSpec();
   if (remote == null) return local;
-  final encoding = commonVideoEncoding({local.encoding}, {remote.encoding});
+  final lc = localCodecs;
+  final rc = remoteCodecs;
+  final useCodecSets =
+      lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
+  final encoding = useCodecSets
+      ? commonVideoEncoding(lc, rc)
+      : commonVideoEncoding({local.encoding}, {remote.encoding});
   return VideoStreamSpec(
     width: [local.width, remote.width]
         .reduce((x, y) => x < y ? x : y)
