@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 102、relay 15；analyze 0 issue。
+> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 107、relay 15；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -27,7 +27,7 @@
 | E-05 | 原生加密存储后端（Keystore/DPAPI） | `SecretStore` 明文兜底；加密后端未实现 | 双端 | 阶段4 | 阻塞 | P1 |
 | F-01 | 崩溃/性能监控接入 | 全局错误捕获落审计已落地；上报通道/性能基线待阶段6 | 双端 + 服务端 | 阶段1/阶段6 | 部分落地 | P2 |
 | F-02 | 兼容性矩阵（版本/机型/网络拓扑） | 文档零散；无成册矩阵 | 测试 | 阶段6 | 待验证 | P3 |
-| F-03 | 国际化文案抽离 | ds_ui 组件层标签已全部集中；ds_app 视图层与多语言字典待分批迁移 | 双端 | 阶段6 | 部分落地 | P3 |
+| F-03 | 国际化文案抽离 | ds_ui 组件层、ds_app 视图层标签已集中；多语言字典（ARB/delegates）与仓库内日志/错误码分批待迁移 | 双端 | 阶段6 | 部分落地 | P3 |
 | F-04 | 分架构包体积裁剪 | APK 三架构 52.3MB；未拆分 | 双端/CI | 阶段6 | 待验证 | P3 |
 | F-05 | 能力面一致性自动校验 | 目录+校验+单测已落地；新增命令需真机验收后入目录 | CI/单测 | 阶段1 | 云端已落地 | P1 |
 | F-06 | 中继鉴权加固（阶段1 止血） | 时序安全比较+Bearer 规范化+未配令牌告警已落地；公网强制鉴权/来源限流待部署侧收口 | 服务端 | 阶段1 | 云端部分落地 | P1 |
@@ -304,7 +304,9 @@
 
 - **F-03.1（commit `14e9715`）**：新增 `ds_ui/lib/l10n/app_strings.dart`，`AppStrings` 通用/外设/显示器/趋势常量与模板函数，`permissionLabel`、`peripheralRoleLabel` 集中于此；`ds_ui.dart` 统一导出；权限面板、外设卡片、显示器、趋势曲线四组件改引集中层。
 - **F-03.2（commit `d346517`）**：告警级别、审计动作/结果/通道、链路徽标、媒体控制、快捷动作预设、文件/剪贴板/外设空态全部迁入集中层；`auditActionLabel`、`alertLevelLabel`、`auditResultLabel`、`channelBadgeLabel` 落于文案层。`app_strings_test.dart` 扩充至 9 条，ds_ui 测试 10 → 18。
-- **仍待跟进**：F-03.3 ds_app 视图层枚举映射与空态/对话框/表单文案；F-03.4 多语言字典与 delegates；协议/日志层中文错误码不属展示文案，单列。
+- **F-03.3（commit `980389d`）**：新增 `ds_app/lib/l10n/app_strings.dart`，集中视图层导航/配对邀请/卸载/中继/对话框/手动直连/快捷动作/空态/设置分组/链路状态文案与模板函数，枚举映射 `bluetoothKindLabel`/`deviceTypeLabel`/`transferStatusLabel`/`featureLabel`/`quickActionKindLabel`/`pairingStatusLabel`；`mesh_pages`/`mesh_home`/`touchpad_screen` 改引集中层，`ds_app.dart` 导出 l10n。补 `app_strings_test.dart` 5 条（枚举非空不重复、模板拼接、关键常量非空），ds_app 测试 102 → 107。
+- **F-03.3b（待跟进）**：`mesh_repository.dart` 内中文多为审计 action 名、协议错误提示与内部日志，需区分「用户可见反馈文案」与「内部日志/协议错误码」后分批迁移，不并入展示文案层。
+- **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验；协议/日志层中文错误码不属展示文案，单列。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
