@@ -1466,6 +1466,73 @@ void main() {
     expect(camera.sentCount, 1);
   });
 
+  test('副屏 sink 会话入站帧推原生渲染并携带视频规范', () async {
+    const channelName = 'devicemesh/bridge-screen';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final calls = <Map<String, Object?>>[];
+    String? invokedMethod;
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      invokedMethod = call.method;
+      calls.add(
+          (call.arguments as Map<Object?, Object?>).cast<String, Object?>());
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    const videoSpec = VideoStreamSpec(width: 1024, height: 768, fps: 30);
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.sink,
+      videoSpec: videoSpec,
+      peerId: 'p1',
+    );
+    final screen = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
+
+    final frame = Uint8List.fromList([5, 6, 7, 8]);
+    screen.emit(frame);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls.length, 1);
+    expect(invokedMethod, 'renderVideoFrame');
+    expect(calls.first['payload'], equals(frame));
+    expect((calls.first['spec'] as Map<Object?, Object?>)['width'], 1024);
+  });
+
+  test('触摸回传：放行指针/文本命令，拒绝非输入类命令', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final tap = await repo.sendPointerInput(
+      'p1',
+      DeviceCommand.pointerTap,
+      {'button': 'left', 'x': 12, 'y': 34},
+    );
+    expect(tap.success, true);
+    expect(control.sent.last['command'], DeviceCommand.pointerTap.name);
+
+    final blocked = await repo.sendPointerInput(
+      'p1',
+      DeviceCommand.volumeSet,
+      {'volume': 50},
+    );
+    expect(blocked.success, false);
+    expect(blocked.errorCode, CommandError.invalidArg);
+  });
+
   test('外设串流：未选对端返回失败回执，不建会话', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);

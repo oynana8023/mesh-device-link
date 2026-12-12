@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 后台通道与保活回连（尊重系统省电策略，不顽固保活） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 副屏投屏：MediaProjection 前台服务类型（Android 14+） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application

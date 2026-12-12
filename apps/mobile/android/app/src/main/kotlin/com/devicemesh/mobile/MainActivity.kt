@@ -68,6 +68,10 @@ class MainActivity : FlutterActivity() {
   @Volatile
   private var cameraCapturing = false
 
+  /// 副屏屏幕采集标志；真实 MediaProjection 投影管线待真机落地。
+  @Volatile
+  private var screenCapturing = false
+
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
   private var lastCpuIdle: Long = 0
@@ -158,6 +162,14 @@ class MainActivity : FlutterActivity() {
           renderVideoFrame(call.argument<ByteArray>("payload"), result)
         }
 
+        // 副屏采集：启动 / 停止本机屏幕画面采集（MediaProjection），
+        // 帧经 onVideoFrame 上行；真实投影管线待真机落地。
+        "startScreenCapture" -> startScreenCapture(result)
+        "stopScreenCapture" -> {
+          stopScreenCapture()
+          result.success(true)
+        }
+
         // 卸载：调起系统卸载流程（移除应用本体与本机配置）
         "uninstallApp" -> {
           val intent = Intent(
@@ -207,6 +219,7 @@ class MainActivity : FlutterActivity() {
     stopMicCapture()
     stopSpeakerPlayback()
     stopCameraCapture()
+    stopScreenCapture()
     super.onPause()
   }
 
@@ -215,6 +228,7 @@ class MainActivity : FlutterActivity() {
     stopMicCapture()
     stopSpeakerPlayback()
     stopCameraCapture()
+    stopScreenCapture()
     super.onDestroy()
   }
 
@@ -672,6 +686,20 @@ class MainActivity : FlutterActivity() {
     }
     // TODO(真机): 解码对端视频帧并渲染到预览视图；当前管线待落地。
     result.success(unsupported("视频画面渲染尚未接入（解码 / 渲染管线待落地）"))
+  }
+
+  /// 启动本机屏幕采集（副屏投屏源）：MediaProjection 授权与投影帧循环待
+  /// 真机落地，当前回 unsupported，不伪造可运行采集。
+  private fun startScreenCapture(result: MethodChannel.Result) {
+    screenCapturing = true
+    // TODO(真机): MediaProjection 授权弹窗 + VirtualDisplay 取屏幕帧，
+    // 编码后经 onVideoFrame 上行；云端无法验证投影管线，暂回 unsupported。
+    result.success(unsupported("屏幕画面采集尚未接入（MediaProjection 管线待落地）"))
+  }
+
+  /// 停止屏幕采集；重复调用安全。
+  private fun stopScreenCapture() {
+    screenCapturing = false
   }
 
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。

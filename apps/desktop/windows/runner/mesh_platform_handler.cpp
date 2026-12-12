@@ -161,6 +161,20 @@ void MeshPlatformHandler::HandleMethodCall(
     }
     return;
   }
+  if (method == "startScreenCapture" || method == "stopScreenCapture") {
+    // 副屏投屏源：本机屏幕画面采集（Desktop Duplication）未落地前启动回 unsupported，
+    // 停止无资源可释放即成功。不伪造可运行采集。
+    if (method == "startScreenCapture") {
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "unsupported"},
+          {"message", "Windows 屏幕采集尚未接入（桌面复制待落地）"},
+      });
+    } else {
+      result->Success(flutter::EncodableMap{{"success", true}});
+    }
+    return;
+  }
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;

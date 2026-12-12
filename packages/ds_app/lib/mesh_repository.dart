@@ -1654,6 +1654,29 @@ class MeshRepository extends ChangeNotifier {
     return receipt;
   }
 
+  /// 副屏触摸回传：把扩展屏上的指针 / 文本操作下发给对端被控方。
+  /// 仅放行指针 / 文本输入命令；非输入类命令不允许经此通道下发，避免越权控制。
+  Future<CommandReceipt> sendPointerInput(
+    String peerId,
+    DeviceCommand command,
+    Map<String, dynamic> args,
+  ) async {
+    const allowed = <DeviceCommand>{
+      DeviceCommand.pointerMove,
+      DeviceCommand.pointerTap,
+      DeviceCommand.pointerScroll,
+      DeviceCommand.pointerDrag,
+      DeviceCommand.keyText,
+    };
+    if (!allowed.contains(command)) {
+      return CommandReceipt.failed(
+        CommandError.invalidArg,
+        '非输入类命令不可经触摸回传下发',
+      );
+    }
+    return sendCommand(peerId, command, args);
+  }
+
   /// 触发本机卸载：经原生桥接调起系统卸载流程。
   ///
   /// 未注入原生桥接（如桌面侧车未落地）时返回 `unsupported` 失败回执，
