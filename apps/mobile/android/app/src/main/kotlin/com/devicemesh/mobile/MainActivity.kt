@@ -20,6 +20,7 @@ import android.os.VibratorManager
 import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.MediaMetadata
 import android.media.RingtoneManager
 import android.media.session.MediaController
