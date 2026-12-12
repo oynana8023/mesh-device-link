@@ -219,9 +219,23 @@ class LanDiscovery {
       socket.send(payload, InternetAddress(multicastGroup), port);
       _lastMulticastError = null;
     } catch (e) {
-      _lastMulticastError = '$e';
+      _lastMulticastError = describeSendError(e);
       _log('组播宣告发送失败：$e');
     }
+  }
+
+  /// 把 UDP 发送底层异常映射为可读诊断：EPERM / Operation not permitted
+  /// （errno = 1）在 Android 上通常是本地网络 / 附近设备权限未授予，或当前仅有
+  /// 移动数据、未连接 WiFi，系统拦截了本地发包。其余异常保留原始信息便于排查。
+  static String describeSendError(Object e) {
+    final raw = '$e';
+    final permDenied = raw.contains('Operation not permitted') ||
+        raw.contains('EPERM') ||
+        raw.contains('errno = 1');
+    if (!permDenied) return raw;
+    return '本地网络发包被系统拒绝（EPERM）：通常是附近设备 / 本地网络权限未授予，'
+        '或当前仅有移动数据、未连 WiFi。请到系统设置允许附近设备 / 本地网络权限，'
+        '确认两端连同一 WiFi 后重试（原始：$raw）';
   }
 
   /// 单条宣告发送容错：失败记录明细并写日志，不抛入监听错误流污染状态。
@@ -235,7 +249,7 @@ class LanDiscovery {
       socket.send(payload, InternetAddress(address), port);
       _lastBroadcastError = null;
     } catch (e) {
-      _lastBroadcastError = '$e';
+      _lastBroadcastError = describeSendError(e);
       _log('$label 宣告发送失败（$address）：$e');
     }
   }

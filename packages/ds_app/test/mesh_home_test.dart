@@ -79,4 +79,56 @@ void main() {
     expect(find.text('本机'), findsWidgets);
     expect(find.text('设备 p1'), findsWidgets);
   });
+
+  testWidgets('设置开关翻转后即时同步仓库与界面，无需切页', (tester) async {
+    final repo = buildRepo();
+    await tester.pumpWidget(MaterialApp(
+      home: MeshHomeScaffold(repository: repo, appTitle: '测试'),
+    ));
+
+    await tester.tap(find.text('设置'));
+    await tester.pump();
+
+    // [0] 开机自启为禁用占位，[1] 遥测共享为首个可交互开关。
+    final toggles = tester.widgetList<DSToggle>(find.byType(DSToggle)).toList();
+    expect(toggles.length, greaterThan(1));
+    final before = toggles[1].value;
+    expect(repo.settings.telemetryShare, before);
+
+    await tester.tap(find.byType(DSToggle).at(1));
+    await tester.pump();
+
+    expect(repo.settings.telemetryShare, isNot(before));
+    final after =
+        tester.widgetList<DSToggle>(find.byType(DSToggle)).toList()[1];
+    expect(after.value, isNot(before));
+  });
+
+  testWidgets('入站配对邀请在提示条与设备页卡片即时可见', (tester) async {
+    final repo = buildRepo();
+    await tester.pumpWidget(MaterialApp(
+      home: MeshHomeScaffold(repository: repo, appTitle: '测试'),
+    ));
+
+    expect(find.textContaining('请求配对'), findsNothing);
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'pair-x',
+      peerId: 'p1',
+      displayName: '手机',
+      deviceType: DeviceType.android,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      status: PairingStatus.pending,
+      channelHint: 'lan',
+    ));
+    await tester.pump();
+
+    // 概览页（index 0）顶部应出现待确认提示条。
+    expect(find.textContaining('请求配对'), findsOneWidget);
+
+    await tester.tap(find.text('设备'));
+    await tester.pump();
+    expect(find.text('手机 请求加入网格'), findsOneWidget);
+    expect(find.text('接受'), findsOneWidget);
+    expect(find.text('拒绝'), findsOneWidget);
+  });
 }

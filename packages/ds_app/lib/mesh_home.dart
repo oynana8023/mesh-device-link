@@ -39,41 +39,48 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final info = context.responsive(repo.platform);
-    final pendingCount = repo.pendingPairings.length;
-
-    final body = Focus(
-      autofocus: true,
-      onKeyEvent: _onKeyEvent,
-      child: IndexedStack(
-        index: _index,
-        children: [
-          OverviewPage(repository: repo),
-          DevicesPage(repository: repo),
-          FilesPage(repository: repo),
-          AlertsPage(repository: repo),
-          SettingsPage(repository: repo),
-        ],
-      ),
-    );
-
-    // 有待确认配对邀请时，在非设备页顶部给出提示条并可跳转；设备页导航项带角标，
-    // 避免对端发来邀请却停留在概览页"没动静"。
-    final hostedBody = Column(
-      children: [
-        if (pendingCount > 0 && _index != 1)
-          _PendingPairingBanner(
-            count: pendingCount,
-            onTap: () => setState(() => _index = 1),
-          ),
-        Expanded(child: body),
-      ],
-    );
 
     // 订阅仓库：对端上线 / 遥测 / 回执 / 告警等变更驱动骨架重建，避免界面停留在
     // 首次快照。仓库未注入监听者时，上层通知不会刷新任何视图（卡屏观感）。
+    // 注意：IndexedStack 与其内各页面必须在本 builder 内重建。若在 builder 外层
+    // 缓存 body，notify 后 ListenableBuilder 重建子树时传入的是旧 body 实例，
+    // IndexedStack 子树不重新 build，页面会停在旧快照（需切页 setState 整棵
+    // build 才刷新）——这是开关 / 链路状态"切页后才更新"的根因。
     return ListenableBuilder(
       listenable: repo,
-      builder: (context, _) => _navigationBody(context, info, hostedBody),
+      builder: (context, _) {
+        final pendingCount = repo.pendingPairings.length;
+
+        final body = Focus(
+          autofocus: true,
+          onKeyEvent: _onKeyEvent,
+          child: IndexedStack(
+            index: _index,
+            children: [
+              OverviewPage(repository: repo),
+              DevicesPage(repository: repo),
+              FilesPage(repository: repo),
+              AlertsPage(repository: repo),
+              SettingsPage(repository: repo),
+            ],
+          ),
+        );
+
+        // 有待确认配对邀请时，在非设备页顶部给出提示条并可跳转；设备页导航项带角标，
+        // 避免对端发来邀请却停留在概览页"没动静"。
+        final hostedBody = Column(
+          children: [
+            if (pendingCount > 0 && _index != 1)
+              _PendingPairingBanner(
+                count: pendingCount,
+                onTap: () => setState(() => _index = 1),
+              ),
+            Expanded(child: body),
+          ],
+        );
+
+        return _navigationBody(context, info, hostedBody);
+      },
     );
   }
 

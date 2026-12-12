@@ -1416,6 +1416,16 @@ class _PairingDialogState extends State<PairingDialog> {
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.textSecondary),
                   ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '未检测到可用局域网网卡：当前可能仅有移动数据或未连 WiFi，'
+                    '无法广播发现；可在下方手动直连。',
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.peach),
+                  ),
                 ),
               if (widget.repository.lanBroadcastError != null ||
                   widget.repository.lanMulticastError != null)

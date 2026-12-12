@@ -153,4 +153,18 @@ void main() {
       '10.0.34.255',
     );
   });
+
+  test('EPERM 发送异常映射为可读诊断并保留原始信息，其余异常原样保留', () {
+    final eperm = SocketException(
+      'Send failed (OS Error: Operation not permitted, errno = 1), '
+      'address = 0.0.0.0, port = 37021',
+    );
+    final desc = LanDiscovery.describeSendError(eperm);
+    expect(desc, contains('本地网络发包被系统拒绝（EPERM）'));
+    expect(desc, contains('Operation not permitted'));
+    expect(desc, contains('errno = 1'));
+
+    final other = SocketException('网络不可达');
+    expect(LanDiscovery.describeSendError(other), contains('网络不可达'));
+  });
 }
