@@ -124,10 +124,19 @@ class MainActivity : FlutterActivity() {
     channel.setMethodCallHandler { call, result ->
       when (call.method) {
         // 采集：电池 / 内存 / CPU / 存储 / 网络 / 进程概览
-        "getTelemetry" -> result.success(telemetry())
+        "getTelemetry" -> try {
+          result.success(telemetry())
+        } catch (e: Exception) {
+          // 个别 ROM 系统服务异常时回 error，避免静默挂起不回包；Dart 侧接住返空快照。
+          result.error("telemetry_failed", e.message, null)
+        }
 
         // 采集：已连接蓝牙设备枚举
-        "getBluetooth" -> result.success(bluetoothDevices())
+        "getBluetooth" -> try {
+          result.success(bluetoothDevices())
+        } catch (e: Exception) {
+          result.error("bluetooth_failed", e.message, null)
+        }
 
         // 权限：拉起系统运行时授权弹窗并回传结果；查询当前授权状态
         "requestRuntimePermissions" -> requestRuntimePermissions(result)
