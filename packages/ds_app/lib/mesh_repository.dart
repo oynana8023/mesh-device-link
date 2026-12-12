@@ -12,6 +12,7 @@ import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 import 'error_reporting.dart';
 import 'audit/audit_log.dart';
 import 'device_state/device_state_store.dart';
+import 'inbox/inbox_log.dart';
 import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
@@ -231,13 +232,12 @@ class MeshRepository extends ChangeNotifier {
   final List<AlertEvent> _alerts = [];
   final AuditLog _auditLog = AuditLog();
   final DeviceStateStore _stateStore = DeviceStateStore();
+  final InboxLog _inbox = InboxLog();
   final List<FileTransferTask> _transfers = [];
   final Map<String, DirListing> _dirs = {};
 
   /// 端侧短时历史缓冲（按对端设备）。
   final Map<String, TelemetryHistoryBuffer> _history = {};
-  final List<ClipboardEntry> _clipboard = [];
-  final List<DeviceNotification> _notifications = [];
   final List<QuickAction> _quickActions = [];
 
   Timer? _localTimer;
@@ -332,9 +332,8 @@ class MeshRepository extends ChangeNotifier {
   List<FileTransferTask> get transfers => List.unmodifiable(_transfers);
   DirListing? dirOf(String peerId) => _dirs[peerId];
 
-  List<ClipboardEntry> get clipboard => List.unmodifiable(_clipboard);
-  List<DeviceNotification> get notifications =>
-      List.unmodifiable(_notifications);
+  List<ClipboardEntry> get clipboard => _inbox.clipboard;
+  List<DeviceNotification> get notifications => _inbox.notifications;
   List<QuickAction> get quickActions => List.unmodifiable(_quickActions);
   List<DisplayInfo> displaysOf(String peerId) => _stateStore.displaysOf(peerId);
   MediaState? mediaOf(String peerId) => _stateStore.mediaOf(peerId);
@@ -600,8 +599,7 @@ class MeshRepository extends ChangeNotifier {
       }
       return false;
     });
-    _clipboard.removeWhere((e) => e.deviceId == peerId);
-    _notifications.removeWhere((e) => e.deviceId == peerId);
+    _inbox.removePeer(peerId);
     _alerts.removeWhere((e) => e.deviceId == peerId);
     // 一并清理该设备的告警冷却记录，避免解绑后旧冷却抑制重新配对后的首条告警。
     _lastAlertAt.removeWhere((k, _) => k.startsWith('$peerId:'));
@@ -823,15 +821,13 @@ class MeshRepository extends ChangeNotifier {
 
   /// 推送一条对端剪贴板条目。
   void addClipboard(ClipboardEntry entry) {
-    _clipboard.insert(0, entry);
-    _capList(_clipboard, _maxInboxEntries);
+    _inbox.addClipboard(entry);
     _notify();
   }
 
   /// 推送一条对端通知。
   void addNotification(DeviceNotification notification) {
-    _notifications.insert(0, notification);
-    _capList(_notifications, _maxInboxEntries);
+    _inbox.addNotification(notification);
     _notify();
   }
 
