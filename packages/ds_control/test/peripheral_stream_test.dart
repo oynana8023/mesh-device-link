@@ -196,4 +196,54 @@ void main() {
       expect(restored.consent, PeripheralConsent.pending);
     });
   });
+
+  group('会话重连恢复与质量回填', () {
+    test('在线断线进入重连，恢复后回到在线并归零计数', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.negotiate();
+      c.activate();
+      expect(c.state, PeripheralStreamState.active);
+
+      c.reconnect();
+      expect(c.state, PeripheralStreamState.reconnecting);
+      expect(c.session.reconnectAttempts, 1);
+      expect(c.session.lastDisconnectedAt, isNotNull);
+
+      c.reconnect();
+      expect(c.session.reconnectAttempts, 2);
+
+      c.restore();
+      expect(c.state, PeripheralStreamState.active);
+      expect(c.session.reconnectAttempts, 0);
+      expect(c.session.lastDisconnectedAt, isNull);
+    });
+
+    test('非在线会话 reconnect 被忽略，终态不可重连', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.reconnect();
+      expect(c.state, PeripheralStreamState.idle);
+
+      c.negotiate();
+      c.stop('结束');
+      c.reconnect();
+      expect(c.state, PeripheralStreamState.stopped);
+    });
+
+    test('updateQuality 回填会话质量采样', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.updateQuality(const StreamQualityStats(fps: 20, jitterMs: 9));
+      expect(c.session.quality?.fps, 20);
+      c.updateQuality(null);
+      expect(c.session.quality, isNull);
+    });
+  });
 }

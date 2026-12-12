@@ -64,6 +64,38 @@ class PeripheralStreamController {
 
   bool get isActive => _session.isActive;
 
+  /// 回填最近链路质量采样；null 清空。
+  void updateQuality(StreamQualityStats? quality) {
+    _session = _session.copyWith(quality: quality);
+  }
+
+  /// 链路断线：进入重连中，累计重连次数并记录断线时间。
+  ///
+  /// 仅在线会话（active / reconnecting）可进入重连；终态与空闲态忽略。
+  void reconnect() {
+    if (_session.state != PeripheralStreamState.active &&
+        _session.state != PeripheralStreamState.reconnecting) {
+      return;
+    }
+    _session = _session.copyWith(
+      state: PeripheralStreamState.reconnecting,
+      reconnectAttempts: _session.reconnectAttempts + 1,
+      lastDisconnectedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  /// 链路恢复：回到在线，重连计数归零、清断线时间。
+  ///
+  /// 仅 [reconnecting] 态可恢复到 [active]；其余状态忽略。
+  void restore() {
+    if (_session.state != PeripheralStreamState.reconnecting) return;
+    _session = _session.copyWith(
+      state: PeripheralStreamState.active,
+      reconnectAttempts: 0,
+      lastDisconnectedAt: null,
+    );
+  }
+
   /// 进入协商中（idle → negotiating）。
   void negotiate() {
     if (_session.state != PeripheralStreamState.idle) return;

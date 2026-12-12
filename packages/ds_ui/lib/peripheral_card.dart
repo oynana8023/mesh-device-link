@@ -30,6 +30,16 @@ class PeripheralCard extends StatelessWidget {
 
   /// 入站会话是否等待本地决策（pending）。
   final bool pending;
+
+  /// 会话状态（在线 / 协商中 / 重连中 / 停止 / 出错）；无会话为 null。
+  final PeripheralStreamState? state;
+
+  /// 最近一次链路质量采样；无采样为 null。
+  final StreamQualityStats? quality;
+
+  /// 会话错误信息；无错误为 null。
+  final String? errorMessage;
+
   final ValueChanged<bool>? onToggle;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
@@ -40,17 +50,60 @@ class PeripheralCard extends StatelessWidget {
     this.available = false,
     this.active = false,
     this.pending = false,
+    this.state,
+    this.quality,
+    this.errorMessage,
     this.onToggle,
     this.onAccept,
     this.onReject,
   });
 
+  /// 状态副标题与配色。
+  (String, Color?) _status(ThemeData theme) {
+    switch (state) {
+      case PeripheralStreamState.negotiating:
+        return ('协商中…', DSTheme.warning);
+      case PeripheralStreamState.active:
+        return (quality == null ? '在线' : '链路正常', DSTheme.mint);
+      case PeripheralStreamState.reconnecting:
+        return ('链路重连中…', DSTheme.warning);
+      case PeripheralStreamState.stopped:
+        return ('已停止', DSTheme.textSecondary);
+      case PeripheralStreamState.error:
+        return (errorMessage ?? '会话出错', DSTheme.danger);
+      case PeripheralStreamState.idle:
+      case null:
+        return (available ? '设备可用' : '当前设备不支持', DSTheme.textSecondary);
+    }
+  }
+
+  /// 质量摘要行：帧率 / 码率 / 抖动，按观感分级着色。
+  Widget? _qualityLine() {
+    final q = quality;
+    if (q == null || q.fps <= 0) return null;
+    final mbps = (q.bytesPerSec * 8 / 1000 / 1000).toStringAsFixed(1);
+    final jitter = q.jitterMs.toStringAsFixed(0);
+    final color = switch (q.grade) {
+      'good' => DSTheme.mint,
+      'fair' => DSTheme.warning,
+      _ => DSTheme.danger,
+    };
+    return Text(
+      '${q.fps.toStringAsFixed(0)} fps · $mbps Mbps · 抖动 ${jitter}ms',
+      style: themeLabel(color),
+    );
+  }
+
+  TextStyle themeLabel(Color color) =>
+      TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = available ? DSTheme.mint : DSTheme.textSecondary;
-    final subtitle =
-        pending ? '对端请求接入，待本地决策' : (available ? '设备可用' : '当前设备不支持');
+    final (statusText, statusColor) = _status(theme);
+    final subtitle = pending ? '对端请求接入，待本地决策' : statusText;
+    final subtitleColor = pending ? DSTheme.textSecondary : statusColor;
 
     return GlassPanel(
       padding: const EdgeInsets.all(14),
@@ -73,7 +126,17 @@ class PeripheralCard extends StatelessWidget {
                 Text(peripheralRoleLabel(role),
                     style: theme.textTheme.titleMedium),
                 const SizedBox(height: 2),
-                Text(subtitle, style: theme.textTheme.labelSmall),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: subtitleColor),
+                ),
+                _qualityLine() != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: _qualityLine(),
+                      )
+                    : const SizedBox.shrink(),
               ],
             ),
           ),

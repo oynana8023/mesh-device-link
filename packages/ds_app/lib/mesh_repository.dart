@@ -52,6 +52,8 @@ class MeshRepository extends ChangeNotifier {
     DeviceType? localType,
     this.platform = AppPlatformKind.mobile,
     CommandExecutor? localExecutor,
+    SecureCipher? cipher,
+    PairingGuard? pairingGuard,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
@@ -62,6 +64,8 @@ class MeshRepository extends ChangeNotifier {
         _localType = localType,
         _settingsStore = settingsStore,
         _localExecutor = localExecutor,
+        _cipher = cipher ?? const PlainCipher(),
+        _pairingGuard = pairingGuard ?? PairingGuard(),
         _settings = settings ?? const AppSettings() {
     _bootstrapQuickActions();
     _platformBridge?.setMethodCallHandler(_handlePlatformCall);
@@ -117,6 +121,12 @@ class MeshRepository extends ChangeNotifier {
   final MethodChannel? _platformBridge;
   final CommandExecutor? _localExecutor;
   final SettingsStore? _settingsStore;
+
+  /// 端到端加解密实现；默认透传，接入真实加密后端后注入替换。
+  final SecureCipher _cipher;
+
+  /// 配对失败锁定守卫；会话内防暴力猜解配对码。
+  final PairingGuard _pairingGuard;
 
   AppSettings _settings;
   AppSettings get settings => _settings;
@@ -234,6 +244,9 @@ class MeshRepository extends ChangeNotifier {
   /// sink 会话媒体桥接订阅：把通道入站帧按角色推给原生回放 / 渲染桥接；
   /// 与会话同 key。
   final Map<String, StreamSubscription<Uint8List>> _sinkBridgeSubs = {};
+
+  /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
+  final Map<String, _FrameSample> _streamSamples = {};
 
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
@@ -462,12 +475,19 @@ class MeshRepository extends ChangeNotifier {
       // 会话状态转移受状态机约束：非法跳变保持原状态，避免界面出现矛盾态。
       final mergedStatus =
           ConnectionStateMachine.transition(old.status, session.status);
-      _peers[index] = PeerSession(
+      final mergedSession = PeerSession(
         device: merged,
         capability: session.capability,
         status: mergedStatus,
         peripheral: session.peripheral,
         lastHeartbeatAt: session.lastHeartbeatAt,
+      );
+      _peers[index] = mergedSession;
+      // 设备在线标识不受连接状态机约束，按 device.online 判定链路可达翻转。
+      _syncPeripheralLinkState(
+        session.device.deviceId,
+        old.device.online,
+        merged.online,
       );
     } else {
       _peers.add(session);
@@ -496,6 +516,7 @@ class MeshRepository extends ChangeNotifier {
     }
     _lastReceipt.remove(peerId);
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
       if (k.startsWith('$peerId:')) {
         unawaited(sub.cancel());
@@ -544,6 +565,9 @@ class MeshRepository extends ChangeNotifier {
     _pendingPairings.removeAt(idx);
     if (accepted) {
       _adoptPeer(req);
+      _pairingGuard.recordSuccess();
+    } else {
+      _pairingGuard.recordFailure();
     }
     final channel = _channel;
     if (channel != null) {
@@ -588,11 +612,35 @@ class MeshRepository extends ChangeNotifier {
     upsertPeer(PeerSession(device: device, status: ConnectionStatus.connected));
   }
 
+  /// 当前是否允许发起配对尝试（锁定窗口内为 false）。
+  bool get pairingAllowed => _pairingGuard.canAttempt;
+
+  /// 端到端加解密实现（默认透传）。
+  SecureCipher get cipher => _cipher;
+
+  /// 配对失败锁定守卫（供 UI 展示锁定态与剩余时长）。
+  PairingGuard get pairingGuard => _pairingGuard;
+
   /// 向指定在线对端发起配对邀请；经通道投递，等待对端接受 / 拒绝响应。
   ///
   /// 返回是否成功投递。无控制通道（仅被局域网发现、未接中继 / 直连）时
   /// 记审计失败并返回 false，不静默假成功。
   Future<bool> sendPairingInvite(String peerId) async {
+    if (!_pairingGuard.canAttempt) {
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: peerId,
+        action: 'pair.invite',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'pair-locked',
+        channel: 'unknown',
+        summary: '配对尝试已锁定，请稍后再试',
+        requestId: 'pair-lock-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      return false;
+    }
     final channel = _channel;
     if (channel == null) {
       addAudit(AuditEntry(
@@ -1315,6 +1363,84 @@ class MeshRepository extends ChangeNotifier {
     return null;
   }
 
+  /// 生成对端连接诊断：汇总可见性、在线态、通道类型、控制通道与最近错误，
+  /// 给出可操作的排查建议。不发起新的网络请求。
+  ConnectionDiagnostics diagnosticsFor(String peerId) {
+    final peer = _sessionOf(peerId);
+    final seen = peer != null;
+    final online = peer?.device.online ?? false;
+    final channel = peer?.device.channel ?? ChannelMode.unknown;
+    final hasChannel = _channel != null;
+
+    AuditEntry? lastFailed;
+    for (final a in _audits) {
+      if (a.targetDeviceId == peerId && a.result == AuditResult.failed) {
+        lastFailed = a;
+      }
+    }
+
+    final issues = <DiagnosticIssue>[];
+    if (!seen) {
+      issues.add(const DiagnosticIssue(
+        code: 'peer-not-seen',
+        message: '未在局域网或中继发现该设备：确认两台在同一 Wi-Fi，或已登录同一中继服务。',
+        severity: DiagnosticSeverity.error,
+      ));
+    } else if (!online) {
+      issues.add(const DiagnosticIssue(
+        code: 'peer-offline',
+        message: '设备当前离线，等待自动重连；长时间未恢复可检查网络后重试。',
+        severity: DiagnosticSeverity.warn,
+      ));
+    } else {
+      if (!hasChannel) {
+        issues.add(const DiagnosticIssue(
+          code: 'no-control-channel',
+          message: '仅被发现，尚未建立控制通道：等待直连/中继建链，或手动直连该地址。',
+          severity: DiagnosticSeverity.warn,
+        ));
+      }
+      if (channel == ChannelMode.relay) {
+        issues.add(const DiagnosticIssue(
+          code: 'via-relay',
+          message: '当前经云端中继转发，延迟与抖动通常高于局域网直连。',
+          severity: DiagnosticSeverity.info,
+        ));
+      }
+      if (hasChannel) {
+        issues.add(const DiagnosticIssue(
+          code: 'healthy',
+          message: '链路正常，控制通道已建立。',
+          severity: DiagnosticSeverity.ok,
+        ));
+      }
+    }
+
+    return ConnectionDiagnostics(
+      peerId: peerId,
+      peerSeen: seen,
+      peerOnline: online,
+      channel: channel,
+      hasControlChannel: hasChannel,
+      lastError: lastFailed?.errorCode,
+      issues: issues,
+    );
+  }
+
+  /// 链路在线态翻转时，同步外设会话：离线断线进入重连，恢复后回到在线。
+  /// 非在线 / 终态会话由控制器内部守卫忽略。
+  void _syncPeripheralLinkState(String peerId, bool wasOnline, bool isOnline) {
+    if (wasOnline == isOnline) return;
+    for (final entry in _peripheralControllers.entries) {
+      if (!entry.key.startsWith('$peerId:')) continue;
+      if (!wasOnline && isOnline) {
+        entry.value.restore();
+      } else if (wasOnline && !isOnline) {
+        entry.value.reconnect();
+      }
+    }
+  }
+
   PermissionSet _permissionsOf(String peerId) =>
       _sessionOf(peerId)?.device.permissions ?? PermissionSet.defaults();
 
@@ -1766,6 +1892,29 @@ class MeshRepository extends ChangeNotifier {
   StreamChannel? streamChannelOf(String peerId, PeripheralRole role) =>
       _streamChannels[_peripheralKey(peerId, role)];
 
+  /// 记录一帧进入采样窗口（上行 / 下行共用），并回填会话质量采样。
+  void _recordStreamFrame(String key, int bytes) {
+    final sample = _streamSamples.putIfAbsent(key, () => _FrameSample());
+    sample.record(bytes, DateTime.now().millisecondsSinceEpoch);
+    _peripheralControllers[key]?.updateQuality(qualityOfKey(key));
+  }
+
+  /// 取某会话最近一次链路质量采样；无采样或会话不存在为 null。
+  StreamQualityStats? qualityOf(String peerId, PeripheralRole role) =>
+      qualityOfKey(_peripheralKey(peerId, role));
+
+  /// 按内部会话 key 取质量采样；供桥接与采样器内部复用。
+  StreamQualityStats? qualityOfKey(String key) {
+    final sample = _streamSamples[key];
+    if (sample == null) return null;
+    final bufferDepth =
+        _peripheralControllers[key]?.session.spec?.targetBufferMs ?? 0;
+    return sample.sample(
+      DateTime.now().millisecondsSinceEpoch,
+      bufferDepthMs: bufferDepth,
+    );
+  }
+
   /// sink 会话：订阅通道入站帧，按角色推给原生回放 / 渲染桥接。
   /// 原生未实现 / 桥接缺失时静默忽略，不伪造播放成功。
   void _wireSinkBridge(String key, StreamChannel channel) {
@@ -1785,6 +1934,7 @@ class MeshRepository extends ChangeNotifier {
     };
     if (method == null) return;
     _sinkBridgeSubs[key] = channel.inbound.listen((frame) {
+      _recordStreamFrame(key, frame.length);
       _platformBridge?.invokeMethod<Map<Object?, Object?>>(
         method,
         <String, dynamic>{'payload': frame, 'spec': spec},
@@ -1804,7 +1954,10 @@ class MeshRepository extends ChangeNotifier {
         continue;
       }
       final channel = _streamChannels[entry.key];
-      if (channel != null) unawaited(channel.send(frame));
+      if (channel != null) {
+        unawaited(channel.send(frame));
+        _recordStreamFrame(entry.key, frame.length);
+      }
     }
   }
 
@@ -1820,7 +1973,10 @@ class MeshRepository extends ChangeNotifier {
         continue;
       }
       final channel = _streamChannels[entry.key];
-      if (channel != null) unawaited(channel.send(frame));
+      if (channel != null) {
+        unawaited(channel.send(frame));
+        _recordStreamFrame(entry.key, frame.length);
+      }
     }
   }
 
@@ -1856,12 +2012,20 @@ class MeshRepository extends ChangeNotifier {
       asStringOrNull(args['direction']),
       _defaultInboundDirection(role),
     );
-    final spec = args['spec'] is Map<String, dynamic>
+    final remoteSpec = args['spec'] is Map<String, dynamic>
         ? AudioStreamSpec.fromJson(args['spec'] as Map<String, dynamic>)
         : null;
-    final videoSpec = args['videoSpec'] is Map<String, dynamic>
+    final remoteVideoSpec = args['videoSpec'] is Map<String, dynamic>
         ? VideoStreamSpec.fromJson(args['videoSpec'] as Map<String, dynamic>)
         : null;
+
+    // 本机默认能力与对端声明规格协商；本机能力未细化（第一入参为 null）时
+    // 保留对端声明规格，后续能力声明扩展后替换为本地声明值。
+    final spec =
+        remoteSpec == null ? null : negotiateAudioSpec(null, remoteSpec);
+    final videoSpec = remoteVideoSpec == null
+        ? null
+        : negotiateVideoSpec(null, remoteVideoSpec);
 
     final controller = PeripheralStreamController(
       role: role,
@@ -1924,11 +2088,18 @@ class MeshRepository extends ChangeNotifier {
     final old = _peripheralControllers[_peripheralKey(targetId, role)];
     old?.stop('重新发起串流');
 
+    // 本机期望规格与对端能力协商；对端能力尚未细化到编码 / 采样率（第二入参
+    // 为 null）时保留本机请求规格，后续能力声明扩展后替换为对端声明值。
+    final negotiatedAudio =
+        spec == null ? null : negotiateAudioSpec(spec, null);
+    final negotiatedVideo =
+        videoSpec == null ? null : negotiateVideoSpec(videoSpec, null);
+
     final controller = PeripheralStreamController(
       role: role,
       direction: direction,
-      spec: spec,
-      videoSpec: videoSpec,
+      spec: negotiatedAudio,
+      videoSpec: negotiatedVideo,
       peerId: targetId,
     );
     controller.negotiate();
@@ -1936,8 +2107,8 @@ class MeshRepository extends ChangeNotifier {
     final receipt = await sendCommand(targetId, DeviceCommand.peripheralStart, {
       'peripheral': role.name,
       'direction': direction.name,
-      if (spec != null) 'spec': spec.toJson(),
-      if (videoSpec != null) 'videoSpec': videoSpec.toJson(),
+      if (negotiatedAudio != null) 'spec': negotiatedAudio.toJson(),
+      if (negotiatedVideo != null) 'videoSpec': negotiatedVideo.toJson(),
     });
 
     if (receipt.success) {
@@ -2005,6 +2176,7 @@ class MeshRepository extends ChangeNotifier {
       unawaited(_detachStreamChannel(key));
     }
     _streamChannels.clear();
+    _streamSamples.clear();
     _relayRegistered = false;
     _relayFailures = 0;
     super.dispose();
@@ -2017,4 +2189,60 @@ class _AlertRuleSpec {
   final AlertLevel level;
 
   const _AlertRuleSpec({required this.rule, required this.level});
+}
+
+/// 会话帧采样器：在时间窗口内估算帧率、码率与抖动。
+///
+/// 纯本地统计，不依赖定时器；采样结果回填到会话质量模型，供 UI 状态条展示。
+class _FrameSample {
+  static const int _windowMs = 5000;
+  static const int _maxFrames = 120;
+
+  final List<int> _at = [];
+  final List<int> _frameBytes = [];
+
+  void record(int bytes, int now) {
+    _at.add(now);
+    _frameBytes.add(bytes);
+    while (_at.length > _maxFrames) {
+      _at.removeAt(0);
+      _frameBytes.removeAt(0);
+    }
+    _prune(now);
+  }
+
+  void _prune(int now) {
+    while (_at.isNotEmpty && now - _at.first > _windowMs) {
+      _at.removeAt(0);
+      _frameBytes.removeAt(0);
+    }
+  }
+
+  StreamQualityStats? sample(int now, {int bufferDepthMs = 0}) {
+    _prune(now);
+    if (_at.isEmpty) return null;
+    final seconds = _windowMs / 1000;
+    final totalBytes = _frameBytes.fold<int>(0, (sum, b) => sum + b);
+
+    double jitterMs = 0;
+    if (_at.length >= 2) {
+      final gaps = <double>[
+        for (var i = 1; i < _at.length; i++) (_at[i] - _at[i - 1]).toDouble(),
+      ];
+      final avg = gaps.reduce((a, b) => a + b) / gaps.length;
+      final variance =
+          gaps.map((g) => (g - avg) * (g - avg)).reduce((a, b) => a + b) /
+              gaps.length;
+      jitterMs = sqrt(variance);
+    }
+
+    return StreamQualityStats(
+      fps: _at.length / seconds,
+      bytesPerSec: (totalBytes / seconds).round(),
+      jitterMs: jitterMs,
+      packetLoss: 0,
+      bufferDepthMs: bufferDepthMs,
+      updatedAt: now,
+    );
+  }
 }

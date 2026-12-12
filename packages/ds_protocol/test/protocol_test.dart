@@ -512,4 +512,149 @@ void main() {
       expect(entry.isDir, false);
     });
   });
+  group('音频 / 视频规范协商', () {
+    test('音频编码取交集，无交集回落 pcm16', () {
+      expect(
+        commonAudioEncoding({AudioEncoding.opus}, {AudioEncoding.opus}),
+        AudioEncoding.opus,
+      );
+      expect(
+        commonAudioEncoding({AudioEncoding.pcm16}, {AudioEncoding.aac}),
+        AudioEncoding.pcm16,
+      );
+    });
+
+    test('协商音频规范：采样率 / 声道取下限，缓冲取上限', () {
+      final a = const AudioStreamSpec(
+        sampleRate: 48000,
+        channels: 2,
+        targetBufferMs: 60,
+      );
+      final b = const AudioStreamSpec(
+        sampleRate: 44100,
+        channels: 1,
+        targetBufferMs: 160,
+      );
+      final spec = negotiateAudioSpec(a, b);
+      expect(spec.sampleRate, 44100);
+      expect(spec.channels, 1);
+      expect(spec.targetBufferMs, 160);
+    });
+
+    test('协商视频规范：分辨率 / 帧率 / 码率取下限', () {
+      final a = const VideoStreamSpec(width: 1920, height: 1080, fps: 60);
+      final b = const VideoStreamSpec(width: 1280, height: 720, fps: 30);
+      final spec = negotiateVideoSpec(a, b);
+      expect(spec.width, 1280);
+      expect(spec.height, 720);
+      expect(spec.fps, 30);
+    });
+
+    test('任一端规范为空时回落默认协商结果', () {
+      final spec = negotiateAudioSpec(null, null);
+      expect(spec.sampleRate, 44100);
+      final video = negotiateVideoSpec(null, null);
+      expect(video.fps, 30);
+    });
+
+    test('仅一端声明时保留已声明规格，不向下收敛到默认', () {
+      const local = AudioStreamSpec(
+        sampleRate: 48000,
+        channels: 2,
+        encoding: AudioEncoding.opus,
+      );
+      expect(negotiateAudioSpec(local, null), local);
+      expect(negotiateAudioSpec(null, local), local);
+
+      const localVideo = VideoStreamSpec(width: 1920, height: 1080, fps: 60);
+      expect(negotiateVideoSpec(localVideo, null), localVideo);
+      expect(negotiateVideoSpec(null, localVideo), localVideo);
+    });
+  });
+
+  group('链路质量采样模型', () {
+    test('序列化往返一致，脏数据被 clamp', () {
+      const q = StreamQualityStats(
+        fps: 30,
+        bytesPerSec: 120000,
+        jitterMs: 12,
+        packetLoss: 0.02,
+        rttMs: 40,
+        bufferDepthMs: 120,
+        batteryPct: 80,
+      );
+      final restored = StreamQualityStats.fromJson(q.toJson());
+      expect(restored.fps, 30);
+      expect(restored.packetLoss, closeTo(0.02, 1e-9));
+      expect(restored.batteryPct, 80);
+      expect(restored.grade, 'fair');
+
+      final dirty = StreamQualityStats.fromJson(const {
+        'packetLoss': 3,
+        'fps': -5,
+        'jitterMs': -100,
+        'batteryPct': 200,
+      });
+      expect(dirty.packetLoss, 1);
+      expect(dirty.fps, 0);
+      expect(dirty.batteryPct, 100);
+    });
+
+    test('会话质量字段 JSON 往返一致', () {
+      const session = PeripheralStreamSession(
+        sessionId: 'q-1',
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        quality: StreamQualityStats(fps: 25, jitterMs: 20),
+        reconnectAttempts: 2,
+      );
+      final restored = PeripheralStreamSession.fromJson(session.toJson());
+      expect(restored.quality?.fps, 25);
+      expect(restored.reconnectAttempts, 2);
+    });
+  });
+
+  group('配对锁定守卫', () {
+    test('达到阈值失败后锁定，超时前不可尝试', () {
+      var t = 1000;
+      final g = PairingGuard(
+          maxAttempts: 3, lockout: const Duration(minutes: 2), now: () => t);
+      g.recordFailure();
+      g.recordFailure();
+      expect(g.canAttempt, true);
+      g.recordFailure();
+      expect(g.isLocked, true);
+      expect(g.canAttempt, false);
+      expect(g.remainingLockout, isNotNull);
+    });
+
+    test('成功清空计数；锁定超时后可重试', () {
+      var t = 1000;
+      final g = PairingGuard(
+          maxAttempts: 2, lockout: const Duration(seconds: 30), now: () => t);
+      g.recordFailure();
+      g.recordSuccess();
+      expect(g.failures, 0);
+      g.recordFailure();
+      g.recordFailure();
+      expect(g.isLocked, true);
+      t += 31000;
+      expect(g.isLocked, false);
+    });
+  });
+
+  group('配对扫码载荷', () {
+    test('编码解码往返一致', () {
+      const p = PairingPayload(
+          peerId: 'dev-1', code: '048213', endpoint: '192.168.1.5:37022');
+      final restored = PairingPayload.decode(p.encode());
+      expect(restored, p);
+    });
+
+    test('脏数据 / 非法配对码返回 null', () {
+      expect(PairingPayload.decode('https://example.com'), isNull);
+      expect(PairingPayload.decode('dm-mesh://pair?peer=x&code=12'), isNull);
+      expect(PairingPayload.decode(''), isNull);
+    });
+  });
 }

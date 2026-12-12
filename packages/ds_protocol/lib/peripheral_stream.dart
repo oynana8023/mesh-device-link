@@ -1,6 +1,9 @@
 import 'enum_decode.dart';
 import 'peripheral.dart';
 
+/// copyWith 区分"未传入"与"显式置空"的私有占位。
+const Object _absent = Object();
+
 /// 串流方向：某一端在会话中是采集推流方，还是播放接收方。
 ///
 /// 扬声器场景：电脑为 [source]（采集系统回放并推流），手机为 [sink]（解码外放）。
@@ -46,12 +49,16 @@ enum VideoEncoding {
 
 /// 外设串流会话状态机。
 ///
-/// 合法流转：[idle] → [negotiating] → [active]；任一阶段可进入
+/// 合法流转：[idle] → [negotiating] → [active]；[active] 断线可进入
+/// [reconnecting]，链路恢复后回到 [active]；任一阶段可进入
 /// [stopped] 或 [error]；[stopped] / [error] 为终态，重新发起会新建会话。
 enum PeripheralStreamState {
   idle,
   negotiating,
   active,
+
+  /// 曾在线，链路断线后正在等待 / 尝试重连恢复。
+  reconnecting,
   stopped,
   error,
 }
@@ -98,6 +105,15 @@ class PeripheralStreamSession {
   /// 视频规范（摄像头预览 / 副屏扩展使用；音频角色为 null）。
   final VideoStreamSpec? videoSpec;
 
+  /// 最近一次链路质量采样；未采样或非实时会话为 null。
+  final StreamQualityStats? quality;
+
+  /// 断线后累计重连尝试次数（成功恢复后归零由控制器重置）。
+  final int reconnectAttempts;
+
+  /// 最近一次断线时间（Unix 毫秒）；未断线为 null。
+  final int? lastDisconnectedAt;
+
   /// 使用方（对端）设备 ID。
   final String? peerId;
 
@@ -115,6 +131,9 @@ class PeripheralStreamSession {
     this.consent = PeripheralConsent.accepted,
     this.spec,
     this.videoSpec,
+    this.quality,
+    this.reconnectAttempts = 0,
+    this.lastDisconnectedAt,
     this.peerId,
     this.errorMessage,
     this.startedAt,
@@ -124,11 +143,16 @@ class PeripheralStreamSession {
 
   bool get isPending => consent == PeripheralConsent.pending;
 
+  /// 复制会话；[quality] / [lastDisconnectedAt] 传入 [_absent] 占位时表示
+  /// 显式置空，区别于"未传入保留原值"。
   PeripheralStreamSession copyWith({
     PeripheralStreamState? state,
     PeripheralConsent? consent,
     AudioStreamSpec? spec,
     VideoStreamSpec? videoSpec,
+    Object? quality = _absent,
+    int? reconnectAttempts,
+    Object? lastDisconnectedAt = _absent,
     String? peerId,
     String? errorMessage,
     int? startedAt,
@@ -141,6 +165,12 @@ class PeripheralStreamSession {
         consent: consent ?? this.consent,
         spec: spec ?? this.spec,
         videoSpec: videoSpec ?? this.videoSpec,
+        quality:
+            quality == _absent ? this.quality : quality as StreamQualityStats?,
+        reconnectAttempts: reconnectAttempts ?? this.reconnectAttempts,
+        lastDisconnectedAt: lastDisconnectedAt == _absent
+            ? this.lastDisconnectedAt
+            : lastDisconnectedAt as int?,
         peerId: peerId ?? this.peerId,
         errorMessage: errorMessage ?? this.errorMessage,
         startedAt: startedAt ?? this.startedAt,
@@ -154,6 +184,9 @@ class PeripheralStreamSession {
         'consent': consent.name,
         'spec': spec?.toJson(),
         'videoSpec': videoSpec?.toJson(),
+        'quality': quality?.toJson(),
+        'reconnectAttempts': reconnectAttempts,
+        'lastDisconnectedAt': lastDisconnectedAt,
         'peerId': peerId,
         'errorMessage': errorMessage,
         'startedAt': startedAt,
@@ -188,6 +221,15 @@ class PeripheralStreamSession {
         videoSpec: json['videoSpec'] is Map<String, dynamic>
             ? VideoStreamSpec.fromJson(
                 json['videoSpec'] as Map<String, dynamic>)
+            : null,
+        quality: json['quality'] is Map<String, dynamic>
+            ? StreamQualityStats.fromJson(
+                json['quality'] as Map<String, dynamic>)
+            : null,
+        reconnectAttempts:
+            asNumOr(json['reconnectAttempts'], 0).toInt().clamp(0, 100000),
+        lastDisconnectedAt: json['lastDisconnectedAt'] is num
+            ? (json['lastDisconnectedAt'] as num).toInt()
             : null,
         peerId: asStringOrNull(json['peerId']),
         errorMessage: asStringOrNull(json['errorMessage']),
@@ -327,4 +369,165 @@ class VideoStreamSpec {
       bitrateKbps: bitrateKbps,
     );
   }
+}
+
+/// 一条外设串流会话的最近链路质量采样。
+///
+/// 字段缺失或脏数据时回落保守默认值，不抛异常；真实采样由采集 / 渲染侧车
+/// 周期回填，协议层只承载模型与序列化。
+class StreamQualityStats {
+  /// 实时帧率（音频帧 / 视频帧每秒）；无法统计为 0。
+  final double fps;
+
+  /// 估算每秒字节数（入站 + 出站合计）。
+  final int bytesPerSec;
+
+  /// 抖动（相邻帧间隔标准差，毫秒）。
+  final double jitterMs;
+
+  /// 丢包率，取值 0..1；无丢包为 0。
+  final double packetLoss;
+
+  /// 往返延迟（毫秒）；不可测为 null。
+  final int? rttMs;
+
+  /// 接收端缓冲深度（毫秒），用于抵消网络抖动。
+  final int bufferDepthMs;
+
+  /// 本机电量百分比（0..100）；不可读为 null。
+  final int? batteryPct;
+
+  /// 本次采样时间（Unix 毫秒）。
+  final int updatedAt;
+
+  const StreamQualityStats({
+    this.fps = 0,
+    this.bytesPerSec = 0,
+    this.jitterMs = 0,
+    this.packetLoss = 0,
+    this.rttMs,
+    this.bufferDepthMs = 0,
+    this.batteryPct,
+    this.updatedAt = 0,
+  });
+
+  /// 链路观感分级：good / fair / poor，供 UI 着色。
+  String get grade {
+    if (packetLoss >= 0.05 || jitterMs >= 80) return 'poor';
+    if (packetLoss >= 0.01 || jitterMs >= 40) return 'fair';
+    return 'good';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'fps': fps,
+        'bytesPerSec': bytesPerSec,
+        'jitterMs': jitterMs,
+        'packetLoss': packetLoss,
+        'rttMs': rttMs,
+        'bufferDepthMs': bufferDepthMs,
+        'batteryPct': batteryPct,
+        'updatedAt': updatedAt,
+      };
+
+  factory StreamQualityStats.fromJson(Map<String, dynamic> json) {
+    final clamp01 = (num v) => v.toDouble().clamp(0, 1).toDouble();
+    return StreamQualityStats(
+      fps: asNumOr(json['fps'], 0).toDouble().clamp(0, 1000).toDouble(),
+      bytesPerSec: asNumOr(json['bytesPerSec'], 0).toInt().clamp(0, 1 << 30),
+      jitterMs:
+          asNumOr(json['jitterMs'], 0).toDouble().clamp(0, 10000).toDouble(),
+      packetLoss: clamp01(asNumOr(json['packetLoss'], 0)),
+      rttMs: json['rttMs'] is num ? (json['rttMs'] as num).toInt() : null,
+      bufferDepthMs: asNumOr(json['bufferDepthMs'], 0).toInt().clamp(0, 5000),
+      batteryPct: json['batteryPct'] is num
+          ? (json['batteryPct'] as num).toInt().clamp(0, 100)
+          : null,
+      updatedAt: asNumOr(json['updatedAt'], 0).toInt(),
+    );
+  }
+}
+
+const List<AudioEncoding> _audioEncodingPreference = [
+  AudioEncoding.opus,
+  AudioEncoding.aac,
+  AudioEncoding.pcm16,
+];
+
+const List<VideoEncoding> _videoEncodingPreference = [
+  VideoEncoding.h264,
+  VideoEncoding.h265,
+  VideoEncoding.rawYuv,
+];
+
+/// 两端音频编码取交集；按 [_audioEncodingPreference] 优先级挑首个共同支持项。
+/// 无交集时回落 [AudioEncoding.pcm16]（兼容性最好，延迟最低）。
+AudioEncoding commonAudioEncoding(
+  Set<AudioEncoding> local,
+  Set<AudioEncoding> remote,
+) {
+  for (final enc in _audioEncodingPreference) {
+    if (local.contains(enc) && remote.contains(enc)) return enc;
+  }
+  return AudioEncoding.pcm16;
+}
+
+/// 协商一条双方都能兼容的音频规范：编码取交集，采样率 / 声道 / 位宽取保守
+/// 下限，缓冲时长取上限。任一端未提供规范时保留已声明的一端；两端都缺省
+/// 才回落默认安全规格——能力未知时不臆造对端只支持最低档位。
+AudioStreamSpec negotiateAudioSpec(
+  AudioStreamSpec? local,
+  AudioStreamSpec? remote,
+) {
+  if (local == null) return remote ?? const AudioStreamSpec();
+  if (remote == null) return local;
+  final encoding = commonAudioEncoding(
+    {local.encoding},
+    {remote.encoding},
+  );
+  return AudioStreamSpec(
+    sampleRate: [local.sampleRate, remote.sampleRate]
+        .reduce((x, y) => x < y ? x : y)
+        .clamp(8000, 192000),
+    channels: [local.channels, remote.channels].reduce((x, y) => x < y ? x : y),
+    bitDepth: [local.bitDepth, remote.bitDepth].reduce((x, y) => x < y ? x : y),
+    encoding: encoding,
+    targetBufferMs: [local.targetBufferMs, remote.targetBufferMs]
+        .reduce((x, y) => x > y ? x : y)
+        .clamp(20, 1000),
+  );
+}
+
+/// 两端视频编码取交集；按 [_videoEncodingPreference] 优先级挑首个共同支持项。
+VideoEncoding commonVideoEncoding(
+  Set<VideoEncoding> local,
+  Set<VideoEncoding> remote,
+) {
+  for (final enc in _videoEncodingPreference) {
+    if (local.contains(enc) && remote.contains(enc)) return enc;
+  }
+  return VideoEncoding.h264;
+}
+
+/// 协商一条双方都能兼容的视频规范：分辨率 / 帧率 / 码率取保守下限，
+/// 编码取交集。任一端未提供规范时保留已声明的一端；两端都缺省才回落默认。
+VideoStreamSpec negotiateVideoSpec(
+  VideoStreamSpec? local,
+  VideoStreamSpec? remote,
+) {
+  if (local == null) return remote ?? const VideoStreamSpec();
+  if (remote == null) return local;
+  final encoding = commonVideoEncoding({local.encoding}, {remote.encoding});
+  return VideoStreamSpec(
+    width: [local.width, remote.width]
+        .reduce((x, y) => x < y ? x : y)
+        .clamp(16, 4096),
+    height: [local.height, remote.height]
+        .reduce((x, y) => x < y ? x : y)
+        .clamp(16, 4096),
+    fps: [local.fps, remote.fps].reduce((x, y) => x < y ? x : y).clamp(1, 120),
+    encoding: encoding,
+    bitrateKbps: [local.bitrateKbps, remote.bitrateKbps]
+        .reduce((x, y) => x < y ? x : y)
+        .clamp(64, 20000),
+  );
 }

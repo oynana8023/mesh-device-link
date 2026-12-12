@@ -339,11 +339,15 @@ List<Widget> _peripheralSection(
         peerId == null ? null : repository.peripheralSessionOf(peerId, role);
     final active = session?.isActive ?? false;
     final pending = session?.isPending ?? false;
+    final quality = peerId == null ? null : repository.qualityOf(peerId, role);
     return PeripheralCard(
       role: role,
       available: available,
       active: active,
       pending: pending,
+      state: session?.state,
+      quality: quality,
+      errorMessage: session?.errorMessage,
       onAccept: pending
           ? () => repository.acceptInboundPeripheral(peerId!, role)
           : null,
@@ -725,6 +729,8 @@ class _PeerDeviceCard extends StatelessWidget {
             _CapabilityChips(capability: session.capability),
           ],
           _PeerReceiptLine(receipt: repository.lastReceiptOf(peer.deviceId)),
+          _DiagnosticSummary(
+              diagnostics: repository.diagnosticsFor(peer.deviceId)),
           const SizedBox(height: 12),
           PermissionPanel(
             granted: peer.permissions,
@@ -830,6 +836,55 @@ class _CapabilityChips extends StatelessWidget {
 }
 
 /// 对端最近一次命令回执状态行；无回执时不占位。
+/// 连接诊断摘要：按级别着色展示对端链路问题与结论。
+class _DiagnosticSummary extends StatelessWidget {
+  final ConnectionDiagnostics diagnostics;
+
+  const _DiagnosticSummary({required this.diagnostics});
+
+  Color _color(DiagnosticSeverity severity) => switch (severity) {
+        DiagnosticSeverity.error => DSTheme.danger,
+        DiagnosticSeverity.warn => DSTheme.warning,
+        DiagnosticSeverity.info => DSTheme.textSecondary,
+        DiagnosticSeverity.ok => DSTheme.success,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final issues = diagnostics.issues;
+    if (issues.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final issue in issues)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.circle, size: 10, color: _color(issue.severity)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      issue.message,
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: _color(issue.severity)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PeerReceiptLine extends StatelessWidget {
   final CommandReceipt? receipt;
 

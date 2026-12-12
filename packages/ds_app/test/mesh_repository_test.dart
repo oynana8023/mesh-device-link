@@ -920,6 +920,64 @@ void main() {
     expect(repo.pendingPairings, isEmpty);
   });
 
+  test('配对锁定后邀请被拒并记 pair-locked 审计', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(deviceId: 'local', sender: (_, __, ___) async {}),
+    );
+    for (var i = 0; i < repo.pairingGuard.maxAttempts; i++) {
+      repo.pairingGuard.recordFailure();
+    }
+    expect(repo.pairingAllowed, false);
+
+    final delivered = await repo.sendPairingInvite('peer-lock');
+
+    expect(delivered, isFalse);
+    final audit = repo.audits.lastWhere((a) => a.action == 'pair.invite');
+    expect(audit.result, AuditResult.failed);
+    expect(audit.errorCode, 'pair-locked');
+  });
+
+  test('配对成功清空失败计数，允许后续再次尝试', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.pairingGuard.recordFailure();
+    repo.pairingGuard.recordFailure();
+    expect(repo.pairingGuard.failures, 2);
+    repo.pairingGuard.recordSuccess();
+    expect(repo.pairingGuard.failures, 0);
+    expect(repo.pairingAllowed, true);
+  });
+
+  test('连接诊断：未见过 / 离线 / 在线有通道三态结论正确', () {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(deviceId: 'local', sender: (_, __, ___) async {}),
+    );
+
+    // 未见过的设备
+    final ghost = repo.diagnosticsFor('ghost');
+    expect(ghost.peerSeen, false);
+    expect(ghost.isHealthy, false);
+    expect(ghost.issues.any((i) => i.code == 'peer-not-seen'), true);
+
+    // 在线且有控制通道
+    repo.upsertPeer(PeerSession(
+        device: _peer('online-1'), status: ConnectionStatus.connected));
+    final online = repo.diagnosticsFor('online-1');
+    expect(online.peerOnline, true);
+    expect(online.hasControlChannel, true);
+    expect(online.isHealthy, true);
+    expect(online.issues.any((i) => i.code == 'healthy'), true);
+
+    // 离线
+    repo.upsertPeer(PeerSession(
+        device: _peer('off-1').copyWith(online: false),
+        status: ConnectionStatus.disconnected));
+    final off = repo.diagnosticsFor('off-1');
+    expect(off.peerOnline, false);
+    expect(off.issues.any((i) => i.code == 'peer-offline'), true);
+  });
+
   test('直连建链守卫：中继优先、字典序较小方主动连出、非法地址跳过', () {
     // 已接中继：出站走中继，不另挂直连通道。
     final relayRepo = MeshRepository(
@@ -1309,6 +1367,33 @@ void main() {
     await repo.stopPeripheral(peerId: 'p1', role: PeripheralRole.microphone);
     expect(second.closed, true);
     expect(repo.streamChannelOf('p1', PeripheralRole.microphone), isNull);
+  });
+
+  test('链路离线断线进入重连，恢复后回到在线并归零计数', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    expect(repo.peripheralSession?.state, PeripheralStreamState.active);
+
+    // 离线：在线会话进入重连，累计一次。
+    repo.upsertPeer(PeerSession(
+        device: _peer('p1').copyWith(online: false),
+        status: ConnectionStatus.disconnected));
+    expect(repo.peripheralSession?.state, PeripheralStreamState.reconnecting);
+    expect(repo.peripheralSession?.reconnectAttempts, 1);
+
+    // 恢复：回到在线，计数归零。
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.peripheralSession?.state, PeripheralStreamState.active);
+    expect(repo.peripheralSession?.reconnectAttempts, 0);
   });
 
   test('原生采集帧只送本机采集方（source）会话，sink 会话不参与上行', () async {
