@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 161、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 165、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -459,6 +459,10 @@
   - 校正 `docs/19` 与代码现状偏差：relay 单测数 15 → 24；工具链基线补 CI 版本分布（analyze/android 走 runner stable 3.50.3，desktop 锁定 3.50.2，本地 3.50.2/Dart 3.14.2）；响应式层由「规划中」更正为 `ResponsiveInfo` 已统一封装且有单测。
   - 复核一致项：Android 9 项落地命令目录与 `mobileImplementedCommands` 一致；裸帧兜底编码目录音频 pcm16/视频 rawYuv 与代码一致；minSdk/targetSdk 跟随 Flutter 默认未写死；macOS/Linux/iOS/Web 无 runner 不支持。
   - 仍待真机：拓扑/EPERM 根因/采集回包/Windows 读数/AP 隔离入站（G-01~G-06），云端不可闭环。
+- **A2 续 · page_common 纯映射加固（本轮）**：
+  - **缺陷修复**：`metricIcon` 原分支顺序中 `cpu`/`battery` 前缀先于 `temperature` 判定，导致 `cpu.temperature`/`battery.temperature`/`gpu.temperature` 温度指标错配为内存/电池图标；将 `temperature` 分支提到最前，温度键统一映射温度计图标。
+  - 补 `page_common_test.dart`：`formatValue` 整数/一位小数、指标键→图标/强调色映射（含温度优先于 cpu/battery/gpu 的防回归断言）、设备类型→图标。ds_app 161 → 165。
+  - 复核：BinaryStreamChannel 成帧拆包/空帧丢弃/关键帧回调、P2pDirectChannel 回执/超时/dispose 收口、FrameDecoder 残片/脏帧/超长丢弃、relay 限流纯函数/sweep/429 均已有覆盖，本轮不重复补测。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

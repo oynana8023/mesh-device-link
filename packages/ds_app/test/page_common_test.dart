@@ -1,0 +1,50 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ds_app/ds_app.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_ui/ds_ui.dart';
+
+void main() {
+  group('指标数值格式化', () {
+    test('整数不带小数，非整数保留一位', () {
+      expect(formatValue(5.0), '5');
+      expect(formatValue(0.0), '0');
+      expect(formatValue(5.5), '5.5');
+      expect(formatValue(12.3), '12.3');
+    });
+  });
+
+  group('指标键 → 图标 / 强调色映射', () {
+    test('已知键映射到对应图标，未知键回落 insights', () {
+      expect(metricIcon('cpu.usage'), Icons.memory);
+      expect(metricIcon('gpu.usage'), Icons.graphic_eq);
+      expect(metricIcon('memory.used'), Icons.storage);
+      expect(metricIcon('fan.speed'), Icons.rotate_right);
+      expect(metricIcon('battery.level'), Icons.battery_full);
+      expect(metricIcon('disk.usage'), Icons.sd_storage);
+      expect(metricIcon('cpu.temperature'), Icons.thermostat);
+      expect(metricIcon('battery.temperature'), Icons.thermostat);
+      expect(metricIcon('gpu.temperature'), Icons.thermostat);
+      expect(metricIcon('network.rx'), Icons.wifi);
+      expect(metricIcon('power.state'), Icons.bolt);
+      expect(metricIcon('unknown.key'), Icons.insights);
+    });
+
+    test('已知键映射到对应强调色，未知键回落 seedColor', () {
+      expect(metricAccent('cpu.usage'), DSTheme.primary);
+      expect(metricAccent('gpu.usage'), DSTheme.lavender);
+      expect(metricAccent('memory.used'), DSTheme.mint);
+      expect(metricAccent('fan.speed'), DSTheme.peach);
+      expect(metricAccent('battery.level'), DSTheme.success);
+      expect(metricAccent('unknown.key'), DSTheme.seedColor);
+    });
+  });
+
+  group('设备类型 → 列表图标', () {
+    test('windows / android / unknown 各自映射', () {
+      expect(typeIcon(DeviceType.windows), Icons.desktop_windows_outlined);
+      expect(typeIcon(DeviceType.android), Icons.smartphone_outlined);
+      expect(typeIcon(DeviceType.unknown), Icons.devices_outlined);
+    });
+  });
+}

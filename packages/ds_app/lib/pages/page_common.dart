@@ -6,13 +6,13 @@ import '../l10n/app_localizations.dart';
 
 /// 指标键 → 图标（概览指标卡 / 趋势曲线共用）。
 IconData metricIcon(String key) {
+  if (key.contains('temperature')) return Icons.thermostat;
   if (key.startsWith('cpu')) return Icons.memory;
   if (key.startsWith('gpu')) return Icons.graphic_eq;
   if (key.startsWith('memory')) return Icons.storage;
   if (key.startsWith('fan')) return Icons.rotate_right;
   if (key.startsWith('battery')) return Icons.battery_full;
   if (key.contains('disk') || key.contains('storage')) return Icons.sd_storage;
-  if (key.contains('temperature')) return Icons.thermostat;
   if (key.startsWith('network')) return Icons.wifi;
   if (key.startsWith('power')) return Icons.bolt;
   return Icons.insights;
