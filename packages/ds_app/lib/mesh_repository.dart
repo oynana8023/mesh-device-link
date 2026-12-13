@@ -10,6 +10,7 @@ import 'package:ds_sensor/ds_sensor.dart';
 import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
 import 'error_reporting.dart';
+import 'error_reporting/error_reporter.dart';
 import 'audit/audit_log.dart';
 import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
@@ -62,6 +63,7 @@ class MeshRepository extends ChangeNotifier {
     CommandExecutor? localExecutor,
     SecureCipher? cipher,
     PairingGuard? pairingGuard,
+    ErrorReporter? errorReporter,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
@@ -75,6 +77,10 @@ class MeshRepository extends ChangeNotifier {
         _cipher = cipher ?? const PlainCipher(),
         _pairingGuard = pairingGuard ?? PairingGuard(),
         _settings = settings ?? const AppSettings() {
+    _errorReporter = CompositeErrorReporter([
+      AuditErrorReporter(sink: addAudit, localDeviceId: localDeviceId),
+      if (errorReporter != null) errorReporter,
+    ]);
     _bootstrapQuickActions();
     _platformBridge?.setMethodCallHandler(_handlePlatformCall);
   }
@@ -135,6 +141,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 端到端加解密实现；默认透传，接入真实加密后端后注入替换。
   final SecureCipher _cipher;
+
+  /// 错误上报通道；默认审计面板通道，可注入聚合通道接入后端 / 文件上报。
+  late final ErrorReporter _errorReporter;
 
   /// 配对失败锁定守卫；会话内防暴力猜解配对码。
   final PairingGuard _pairingGuard;
@@ -962,26 +971,22 @@ class MeshRepository extends ChangeNotifier {
   }
 
   /// 记录一条未捕获错误审计：归入本机，区分框架 / 平台来源，供错误面板追溯。
+  ///
+  /// 实际落库经可插拔的错误上报通道（默认审计面板通道）；接入后端 / 文件
+  /// 上报时在构造期注入对应通道即可，本方法不直接组装审计条目。
   void recordUncaughtError(
     String message, {
     String? stackTrace,
     String source = 'uncaught',
   }) {
-    final summary = stackTrace == null || stackTrace.isEmpty
-        ? message
-        : '$message\n$stackTrace';
-    addAudit(AuditEntry(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      actorDeviceId: localDeviceId,
-      targetDeviceId: localDeviceId,
-      action: 'uncaught.error',
-      permission: null,
-      result: AuditResult.failed,
-      errorCode: source,
-      channel: 'local',
-      summary: summary,
-      requestId: 'err-${DateTime.now().microsecondsSinceEpoch}',
-    ));
+    _errorReporter.report(
+      ErrorReport(
+        message: message,
+        source: source,
+        stackTrace: stackTrace,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
   }
 
   /// 本机默认告警规则：只对读数口径明确的占用 / 温度 / 电量键判断；
