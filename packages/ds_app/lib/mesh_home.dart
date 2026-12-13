@@ -7,6 +7,7 @@ import 'mesh_pages.dart';
 import 'mesh_repository.dart';
 import 'pages/files_page.dart';
 import 'pages/alerts_page.dart';
+import 'pages/devices_page.dart';
 
 /// 双端复用的主页骨架：按 **平台 × 方向 × 宽度** 选择导航形态与布局。
 ///
