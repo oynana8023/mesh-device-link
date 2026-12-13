@@ -7,6 +7,7 @@ import 'l10n/app_strings.dart';
 import 'mesh_repository.dart';
 import 'pages/page_common.dart';
 import 'pages/shared_widgets.dart';
+import 'pages/relay_url_field.dart';
 import 'touchpad_screen.dart';
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
@@ -1002,83 +1003,6 @@ class SettingsPage extends StatelessWidget {
 }
 
 /// 中继 / 信令服务地址输入框：跨网互联时填写，留空仅走局域网自动发现。
-class RelayUrlField extends StatefulWidget {
-  final String initialValue;
-  final ValueChanged<String> onSubmitted;
-  final String tokenInitial;
-  final ValueChanged<String> onTokenChanged;
-
-  const RelayUrlField({
-    super.key,
-    required this.initialValue,
-    required this.onSubmitted,
-    required this.tokenInitial,
-    required this.onTokenChanged,
-  });
-
-  @override
-  State<RelayUrlField> createState() => _RelayUrlFieldState();
-}
-
-class _RelayUrlFieldState extends State<RelayUrlField> {
-  late final TextEditingController _controller;
-  late final TextEditingController _tokenController;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-    _tokenController = TextEditingController(text: widget.tokenInitial);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _tokenController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GlassPanel(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(AppStrings.relayTitle, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 2),
-          Text(AppStrings.relayHint, style: theme.textTheme.labelSmall),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              hintText: AppStrings.relayUrlHint,
-              isDense: true,
-            ),
-            onSubmitted: widget.onSubmitted,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _tokenController,
-            obscureText: true,
-            keyboardType: TextInputType.visiblePassword,
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: AppStrings.relayTokenLabel,
-              hintText: AppStrings.relayTokenHint,
-              isDense: true,
-            ),
-            onSubmitted: widget.onTokenChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class PairingDialog extends StatefulWidget {
   final MeshRepository repository;
 

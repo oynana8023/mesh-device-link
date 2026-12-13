@@ -8,6 +8,7 @@ export 'mesh_home.dart';
 export 'mesh_pages.dart';
 export 'pages/files_page.dart';
 export 'pages/alerts_page.dart';
+export 'pages/relay_url_field.dart';
 export 'mesh_repository.dart';
 export 'error_reporting.dart';
 export 'secret_store.dart';
