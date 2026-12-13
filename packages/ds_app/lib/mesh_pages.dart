@@ -5,41 +5,8 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import 'l10n/app_strings.dart';
 import 'mesh_repository.dart';
+import 'pages/page_common.dart';
 import 'touchpad_screen.dart';
-
-IconData _metricIcon(String key) {
-  if (key.startsWith('cpu')) return Icons.memory;
-  if (key.startsWith('gpu')) return Icons.graphic_eq;
-  if (key.startsWith('memory')) return Icons.storage;
-  if (key.startsWith('fan')) return Icons.rotate_right;
-  if (key.startsWith('battery')) return Icons.battery_full;
-  if (key.startsWith('disk') || key.startsWith('storage'))
-    return Icons.sd_storage;
-  if (key.contains('temperature')) return Icons.thermostat;
-  if (key.startsWith('network')) return Icons.wifi;
-  if (key.startsWith('power')) return Icons.bolt;
-  return Icons.insights;
-}
-
-Color _metricAccent(String key) {
-  if (key.startsWith('cpu')) return DSTheme.primary;
-  if (key.startsWith('gpu')) return DSTheme.lavender;
-  if (key.startsWith('memory')) return DSTheme.mint;
-  if (key.startsWith('fan')) return DSTheme.peach;
-  if (key.startsWith('battery')) return DSTheme.success;
-  return DSTheme.seedColor;
-}
-
-String _formatValue(double value) => value.truncateToDouble() == value
-    ? value.toStringAsFixed(0)
-    : value.toStringAsFixed(1);
-
-String _bluetoothKindLabel(BluetoothKind kind) => bluetoothKindLabel(kind);
-
-String _deviceTypeLabel(DeviceType type) => deviceTypeLabel(type);
-
-String _transferStatusLabel(TransferStatus status) =>
-    transferStatusLabel(status);
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
 String _auditDeviceLabel(MeshRepository repo, String deviceId) {
@@ -52,10 +19,10 @@ String _auditDeviceLabel(MeshRepository repo, String deviceId) {
 
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
-      value: _formatValue(m.value),
+      value: formatValue(m.value),
       unit: m.unit,
-      icon: _metricIcon(m.key),
-      accent: _metricAccent(m.key),
+      icon: metricIcon(m.key),
+      accent: metricAccent(m.key),
       ratio: m.unit == '%' ? m.value / 100 : null,
     );
 
@@ -87,7 +54,7 @@ class OverviewPage extends StatelessWidget {
         .bluetoothOf(activeId)
         .map((b) => BluetoothData(
               name: b.name,
-              kind: _bluetoothKindLabel(b.kind),
+              kind: bluetoothKindLabel(b.kind),
               connected: b.connected,
               batteryPercent: b.batteryPercent,
             ))
@@ -122,7 +89,7 @@ class OverviewPage extends StatelessWidget {
               ),
               const Spacer(),
               if (summary != null)
-                _SummaryChip(text: _formatUptime(summary.uptimeMs)),
+                _SummaryChip(text: formatUptime(summary.uptimeMs)),
             ],
           ),
         ),
@@ -420,7 +387,7 @@ class _TrendSection extends StatelessWidget {
                   const SizedBox(height: 10),
                   TrendChart(
                     values: s.values,
-                    color: _metricAccent(s.key),
+                    color: metricAccent(s.key),
                     height: 64,
                   ),
                 ],
@@ -449,20 +416,6 @@ class _SummaryChip extends StatelessWidget {
     );
   }
 }
-
-String _formatUptime(int ms) {
-  final minutes = ms ~/ 60000;
-  if (minutes < 60) return AppStrings.runtimeMinutes(minutes);
-  final hours = minutes ~/ 60;
-  final rest = minutes % 60;
-  return AppStrings.runtimeHours(hours, rest);
-}
-
-IconData _typeIcon(DeviceType type) => switch (type) {
-      DeviceType.windows => Icons.desktop_windows_outlined,
-      DeviceType.android => Icons.smartphone_outlined,
-      DeviceType.unknown => Icons.devices_outlined,
-    };
 
 class DevicesPage extends StatelessWidget {
   final MeshRepository repository;
@@ -574,7 +527,7 @@ class _LocalDeviceCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(_typeIcon(repository.localType),
+              Icon(typeIcon(repository.localType),
                   color: online ? DSTheme.success : DSTheme.textSecondary),
               const SizedBox(width: 12),
               Expanded(
@@ -603,7 +556,7 @@ class _LocalDeviceCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Text(_deviceTypeLabel(repository.localType),
+                    Text(deviceTypeLabel(repository.localType),
                         style: theme.textTheme.labelSmall),
                   ],
                 ),
@@ -644,7 +597,7 @@ class _LocalMetricChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
-        '${metric.label ?? metric.key} ${_formatValue(metric.value)}$unit',
+        '${metric.label ?? metric.key} ${formatValue(metric.value)}$unit',
         style: theme.textTheme.labelSmall,
       ),
     );
@@ -695,8 +648,8 @@ class _PeerDeviceCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
                         peer.info.systemVersion.isEmpty
-                            ? _deviceTypeLabel(peer.info.type)
-                            : '${_deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
+                            ? deviceTypeLabel(peer.info.type)
+                            : '${deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
                         style: Theme.of(context).textTheme.labelSmall),
                   ],
                 ),
@@ -776,8 +729,6 @@ class _PendingPairingCard extends StatelessWidget {
   }
 }
 
-String _featureLabel(String feature) => featureLabel(feature);
-
 /// 对端能力只读标签：外设角色 + 特性标记，不提供开关。
 class _CapabilityChips extends StatelessWidget {
   final DeviceCapability? capability;
@@ -795,7 +746,7 @@ class _CapabilityChips extends StatelessWidget {
 
     final chips = <String>[
       for (final role in roles) peripheralRoleLabel(role),
-      for (final feature in features) _featureLabel(feature),
+      for (final feature in features) featureLabel(feature),
     ];
 
     return Wrap(
@@ -955,7 +906,7 @@ class FilesPage extends StatelessWidget {
                               Text(t.name,
                                   style:
                                       Theme.of(context).textTheme.titleMedium),
-                              Text(_transferStatusLabel(t.status),
+                              Text(transferStatusLabel(t.status),
                                   style:
                                       Theme.of(context).textTheme.labelSmall),
                             ],
@@ -1367,7 +1318,7 @@ class _PairingDialogState extends State<PairingDialog> {
                             children: [
                               Text(peer.info.displayName,
                                   style: theme.textTheme.titleMedium),
-                              Text(_deviceTypeLabel(peer.info.type),
+                              Text(deviceTypeLabel(peer.info.type),
                                   style: theme.textTheme.labelSmall),
                             ],
                           ),
@@ -1688,9 +1639,6 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
-String _quickActionKindLabel(QuickActionKind kind) =>
-    quickActionKindLabel(kind);
-
 /// 自定义快捷动作管理：列出现有动作（可删除）并提供新增表单。
 ///
 /// 动作仅保存在本机；是否真正执行取决于对端能力与权限，未落地命令在面板入口处已置灰。
@@ -1806,7 +1754,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                                 ],
                               ),
                             ),
-                            Text(_quickActionKindLabel(a.kind),
+                            Text(quickActionKindLabel(a.kind),
                                 style: theme.textTheme.labelSmall),
                             const SizedBox(width: 8),
                             IconButton(
@@ -1842,7 +1790,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                   for (final k in QuickActionKind.values)
                     DropdownMenuItem(
                       value: k,
-                      child: Text(_quickActionKindLabel(k)),
+                      child: Text(quickActionKindLabel(k)),
                     ),
                 ],
                 onChanged: (v) => setState(() => _kind = v ?? _kind),
