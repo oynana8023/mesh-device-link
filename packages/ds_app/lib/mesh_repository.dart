@@ -637,15 +637,14 @@ class MeshRepository extends ChangeNotifier {
     } else {
       _pairingGuard.recordFailure();
     }
-    final channel = _channel;
-    if (channel != null) {
-      final status = accepted ? PairingStatus.accepted : PairingStatus.declined;
-      channel.sendTo(
-        req.peerId,
-        MeshMessageKind.pairing,
-        req.copyWith(status: status).toJson(),
-      );
-    }
+    final status = accepted ? PairingStatus.accepted : PairingStatus.declined;
+    unawaited(_sendOutbound(
+      req.peerId,
+      MeshMessageKind.pairing,
+      req.copyWith(status: status).toJson(),
+      'pair.reply',
+      requireSession: false,
+    ));
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
       actorDeviceId: localDeviceId,
@@ -860,16 +859,21 @@ class MeshRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// 出站消息统一兜底：通道 / 会话不可达静默返回；发送异常记审计，
+  /// 出站消息统一兜底：通道不可达静默返回；发送异常记审计，
   /// 不向上抛未捕获错误，避免 Future 异常无声冒泡。
+  ///
+  /// [requireSession] 为 true 时要求对端已在会话表（周期遥测 / 状态推送）；
+  /// 配对回执、命令回执等接纳前上行，对端可能尚未纳入 peers，传 false 仅判通道存在。
   Future<void> _sendOutbound(
     String peerId,
     String kind,
     Object? payload,
-    String action,
-  ) async {
+    String action, {
+    bool requireSession = true,
+  }) async {
     final channel = _channel;
-    if (channel == null || _sessionOf(peerId) == null) return;
+    if (channel == null) return;
+    if (requireSession && _sessionOf(peerId) == null) return;
     try {
       await channel.sendTo(peerId, kind, payload);
     } catch (e) {
@@ -1275,8 +1279,7 @@ class MeshRepository extends ChangeNotifier {
     List<ProcessEntry> processes,
     List<BluetoothDevice> devices,
   ) async {
-    final channel = _channel;
-    if (channel == null || _peers.isEmpty) return;
+    if (_peers.isEmpty) return;
     final shareTelemetry = _settings.telemetryShare;
     final now = DateTime.now().millisecondsSinceEpoch;
     final telemetry = TelemetryPacket(
@@ -1295,15 +1298,17 @@ class MeshRepository extends ChangeNotifier {
       if (!peer.online) continue;
       final pid = peer.device.deviceId;
       if (shareTelemetry) {
-        await channel.sendTo(
-            pid, MeshMessageKind.telemetry, telemetry.toJson());
-        await channel.sendTo(pid, MeshMessageKind.processes, processPayload);
-        await channel.sendTo(pid, MeshMessageKind.bluetooth, bluetoothPayload);
+        await _sendOutbound(pid, MeshMessageKind.telemetry, telemetry.toJson(),
+            'telemetry.push');
+        await _sendOutbound(
+            pid, MeshMessageKind.processes, processPayload, 'processes.push');
+        await _sendOutbound(
+            pid, MeshMessageKind.bluetooth, bluetoothPayload, 'bluetooth.push');
       }
       final capability = _localCapability;
       if (capability != null) {
-        await channel.sendTo(
-            pid, MeshMessageKind.capability, capability.toJson());
+        await _sendOutbound(pid, MeshMessageKind.capability,
+            capability.toJson(), 'capability.push');
       }
     }
   }
@@ -1904,13 +1909,13 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _replyAck(String peerId, String requestId, CommandReceipt receipt) {
-    final channel = _channel;
-    if (channel == null) return;
-    channel.sendTo(
+    unawaited(_sendOutbound(
       peerId,
       MeshMessageKind.ack,
       buildAckPayload(requestId, receipt),
-    );
+      'cmd.ack',
+      requireSession: false,
+    ));
   }
 
   /// 回执 → 审计结果：成功记 success；权限拒绝记 denied；其余失败记 failed。
@@ -2306,7 +2311,7 @@ class MeshRepository extends ChangeNotifier {
       }
       final channel = _streamChannels[entry.key];
       if (channel != null) {
-        unawaited(channel.send(frame));
+        unawaited(channel.send(frame).catchError((_) => null));
         _recordStreamFrame(entry.key, frame.length);
       }
     }
@@ -2325,7 +2330,7 @@ class MeshRepository extends ChangeNotifier {
       }
       final channel = _streamChannels[entry.key];
       if (channel != null) {
-        unawaited(channel.send(frame));
+        unawaited(channel.send(frame).catchError((_) => null));
         _recordStreamFrame(entry.key, frame.length);
       }
     }

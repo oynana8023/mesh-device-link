@@ -896,6 +896,79 @@ void main() {
       expect(audit.errorCode, 'send-failed');
     });
 
+    test('配对回执投递异常记审计，不抛未捕获错误', () async {
+      final channel = RelayChannel(
+        deviceId: 'local',
+        sender: (_, __, ___) async => throw StateError('boom'),
+      );
+      final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      repo.submitPairingInvite(PairingRequest(
+        requestId: 'req-1',
+        peerId: 'peer-1',
+        displayName: '我的手机',
+        deviceType: DeviceType.android,
+        createdAt: now,
+      ));
+
+      repo.respondPairing('req-1', true);
+      await Future.delayed(const Duration(milliseconds: 20));
+
+      final audit = repo.audits.lastWhere((a) => a.action == 'pair.reply');
+      expect(audit.result, AuditResult.failed);
+      expect(audit.errorCode, 'send-failed');
+    });
+
+    test('命令回执 ack 投递异常记审计，不抛未捕获错误', () async {
+      final channel = RelayChannel(
+        deviceId: 'local',
+        sender: (_, __, ___) async => throw StateError('boom'),
+      );
+      final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      repo.handleInboxMessage({
+        'from': 'p1',
+        'kind': MeshMessageKind.command,
+        'payload': buildCommandPayload(DeviceCommand.ringPhone, {}, 'req-1'),
+      });
+      await Future.delayed(const Duration(milliseconds: 20));
+
+      final audit = repo.audits.firstWhere((a) => a.action == 'cmd.ack');
+      expect(audit.result, AuditResult.failed);
+      expect(audit.errorCode, 'send-failed');
+    });
+
+    test('周期遥测某对端投递失败不中断其余对端上报', () async {
+      final calls = <(String, String, Map<String, dynamic>)>[];
+      final channel = RelayChannel(
+        deviceId: 'local',
+        sender: (peerId, kind, payload) async {
+          if (peerId == 'p1') throw StateError('boom');
+          calls.add((peerId, kind, payload as Map<String, dynamic>));
+        },
+      );
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: channel,
+        localCollector: const _FakeCollector(),
+        capability: const DeviceCapability(),
+      );
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+      repo.upsertPeer(
+          PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+
+      repo.startLocalPolling(interval: const Duration(milliseconds: 20));
+      await Future.delayed(const Duration(milliseconds: 60));
+
+      final p2Kinds = calls.where((c) => c.$1 == 'p2').map((c) => c.$2).toSet();
+      expect(p2Kinds.contains(MeshMessageKind.telemetry), isTrue);
+      expect(p2Kinds.contains(MeshMessageKind.capability), isTrue);
+      repo.dispose();
+    });
+
     test('无会话时外发消息一律不投递', () async {
       final calls = <(String, String, Map<String, dynamic>)>[];
       final repo = buildRepo(const AppSettings(notifySync: true), calls);

@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 156、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -428,6 +428,14 @@
   - **出站消息兜底**：抽 `_sendOutbound` 统一兜底，剪贴板/通知/媒体/显示器/摘要 5 个上行方法发送失败记审计（`send-failed`）、不抛未捕获 Future 错误；补发送异常审计回归用例。
   - **启动期错误覆盖（评估结论，未落地）**：全局错误处理器当前在 `HomePage.initState` 挂载，runApp 前/首个 initState 前的早期异常无缓冲回写；早期错误收集→仓库就绪后回写链路改动面大、早期阶段原生 IO 少，列入阶段6 监控接入，本轮不强行加缓冲。
   - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 156、relay 24 全绿；format 0 changed。
+- **Cloud 出站兜底口径统一（本轮）**：
+  - **`_sendOutbound` 会话校验可选**：新增 `requireSession` 参数（默认 true）；配对回执、命令回执等接纳前上行对端可能尚未纳入 peers，传 false 仅判通道存在，避免回执被会话存在性闸门误拦。
+  - **配对回执兜底**：`respondPairing` 接受/拒绝回执由裸 `sendTo`（fire-and-forget、无 catch）改走 `_sendOutbound`（action `pair.reply`）；投递异常记 `send-failed` 审计，不抛未捕获 Future。
+  - **命令回执兜底**：`_replyAck` 的 ack 上行改走 `_sendOutbound`（action `cmd.ack`，`requireSession: false`）；异常记审计不冒泡。
+  - **周期上行逐对端隔离**：`_reportToPeers` 的 telemetry/processes/bluetooth/capability 四类上行由裸 `await channel.sendTo` 改走 `_sendOutbound`（action `telemetry.push`/`processes.push`/`bluetooth.push`/`capability.push`）；单对端失败被吞并记审计，不再中断整轮后续对端上报。
+  - **流帧发送兜底**：`handleNativeAudioFrame`/`handleNativeVideoFrame` 的 `channel.send(frame)` 加 `catchError((_) => null)`；断链后失败帧静默丢弃，不产生未捕获错误（帧流不记审计，避免高频刷屏）。
+  - 补 3 条回归：配对回执异常审计、命令回执 ack 异常审计、周期上行某对端失败不中断其余对端（p2 仍收到 telemetry/capability）。
+  - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159（+3）、relay 24 全绿；format 重排 2 文件后复检 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
