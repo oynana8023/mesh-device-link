@@ -6,6 +6,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 import 'l10n/app_strings.dart';
 import 'mesh_repository.dart';
 import 'pages/page_common.dart';
+import 'pages/shared_widgets.dart';
 import 'touchpad_screen.dart';
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
@@ -95,7 +96,7 @@ class OverviewPage extends StatelessWidget {
         ),
       SectionHeader(title: activeName),
       if (metrics.isEmpty)
-        _EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository))
+        EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository))
       else
         GridView.count(
           crossAxisCount: mainColumns,
@@ -194,7 +195,7 @@ class OverviewPage extends StatelessWidget {
     final sideChildren = <Widget>[
       const SectionHeader(title: AppStrings.sectionProcess),
       if (processes.isEmpty)
-        const _EmptyHint(text: AppStrings.emptyProcess)
+        const EmptyHint(text: AppStrings.emptyProcess)
       else
         ...processes.map((p) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -209,7 +210,7 @@ class OverviewPage extends StatelessWidget {
             )),
       const SectionHeader(title: AppStrings.sectionBluetooth),
       if (bluetooth.isEmpty)
-        const _EmptyHint(text: AppStrings.emptyBluetooth)
+        const EmptyHint(text: AppStrings.emptyBluetooth)
       else
         ...bluetooth.map((b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -217,7 +218,7 @@ class OverviewPage extends StatelessWidget {
             )),
       const SectionHeader(title: AppStrings.sectionDisplay),
       if (displays.isEmpty)
-        const _EmptyHint(text: AppStrings.emptyDisplay)
+        const EmptyHint(text: AppStrings.emptyDisplay)
       else
         ...displays.map((d) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -370,7 +371,7 @@ class _TrendSection extends StatelessWidget {
         .where((s) => s.points.isNotEmpty)
         .toList();
     if (series.isEmpty) {
-      return const _EmptyHint(text: AppStrings.emptyTrend);
+      return const EmptyHint(text: AppStrings.emptyTrend);
     }
     return Column(
       children: [
@@ -861,81 +862,6 @@ class _PeerReceiptLine extends StatelessWidget {
   }
 }
 
-class FilesPage extends StatelessWidget {
-  final MeshRepository repository;
-
-  const FilesPage({required this.repository});
-
-  @override
-  Widget build(BuildContext context) {
-    final peer = repository.selectedPeer;
-    final dir = peer == null ? null : repository.dirOf(peer.device.deviceId);
-    final transfers = repository.transfers;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionHeader(title: AppStrings.sectionDir),
-          if (dir == null || dir.entries.isEmpty)
-            const _EmptyHint(text: AppStrings.emptyDir)
-          else
-            ...dir.entries.map((e) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: FileBrowseTile(entry: e),
-                )),
-          const SectionHeader(title: AppStrings.sectionTransfer),
-          if (transfers.isEmpty)
-            const _EmptyHint(text: AppStrings.emptyTransfer)
-          else
-            ...transfers.map((t) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: GlassPanel(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.file_copy, color: DSTheme.primary),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(t.name,
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                              Text(transferStatusLabel(t.status),
-                                  style:
-                                      Theme.of(context).textTheme.labelSmall),
-                            ],
-                          ),
-                        ),
-                        if (t.progress != null)
-                          Text('${(t.progress! * 100).toStringAsFixed(0)}%',
-                              style: Theme.of(context).textTheme.bodyMedium),
-                      ],
-                    ),
-                  ),
-                )),
-          const SectionHeader(title: AppStrings.sectionClipboard),
-          if (repository.clipboard.isEmpty)
-            const _EmptyHint(text: AppStrings.emptyClipboard)
-          else
-            ...repository.clipboard.map((c) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: ClipboardTile(
-                    entry: c,
-                    sourceLabel: repository.displayNameOf(c.deviceId),
-                  ),
-                )),
-        ],
-      ),
-    );
-  }
-}
-
 class AlertsPage extends StatelessWidget {
   final MeshRepository repository;
 
@@ -970,7 +896,7 @@ class AlertsPage extends StatelessWidget {
           ],
           const SectionHeader(title: AppStrings.sectionAlert),
           if (alerts.isEmpty)
-            const _EmptyHint(text: AppStrings.emptyAlerts)
+            const EmptyHint(text: AppStrings.emptyAlerts)
           else
             ...alerts.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -1078,7 +1004,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 12),
         const SectionHeader(title: AppStrings.sectionAudit),
         if (audits.isEmpty)
-          const _EmptyHint(text: AppStrings.emptyAudit)
+          const EmptyHint(text: AppStrings.emptyAudit)
         else
           ...audits.map((e) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -1616,29 +1542,6 @@ String _telemetryEmptyHint(
       : AppStrings.telemetryNotReceived;
 }
 
-class _EmptyHint extends StatelessWidget {
-  final String text;
-
-  const _EmptyHint({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          const Icon(Icons.info_outline,
-              size: 18, color: DSTheme.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 自定义快捷动作管理：列出现有动作（可删除）并提供新增表单。
 ///
 /// 动作仅保存在本机；是否真正执行取决于对端能力与权限，未落地命令在面板入口处已置灰。
@@ -1728,7 +1631,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (actions.isEmpty)
-                const _EmptyHint(text: AppStrings.quickActionEmpty)
+                const EmptyHint(text: AppStrings.quickActionEmpty)
               else
                 ...actions.map((a) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),

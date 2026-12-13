@@ -5,6 +5,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 import 'l10n/app_strings.dart';
 import 'mesh_pages.dart';
 import 'mesh_repository.dart';
+import 'pages/files_page.dart';
 
 /// 双端复用的主页骨架：按 **平台 × 方向 × 宽度** 选择导航形态与布局。
 ///
