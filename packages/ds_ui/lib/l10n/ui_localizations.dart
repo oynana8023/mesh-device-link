@@ -159,7 +159,7 @@ class UiStringsDictionary {
       ChannelMode.lan =>
         _isEn ? 'LAN direct' : fallback.AppStrings.badgeLanDirect,
       ChannelMode.relay =>
-        _isEn ? 'Relay relay' : fallback.AppStrings.badgeRelayForward,
+        _isEn ? 'Relayed' : fallback.AppStrings.badgeRelayForward,
       ChannelMode.unknown =>
         _isEn ? 'Connected' : fallback.AppStrings.badgeConnected,
     };

@@ -268,6 +268,10 @@ class AppStringsDictionary {
   // ---- 概览页：分区与空态 ----
 
   String get fallbackName => _isEn ? 'Device' : AppStrings.fallbackName;
+  String runtimeMinutes(int minutes) =>
+      _isEn ? '$minutes min' : AppStrings.runtimeMinutes(minutes);
+  String runtimeHours(int hours, int rest) =>
+      _isEn ? '$hours h $rest m' : AppStrings.runtimeHours(hours, rest);
   String get sectionTrend => _isEn ? 'Trend' : AppStrings.sectionTrend;
   String get sectionMedia => _isEn ? 'Media' : AppStrings.sectionMedia;
   String get sectionProcess => _isEn ? 'Processes' : AppStrings.sectionProcess;

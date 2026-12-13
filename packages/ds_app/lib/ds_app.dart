@@ -10,6 +10,7 @@ export 'pages/alerts_page.dart';
 export 'pages/devices_page.dart';
 export 'pages/overview_page.dart';
 export 'pages/settings_page.dart';
+export 'pages/page_common.dart';
 export 'pages/relay_url_field.dart';
 export 'pages/pairing_dialog.dart';
 export 'pages/quick_action_dialog.dart';

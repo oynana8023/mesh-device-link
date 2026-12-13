@@ -58,4 +58,28 @@ void main() {
     expect(zh.kindOther, '其他');
     expect(en.kindOther, 'Other');
   });
+
+  test('运行时长模板：zh/en 分别取中文/英文，不残留静态中文', () {
+    final zh = AppStringsDictionary(AppLocale.zh);
+    final en = AppStringsDictionary(AppLocale.en);
+
+    expect(zh.runtimeMinutes(5), '运行 5 分钟');
+    expect(en.runtimeMinutes(5), '5 min');
+    expect(zh.runtimeHours(2, 10), '运行 2 小时 10 分');
+    expect(en.runtimeHours(2, 10), '2 h 10 m');
+    expect(en.runtimeMinutes(5), isNot(contains('运行')));
+    expect(en.runtimeHours(2, 10), isNot(contains('运行')));
+  });
+
+  test('formatUptime：不足 1 小时走分钟模板，否则走小时模板', () {
+    final zh = AppStringsDictionary(AppLocale.zh);
+    final en = AppStringsDictionary(AppLocale.en);
+
+    // 50 分钟
+    expect(formatUptime(50 * 60 * 1000, zh), '运行 50 分钟');
+    expect(formatUptime(50 * 60 * 1000, en), '50 min');
+    // 1 小时 10 分
+    expect(formatUptime((70 * 60) * 1000, zh), '运行 1 小时 10 分');
+    expect(formatUptime((70 * 60) * 1000, en), '1 h 10 m');
+  });
 }

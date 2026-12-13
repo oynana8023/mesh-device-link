@@ -57,7 +57,7 @@ void main() {
     expect(en.channelBadgeLabel(ChannelMode.lan, online: false), 'Offline');
     expect(en.channelBadgeLabel(ChannelMode.lan, online: true), 'LAN direct');
     expect(
-        en.channelBadgeLabel(ChannelMode.relay, online: true), 'Relay relay');
+        en.channelBadgeLabel(ChannelMode.relay, online: true), 'Relayed');
     expect(
         en.channelBadgeLabel(ChannelMode.unknown, online: true), 'Connected');
   });

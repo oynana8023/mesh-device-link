@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 161、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -445,6 +445,11 @@
   - **持久化复核**：令牌经 SecretStore 剥离出普通设置 JSON，读失败回落默认、脏条目跳过、设备 ID UUID v4 安全随机；加密后端（Keystore/DPAPI）仍阻塞原生。
   - **UI 禁用态复核**：全库仅 `autoStart` 一处 `onChanged: null` 禁用开关，副标题「暂未接入」明示未支持，无假可点入口；登记为 F-07 未落地占位。
   - 结论：云端纯 Dart/Node/文档加固已到收口边界；剩余项全部阻塞原生/真机/双端联调（见 G 组）。基线维持：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159、relay 24。
+- **A1 英文文案字典补全（本轮）**：
+  - **ds_ui 徽标去重复**：ChannelMode.relay 英文徽标由 `Relay relay`（重复啰嗦）改为 `Relayed`；对应 widget 字典断言同步更新。
+  - **运行时长模板迁入字典**：`runtimeMinutes`/`runtimeHours` 原静态层文案含中文「运行」，切英文会漏译；迁入 `AppStringsDictionary`（zh 沿用现有中文，en 给 `$min min` / `$h h $m m`），`formatUptime` 改为接收字典参数，概览页调用点传入 strings；`page_common.dart` 纳入 `ds_app.dart` 公开导出。
+  - **语言无关项保留静态层**：`manualConnectHint`/`relayUrlHint`（IP:端口示例）、`idEllipsis`（ID 截断）不依赖语言，保留静态层，不强行字典化。
+  - 补字典模板与 `formatUptime` 中英/走分钟/走小时断言 2 组。验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 161（+2）、relay 24 全绿；format 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

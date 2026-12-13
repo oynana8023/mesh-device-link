@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import '../l10n/app_strings.dart';
+import '../l10n/app_localizations.dart';
 
 /// 指标键 → 图标（概览指标卡 / 趋势曲线共用）。
 IconData metricIcon(String key) {
@@ -34,12 +34,12 @@ String formatValue(double value) => value.truncateToDouble() == value
     : value.toStringAsFixed(1);
 
 /// 运行时长（毫秒）→ 可读文案；不足 1 小时按分钟，否则按小时 + 分。
-String formatUptime(int ms) {
+String formatUptime(int ms, AppStringsDictionary strings) {
   final minutes = ms ~/ 60000;
-  if (minutes < 60) return AppStrings.runtimeMinutes(minutes);
+  if (minutes < 60) return strings.runtimeMinutes(minutes);
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
-  return AppStrings.runtimeHours(hours, rest);
+  return strings.runtimeHours(hours, rest);
 }
 
 /// 设备类型 → 列表图标。

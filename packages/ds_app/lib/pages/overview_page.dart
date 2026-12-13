@@ -84,7 +84,7 @@ class OverviewPage extends StatelessWidget {
               ),
               const Spacer(),
               if (summary != null)
-                _SummaryChip(text: formatUptime(summary.uptimeMs)),
+                _SummaryChip(text: formatUptime(summary.uptimeMs, strings)),
             ],
           ),
         ),
