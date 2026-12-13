@@ -352,7 +352,10 @@
   - **未落地/待跟进（F-03.7 剩余边界）**：① 纯枚举/类型/状态标签顶层函数（`pairingStatusLabel/deviceTypeLabel/quickActionKindLabel/transferStatusLabel/featureLabel/bluetoothKindLabel`）与语言无关示例地址、ID 截断、时长模板仍保留静态，不迁；② 英文覆盖已随 F-03.8 补到视图 + 仓库层键，Global 组件文案与真机双语言即时切换表现待 G 组真机回归核对。
 
 - **F-03.8（仓库层文案接入字典 · 英文覆盖补齐）**：`mesh_repository.dart` 内 46 处静态 `AppStrings.xxx` 改走实例字典 `_dict`（`AppStringsDictionary`，按 `_settings.language` 取 zh/en；跟随系统 `''` 在仓库侧固定中文，避免无 locale 测试环境回落不确定语言），仓库层不再依赖 BuildContext。字典补齐仓库层 27 个常量（链路断开/配对锁定/权限、告警阈值、链路诊断、命令回执兜底、卸载/外设）与 16 个带参模板（监听启动失败、手动直连、接受/拒绝邀请、无通道邀请、本机采集失败、中继链路异常、发现运行/启动失败、权限说明、未知信令、权限拒绝、命令不可达/通道未连/执行异常）英文翻译。告警规则由静态字段改为实例方法 `_defaultAlertRules()`，以在实例方法体内访问 `_dict`（静态初始化器与字段初始化器均不可访问实例成员）；对应 `const DiagnosticIssue` 包裹去掉 const。新增 `repository_l10n_test.dart`：同一路径离线对端，默认 zh 断言中文诊断文案、`language: 'en'` 断言英文文案，验证仓库层文案随语言真实切换、无残留静态中文。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 148 全绿；relay 17；format 重排后复检 0 issue。
-  - **未落地/待跟进（F-03.8 剩余）**：① 字典英文为人工确定翻译，未覆盖项回落中文，后续随文案新增同步补全；② 真机双语言文案即时切换、Global 组件双语言表现云端无法复现，待 G 组真机回归；③ 枚举/类型/状态标签顶层函数目前仅返回中文，若需英文标签需后续按 context/字典扩展，暂保留静态。
+  - **未落地/待跟进（F-03.8 剩余）**：① 字典英文为人工确定翻译，未覆盖项回落中文，后续随文案新增同步补全；② 真机双语言文案即时切换、Global 组件双语言表现云端无法复现，待 G 组真机回归。
+
+- **F-03.9（枚举/类型/状态标签函数字典化）**：6 个标签映射迁入 `AppStringsDictionary`：`deviceTypeLabel`（设备类型）、`bluetoothKindLabel`（蓝牙类型）、`transferStatusLabel`（传输状态）、`quickActionKindLabel`（快捷动作类型）、`pairingStatusLabel`（配对状态）、`featureLabel`（特性标识，未覆盖原样返回）。视图调用点全部由顶层函数改为 `strings.<label>`：概览蓝牙行、设备页本机/对端/能力标签、配对对话框状态与类型、文件页传输状态、快捷动作框类型；对应移除 4 个视图文件未再使用的 `app_strings` import。字典方法内按 `_isEn` 直接给中英双份标签，不再委托同名顶层函数（避免递归）；`app_strings.dart` 顶层函数与 `app_strings_test.dart` 中文断言保留，作为静态中文兜底。`repository_l10n_test.dart` 新增字典标签映射用例，断言 zh/en 各标签与 `featureLabel` 未覆盖标识原样回落。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 149 全绿；relay 17；format 0 changed。
+  - **未落地/待跟进（F-03.9 剩余）**：① ds_ui 层 `peripheralRoleLabel`（外设角色标签）仍为顶层中文函数，未接入字典，待 ds_ui 包后续本地化；② 真机双语言标签表现待 G 组回归核对。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
