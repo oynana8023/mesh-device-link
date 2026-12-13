@@ -329,6 +329,11 @@
   3. **外设桥接**（`_peripheralControllers`/`_streamChannels`/`_sinkBridgeSubs`/`_streamSamples`）：与会话生命周期、流帧采样与订阅释放（RES-01）耦合；
   4. **快捷动作**（`_quickActions`）：与 SettingsStore 持久化双向耦合（启动加载、变更保存）。
   抽离前置：先稳定通道/会话抽象，并在真机核对会话增删、命令在途、外设串流释放行为后再下沉。
+- **ARC-02（mesh_pages.dart 组件分批拆分，进行中）**：现状 `mesh_pages.dart` 1970 行、27 个 widget、13 个文件级辅助函数，五个页面（Overview/Devices/Files/Alerts/Settings）+ 三个对话框（PairingDialog/QuickActionEditorDialog/RelayUrlField）+ 私有小组件同文件，页面间经共享小组件与函数耦合。分批目标：
+  1. **归集层**：共享辅助函数（指标图标/配色/取值格式化、遥测映射、运行时长、设备类型/特性/快捷动作标签、外设分区与方向、空态提示）移入 `pages/page_common.dart`；跨页面复用小组件（空态 `_EmptyHint`、链路横幅 `_LinkBanner`、设备切换条 `_DeviceSwitchBar`、蓝牙行 `_BluetoothRow`）移入 `pages/shared_widgets.dart`。
+  2. **逐页抽离**：按依赖从简到繁——FilesPage（无对话框）→ AlertsPage → DevicesPage → OverviewPage（含外设分区/触摸板/快捷动作）→ SettingsPage；对话框各自独立成文件。页面文件只 import 归集层，避免反向循环引用。
+  3. **验收**：每批 `flutter analyze` 0 issue、`flutter test` 全绿；拆分不改变任何可见文案与交互；跨页面复用件归属以引用次数为准，不臆测。
+  - **前置/风险**：当前无真机与构建产物兜底，高耦合页（Overview/Settings）抽离须在归集层稳定、且 widget 测试覆盖页面空态/选中态后再下沉；若发现页面状态与仓库订阅强交织，先补状态边界再拆组件，不强拆。
 - **F-03.4（多语言 delegates 骨架，本轮落地）**：新增 `l10n/app_localizations.dart`：`AppLocale`（zh/en，`resolve` 未识别回落中文）、`AppStringsDictionary`（中文委托既有静态 `AppStrings`，英文仅覆盖导航/按钮/连接态/通用分组等确定可译项，未覆盖回落中文，不填占位）、`AppLocalizations.of/maybeOf`、自实现 `AppLocalizationsDelegate`；聚合常量 `appLocalizationDelegates` 复用 material_ui 的 `GlobalMaterialLocalizations.delegates`（Cupertino/Material/Widgets）。双端 `MaterialApp` 挂 `appLocalizationDelegates` + `supportedLocales`。补 5 条单测（resolve 映射、delegate 支持域、字典取值、语言切换文案随动 widget 测试），ds_app 140 → 145。
   - **未落地/待跟进**：既有视图仍调静态 `AppStrings.xxx`，逐屏迁移到 `AppLocalizations.of(context)` 取值留待后续；英文为最小可切换集，其余文案待补全；`AppSettings` 尚未存语言偏好，当前跟随系统 locale，设置项与手动切换留后续；Global 组件文案在真机/出包双语言下的加载表现需真机核对（G 组）。
 
