@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import 'l10n/app_strings.dart';
-import 'mesh_repository.dart';
-import 'pages/shared_widgets.dart';
-import 'pages/relay_url_field.dart';
+import '../l10n/app_strings.dart';
+import '../mesh_repository.dart';
+import 'shared_widgets.dart';
+import 'relay_url_field.dart';
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
 String _auditDeviceLabel(MeshRepository repo, String deviceId) {
@@ -15,6 +15,7 @@ String _auditDeviceLabel(MeshRepository repo, String deviceId) {
   return deviceId.length <= 8 ? deviceId : AppStrings.idEllipsis(deviceId);
 }
 
+/// 设置页：通用开关、中继服务配置、卸载（回执提示）与审计记录。
 class SettingsPage extends StatelessWidget {
   final MeshRepository repository;
 
@@ -141,8 +142,9 @@ class SettingsPage extends StatelessWidget {
               if (!receipt.success) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                      content: Text(
-                          receipt.message ?? AppStrings.uninstallUnavailable)),
+                    content: Text(
+                        receipt.message ?? AppStrings.uninstallUnavailable),
+                  ),
                 );
               }
             },
