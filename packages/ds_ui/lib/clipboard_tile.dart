@@ -3,7 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 跨设备剪贴板条目行。
 class ClipboardTile extends StatelessWidget {
@@ -37,7 +37,9 @@ class ClipboardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final body = entry.preview ?? entry.text ?? AppStrings.clipboardImage;
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
+    final body = entry.preview ?? entry.text ?? strings.clipboardImage;
 
     return GlassPanel(
       onTap: onTap,

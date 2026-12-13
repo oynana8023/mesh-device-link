@@ -3,7 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 媒体控制条：曲目信息 + 上一首 / 播放暂停 / 下一首 / 静音。
 ///
@@ -31,6 +31,8 @@ class MediaControlBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final playing = state?.playing ?? false;
 
     return GlassPanel(
@@ -43,14 +45,14 @@ class MediaControlBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  state?.title ?? AppStrings.mediaTitleEmpty,
+                  state?.title ?? strings.mediaTitleEmpty,
                   style: theme.textTheme.titleMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  state?.artist ?? AppStrings.mediaArtistEmpty,
+                  state?.artist ?? strings.mediaArtistEmpty,
                   style: theme.textTheme.labelSmall,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -61,14 +63,14 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_previous,
-            tooltip: AppStrings.mediaPrev,
+            tooltip: strings.mediaPrev,
             onTap: onPrev,
             enabled: state?.hasPrevious ?? false,
           ),
           const SizedBox(width: 8),
           _RoundButton(
             icon: playing ? Icons.pause : Icons.play_arrow,
-            tooltip: playing ? AppStrings.mediaPause : AppStrings.mediaPlay,
+            tooltip: playing ? strings.mediaPause : strings.mediaPlay,
             primary: true,
             busy: busy,
             onTap: onPlayPause,
@@ -76,7 +78,7 @@ class MediaControlBar extends StatelessWidget {
           const SizedBox(width: 8),
           _RoundButton(
             icon: Icons.skip_next,
-            tooltip: AppStrings.mediaNext,
+            tooltip: strings.mediaNext,
             onTap: onNext,
             enabled: state?.hasNext ?? false,
           ),
@@ -84,8 +86,8 @@ class MediaControlBar extends StatelessWidget {
           _RoundButton(
             icon: (state?.muted ?? false) ? Icons.volume_off : Icons.volume_up,
             tooltip: (state?.muted ?? false)
-                ? AppStrings.mediaUnmute
-                : AppStrings.mediaMute,
+                ? strings.mediaUnmute
+                : strings.mediaMute,
             onTap: onMute,
           ),
         ],

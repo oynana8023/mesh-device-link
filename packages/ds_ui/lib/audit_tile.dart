@@ -3,7 +3,6 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
 import 'l10n/ui_localizations.dart';
 
 /// 操作审计条目（只读）：动作、结果徽标、发起 / 被控、时间与通道。
@@ -49,13 +48,11 @@ class AuditTile extends StatelessWidget {
       if (target.isNotEmpty) target,
       if (time.isNotEmpty) time,
       if (entry.channel != 'unknown' && entry.channel.isNotEmpty)
-        entry.channel == 'lan'
-            ? AppStrings.channelLan
-            : AppStrings.channelRelay,
+        entry.channel == 'lan' ? strings.channelLan : strings.channelRelay,
     ];
     final detail = <String>[
       if (entry.errorCode != null && entry.errorCode!.isNotEmpty)
-        '${AppStrings.errorPrefix}${entry.errorCode}',
+        '${strings.errorPrefix}${entry.errorCode}',
       if (entry.summary != null && entry.summary!.isNotEmpty) entry.summary!,
     ];
 

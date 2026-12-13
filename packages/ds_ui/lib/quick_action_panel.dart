@@ -3,7 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 常用预设组合键，供一键下发。
 class PresetShortcut {
@@ -14,21 +14,22 @@ class PresetShortcut {
   const PresetShortcut(this.label, this.chord, this.icon);
 }
 
-/// 预设快捷键集合（锁屏 / 显示桌面 / 切窗口 / 复制 / 粘贴 / 任务管理器）。
-const List<PresetShortcut> presetShortcuts = [
-  PresetShortcut(AppStrings.presetLock, ShortcutChord(meta: true, key: 'l'),
-      Icons.lock_outline),
-  PresetShortcut(AppStrings.presetShowDesktop,
-      ShortcutChord(meta: true, key: 'd'), Icons.desktop_mac_outlined),
-  PresetShortcut(AppStrings.presetSwitchWindow,
-      ShortcutChord(alt: true, key: 'tab'), Icons.swap_horiz),
-  PresetShortcut(AppStrings.presetCopy, ShortcutChord(ctrl: true, key: 'c'),
-      Icons.content_copy),
-  PresetShortcut(AppStrings.presetPaste, ShortcutChord(ctrl: true, key: 'v'),
-      Icons.content_paste),
-  PresetShortcut(AppStrings.presetTaskManager,
-      ShortcutChord(ctrl: true, shift: true, key: 'esc'), Icons.speed),
-];
+/// 预设快捷键集合（锁屏 / 显示桌面 / 切窗口 / 复制 / 粘贴 / 任务管理器），
+/// 标签按当前语言字典在 build 期生成。
+List<PresetShortcut> presetShortcuts(UiStringsDictionary strings) => [
+      PresetShortcut(strings.presetLock, ShortcutChord(meta: true, key: 'l'),
+          Icons.lock_outline),
+      PresetShortcut(strings.presetShowDesktop,
+          ShortcutChord(meta: true, key: 'd'), Icons.desktop_mac_outlined),
+      PresetShortcut(strings.presetSwitchWindow,
+          ShortcutChord(alt: true, key: 'tab'), Icons.swap_horiz),
+      PresetShortcut(strings.presetCopy, ShortcutChord(ctrl: true, key: 'c'),
+          Icons.content_copy),
+      PresetShortcut(strings.presetPaste, ShortcutChord(ctrl: true, key: 'v'),
+          Icons.content_paste),
+      PresetShortcut(strings.presetTaskManager,
+          ShortcutChord(ctrl: true, shift: true, key: 'esc'), Icons.speed),
+    ];
 
 /// 快捷键 + 自定义动作面板：网格按钮，点击分别回传组合键或快捷动作。
 class QuickActionPanel extends StatelessWidget {
@@ -45,6 +46,9 @@ class QuickActionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
+    final presets = presetShortcuts(strings);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -52,7 +56,7 @@ class QuickActionPanel extends StatelessWidget {
           spacing: 10,
           runSpacing: 10,
           children: [
-            for (final preset in presetShortcuts)
+            for (final preset in presets)
               _ActionButton(
                 label: preset.label,
                 icon: preset.icon,

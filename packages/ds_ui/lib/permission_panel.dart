@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
-import 'l10n/app_strings.dart';
 import 'l10n/ui_localizations.dart';
 import 'glass_panel.dart';
 
@@ -42,10 +41,12 @@ class PermissionPanel extends StatelessWidget {
   }
 
   void _confirm(BuildContext context, PermissionLevel level) {
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(AppStrings.confirmTitle(level.label)),
+        title: Text(strings.confirmTitle(level.label)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -53,7 +54,7 @@ class PermissionPanel extends StatelessWidget {
             Text(level.description),
             const SizedBox(height: 8),
             Text(
-              _riskHint(level),
+              _riskHint(level, strings),
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: DSTheme.danger,
                   ),
@@ -63,24 +64,25 @@ class PermissionPanel extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text(AppStrings.cancel),
+            child: Text(strings.cancel),
           ),
           TextButton(
             onPressed: () {
               Navigator.of(context).pop();
               onApplyLevel(level);
             },
-            child: const Text(AppStrings.confirmAuthorize),
+            child: Text(strings.confirmAuthorize),
           ),
         ],
       ),
     );
   }
 
-  String _riskHint(PermissionLevel level) => switch (level) {
-        PermissionLevel.basic => AppStrings.riskBasic,
-        PermissionLevel.standard => AppStrings.riskStandard,
-        PermissionLevel.full => AppStrings.riskFull,
+  String _riskHint(PermissionLevel level, UiStringsDictionary strings) =>
+      switch (level) {
+        PermissionLevel.basic => strings.riskBasic,
+        PermissionLevel.standard => strings.riskStandard,
+        PermissionLevel.full => strings.riskFull,
       };
 }
 
@@ -169,7 +171,7 @@ class _GrantedGroups extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${entry.key.label}${AppStrings.grantedSuffix}',
+                  '${entry.key.label}${strings.grantedSuffix}',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
                 const SizedBox(height: 4),

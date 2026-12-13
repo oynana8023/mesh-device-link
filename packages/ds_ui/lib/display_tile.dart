@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 import 'app_theme.dart';
 import 'glass_panel.dart';
 
@@ -14,9 +14,11 @@ class DisplayTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final resolution = display.widthPx > 0 && display.heightPx > 0
         ? '${display.widthPx} × ${display.heightPx}'
-        : AppStrings.unknownResolution;
+        : strings.unknownResolution;
     final brightness = display.brightnessPercent;
 
     return GlassPanel(
@@ -44,7 +46,7 @@ class DisplayTile extends StatelessWidget {
                     Flexible(
                       child: Text(
                         display.name.isEmpty
-                            ? AppStrings.unnamedDisplay
+                            ? strings.unnamedDisplay
                             : display.name,
                         style: theme.textTheme.titleMedium,
                         overflow: TextOverflow.ellipsis,
@@ -59,7 +61,7 @@ class DisplayTile extends StatelessWidget {
                           color: DSTheme.mint.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text(AppStrings.primaryTag,
+                        child: Text(strings.primaryTag,
                             style: theme.textTheme.labelSmall
                                 ?.copyWith(color: DSTheme.mint)),
                       ),
@@ -73,7 +75,7 @@ class DisplayTile extends StatelessWidget {
           ),
           if (brightness != null)
             Text(
-              AppStrings.brightnessLabel(brightness.toStringAsFixed(0)),
+              strings.brightnessLabel(brightness.toStringAsFixed(0)),
               style: theme.textTheme.bodyMedium,
             ),
         ],

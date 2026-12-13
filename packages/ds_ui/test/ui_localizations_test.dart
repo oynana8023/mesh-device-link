@@ -61,4 +61,70 @@ void main() {
     expect(
         en.channelBadgeLabel(ChannelMode.unknown, online: true), 'Connected');
   });
+
+  test('通用/状态/媒体/显示器/文件/预设常量：zh 非空、en 给出英文且不同', () {
+    const zh = UiStringsDictionary(UiLocale.zh);
+    const en = UiStringsDictionary(UiLocale.en);
+    final zhGetters = <String Function(UiStringsDictionary)>[
+      (s) => s.cancel,
+      (s) => s.accept,
+      (s) => s.decline,
+      (s) => s.confirmAuthorize,
+      (s) => s.grantedSuffix,
+      (s) => s.riskBasic,
+      (s) => s.riskStandard,
+      (s) => s.riskFull,
+      (s) => s.statusNegotiating,
+      (s) => s.statusOnline,
+      (s) => s.statusHealthy,
+      (s) => s.statusReconnecting,
+      (s) => s.statusStopped,
+      (s) => s.statusError,
+      (s) => s.statusAvailable,
+      (s) => s.statusUnsupported,
+      (s) => s.pendingSubtitle,
+      (s) => s.unknownResolution,
+      (s) => s.unnamedDisplay,
+      (s) => s.primaryTag,
+      (s) => s.insufficientData,
+      (s) => s.mediaTitleEmpty,
+      (s) => s.mediaArtistEmpty,
+      (s) => s.mediaPrev,
+      (s) => s.mediaPlay,
+      (s) => s.mediaPause,
+      (s) => s.mediaNext,
+      (s) => s.mediaMute,
+      (s) => s.mediaUnmute,
+      (s) => s.dirLabel,
+      (s) => s.clipboardImage,
+      (s) => s.kindOther,
+      (s) => s.presetLock,
+      (s) => s.presetShowDesktop,
+      (s) => s.presetSwitchWindow,
+      (s) => s.presetCopy,
+      (s) => s.presetPaste,
+      (s) => s.presetTaskManager,
+      (s) => s.channelLan,
+      (s) => s.channelRelay,
+      (s) => s.errorPrefix,
+    ];
+    for (final g in zhGetters) {
+      expect(g(zh).trim(), isNot(isEmpty), reason: '中文文案不应为空');
+      expect(g(en).trim(), isNot(isEmpty), reason: '英文文案不应为空');
+      expect(g(en), isNot(g(zh)), reason: '英文应区别于中文');
+    }
+  });
+
+  test('模板文案按参数拼接正确（zh/en）', () {
+    const zh = UiStringsDictionary(UiLocale.zh);
+    const en = UiStringsDictionary(UiLocale.en);
+    expect(zh.jitterLabel('12'), '抖动 12 ms');
+    expect(en.jitterLabel('12'), 'Jitter 12 ms');
+    expect(zh.packetLossLabel('3.5'), '丢包 3.5%');
+    expect(en.packetLossLabel('3.5'), 'Packet loss 3.5%');
+    expect(zh.brightnessLabel('80'), '80% 亮度');
+    expect(en.brightnessLabel('80'), '80% brightness');
+    expect(zh.confirmTitle('二级'), '授予「二级」？');
+    expect(en.confirmTitle('Standard'), 'Grant "Standard"?');
+  });
 }

@@ -3,7 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 文件 / 目录浏览条目（只读互访）。
 class FileBrowseTile extends StatelessWidget {
@@ -34,9 +34,11 @@ class FileBrowseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final icon = entry.isDir ? Icons.folder : _iconForMime(entry.mimeType);
     final subtitle =
-        entry.isDir ? AppStrings.dirLabel : _formatTime(entry.modifiedAt);
+        entry.isDir ? strings.dirLabel : _formatTime(entry.modifiedAt);
 
     return GlassPanel(
       onTap: onTap,

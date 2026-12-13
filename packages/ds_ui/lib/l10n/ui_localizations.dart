@@ -164,6 +164,120 @@ class UiStringsDictionary {
         _isEn ? 'Connected' : fallback.AppStrings.badgeConnected,
     };
   }
+
+  // ---- 通道 / 错误前缀 ----
+
+  String get channelLan => _isEn ? 'LAN' : fallback.AppStrings.channelLan;
+  String get channelRelay => _isEn ? 'Relay' : fallback.AppStrings.channelRelay;
+  String get errorPrefix => _isEn ? 'Error: ' : fallback.AppStrings.errorPrefix;
+
+  // ---- 通用按钮 ----
+
+  String get cancel => _isEn ? 'Cancel' : fallback.AppStrings.cancel;
+  String get accept => _isEn ? 'Accept' : fallback.AppStrings.accept;
+  String get decline => _isEn ? 'Decline' : fallback.AppStrings.decline;
+  String get confirmAuthorize =>
+      _isEn ? 'Confirm authorize' : fallback.AppStrings.confirmAuthorize;
+
+  /// 授予「{level}」？
+  String confirmTitle(String level) =>
+      _isEn ? 'Grant "$level"?' : fallback.AppStrings.confirmTitle(level);
+
+  String get grantedSuffix =>
+      _isEn ? ' · granted' : fallback.AppStrings.grantedSuffix;
+
+  // ---- 权限风险提示 ----
+
+  String get riskBasic =>
+      _isEn ? 'Grants no control capability.' : fallback.AppStrings.riskBasic;
+  String get riskStandard => _isEn
+      ? 'No camera, peripheral, lock/logoff, input or process control.'
+      : fallback.AppStrings.riskStandard;
+  String get riskFull => _isEn
+      ? 'Grants power, session, input, process, peripheral, camera, clipboard and notification access; remote shutdown stays prohibited.'
+      : fallback.AppStrings.riskFull;
+
+  // ---- 外设会话状态 ----
+
+  String get statusNegotiating =>
+      _isEn ? 'Negotiating…' : fallback.AppStrings.statusNegotiating;
+  String get statusOnline =>
+      _isEn ? 'Online' : fallback.AppStrings.statusOnline;
+  String get statusHealthy =>
+      _isEn ? 'Link healthy' : fallback.AppStrings.statusHealthy;
+  String get statusReconnecting =>
+      _isEn ? 'Reconnecting…' : fallback.AppStrings.statusReconnecting;
+  String get statusStopped =>
+      _isEn ? 'Stopped' : fallback.AppStrings.statusStopped;
+  String get statusError =>
+      _isEn ? 'Session error' : fallback.AppStrings.statusError;
+  String get statusAvailable =>
+      _isEn ? 'Available' : fallback.AppStrings.statusAvailable;
+  String get statusUnsupported =>
+      _isEn ? 'Not supported' : fallback.AppStrings.statusUnsupported;
+
+  /// 入站会话等待本地决策副标题。
+  String get pendingSubtitle => _isEn
+      ? 'Peer request pending decision'
+      : fallback.AppStrings.pendingSubtitle;
+
+  /// 抖动摘要：抖动 {ms} ms。
+  String jitterLabel(String ms) =>
+      _isEn ? 'Jitter $ms ms' : fallback.AppStrings.jitterLabel(ms);
+
+  /// 丢包摘要：丢包 {pct}%。
+  String packetLossLabel(String pct) =>
+      _isEn ? 'Packet loss $pct%' : fallback.AppStrings.packetLossLabel(pct);
+
+  // ---- 显示器 ----
+
+  String get unknownResolution =>
+      _isEn ? 'Unknown resolution' : fallback.AppStrings.unknownResolution;
+  String get unnamedDisplay =>
+      _isEn ? 'Display' : fallback.AppStrings.unnamedDisplay;
+  String get primaryTag => _isEn ? 'Primary' : fallback.AppStrings.primaryTag;
+
+  /// 亮度：{pct}% 亮度。
+  String brightnessLabel(String pct) =>
+      _isEn ? '$pct% brightness' : fallback.AppStrings.brightnessLabel(pct);
+
+  // ---- 趋势曲线 ----
+
+  String get insufficientData =>
+      _isEn ? 'Not enough data' : fallback.AppStrings.insufficientData;
+
+  // ---- 媒体控制条 ----
+
+  String get mediaTitleEmpty =>
+      _isEn ? 'Nothing playing' : fallback.AppStrings.mediaTitleEmpty;
+  String get mediaArtistEmpty => _isEn
+      ? 'Media session not connected'
+      : fallback.AppStrings.mediaArtistEmpty;
+  String get mediaPrev => _isEn ? 'Previous' : fallback.AppStrings.mediaPrev;
+  String get mediaPlay => _isEn ? 'Play' : fallback.AppStrings.mediaPlay;
+  String get mediaPause => _isEn ? 'Pause' : fallback.AppStrings.mediaPause;
+  String get mediaNext => _isEn ? 'Next' : fallback.AppStrings.mediaNext;
+  String get mediaMute => _isEn ? 'Mute' : fallback.AppStrings.mediaMute;
+  String get mediaUnmute => _isEn ? 'Unmute' : fallback.AppStrings.mediaUnmute;
+
+  // ---- 文件 / 剪贴板 ----
+
+  String get dirLabel => _isEn ? 'Folder' : fallback.AppStrings.dirLabel;
+  String get clipboardImage =>
+      _isEn ? '(image)' : fallback.AppStrings.clipboardImage;
+  String get kindOther => _isEn ? 'Other' : fallback.AppStrings.kindOther;
+
+  // ---- 预设快捷键 ----
+
+  String get presetLock => _isEn ? 'Lock' : fallback.AppStrings.presetLock;
+  String get presetShowDesktop =>
+      _isEn ? 'Show desktop' : fallback.AppStrings.presetShowDesktop;
+  String get presetSwitchWindow =>
+      _isEn ? 'Switch window' : fallback.AppStrings.presetSwitchWindow;
+  String get presetCopy => _isEn ? 'Copy' : fallback.AppStrings.presetCopy;
+  String get presetPaste => _isEn ? 'Paste' : fallback.AppStrings.presetPaste;
+  String get presetTaskManager =>
+      _isEn ? 'Task manager' : fallback.AppStrings.presetTaskManager;
 }
 
 /// 组件经 `UiLocalizations.of(context).strings.<label>` 取值；delegate 负责

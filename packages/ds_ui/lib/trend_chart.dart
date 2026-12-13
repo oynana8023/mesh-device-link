@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 import 'app_theme.dart';
 
 /// 迷你趋势折线：把短时历史样本绘成柔和折线 + 底部淡渐变填充。
@@ -26,12 +26,14 @@ class TrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final lineColor = color ?? DSTheme.primary;
     if (values.length < 2) {
       return SizedBox(
         height: height,
         child: Center(
-          child: Text(AppStrings.insufficientData,
+          child: Text(strings.insufficientData,
               style: Theme.of(context).textTheme.labelSmall),
         ),
       );

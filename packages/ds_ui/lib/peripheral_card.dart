@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
-import 'l10n/app_strings.dart';
 import 'l10n/ui_localizations.dart';
 import 'app_theme.dart';
 import 'ds_toggle.dart';
@@ -56,34 +55,34 @@ class PeripheralCard extends StatelessWidget {
   });
 
   /// 状态副标题与配色。
-  (String, Color?) _status(ThemeData theme) {
+  (String, Color?) _status(ThemeData theme, UiStringsDictionary strings) {
     switch (state) {
       case PeripheralStreamState.negotiating:
-        return (AppStrings.statusNegotiating, DSTheme.warning);
+        return (strings.statusNegotiating, DSTheme.warning);
       case PeripheralStreamState.active:
         return (
-          quality == null ? AppStrings.statusOnline : AppStrings.statusHealthy,
+          quality == null ? strings.statusOnline : strings.statusHealthy,
           DSTheme.mint
         );
       case PeripheralStreamState.reconnecting:
-        return (AppStrings.statusReconnecting, DSTheme.warning);
+        return (strings.statusReconnecting, DSTheme.warning);
       case PeripheralStreamState.stopped:
-        return (AppStrings.statusStopped, DSTheme.textSecondary);
+        return (strings.statusStopped, DSTheme.textSecondary);
       case PeripheralStreamState.error:
-        return (errorMessage ?? AppStrings.statusError, DSTheme.danger);
+        return (errorMessage ?? strings.statusError, DSTheme.danger);
       case PeripheralStreamState.idle:
       case null:
         return (
           available
-              ? AppStrings.statusAvailable
-              : (disabledHint ?? AppStrings.statusUnsupported),
+              ? strings.statusAvailable
+              : (disabledHint ?? strings.statusUnsupported),
           DSTheme.textSecondary
         );
     }
   }
 
   /// 质量摘要行：帧率 / 码率 / 抖动 / 丢包，按观感分级着色。
-  Widget? _qualityLine() {
+  Widget? _qualityLine(UiStringsDictionary strings) {
     final q = quality;
     if (q == null || q.fps <= 0) return null;
     final mbps = (q.bytesPerSec * 8 / 1000 / 1000).toStringAsFixed(1);
@@ -91,12 +90,12 @@ class PeripheralCard extends StatelessWidget {
     final segments = <String>[
       '${q.fps.toStringAsFixed(0)} fps',
       '$mbps Mbps',
-      AppStrings.jitterLabel(jitter),
+      strings.jitterLabel(jitter),
     ];
     // 丢包仅在 >0.05% 时上屏，避免零值干扰常态观感。
     if (q.packetLoss > 0.0005) {
       segments.add(
-          AppStrings.packetLossLabel((q.packetLoss * 100).toStringAsFixed(1)));
+          strings.packetLossLabel((q.packetLoss * 100).toStringAsFixed(1)));
     }
     final color = switch (q.grade) {
       'good' => DSTheme.mint,
@@ -118,10 +117,10 @@ class PeripheralCard extends StatelessWidget {
     final strings = UiLocalizations.maybeOf(context)?.strings ??
         const UiStringsDictionary(UiLocale.zh);
     final accent = available ? DSTheme.mint : DSTheme.textSecondary;
-    final (statusText, statusColor) = _status(theme);
-    final subtitle = pending ? AppStrings.pendingSubtitle : statusText;
+    final (statusText, statusColor) = _status(theme, strings);
+    final subtitle = pending ? strings.pendingSubtitle : statusText;
     final subtitleColor = pending ? DSTheme.textSecondary : statusColor;
-    final qualityLine = _qualityLine();
+    final qualityLine = _qualityLine(strings);
 
     return GlassPanel(
       padding: const EdgeInsets.all(14),
@@ -169,7 +168,7 @@ class PeripheralCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     minimumSize: const Size(0, 36),
                   ),
-                  child: const Text(AppStrings.accept),
+                  child: Text(strings.accept),
                 ),
                 TextButton(
                   onPressed: onReject,
@@ -178,7 +177,7 @@ class PeripheralCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     minimumSize: const Size(0, 36),
                   ),
-                  child: const Text(AppStrings.decline),
+                  child: Text(strings.decline),
                 ),
               ],
             )
