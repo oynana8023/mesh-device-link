@@ -12,3 +12,4 @@ export 'secret_store.dart';
 export 'settings_store.dart';
 export 'touchpad_screen.dart';
 export 'l10n/app_strings.dart';
+export 'l10n/app_localizations.dart';

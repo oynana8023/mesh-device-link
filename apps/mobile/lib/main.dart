@@ -42,6 +42,8 @@ class DeviceMeshApp extends StatelessWidget {
       theme: DSTheme.light(),
       darkTheme: DSTheme.dark(),
       themeMode: ThemeMode.system,
+      localizationsDelegates: appLocalizationDelegates,
+      supportedLocales: const [Locale('zh'), Locale('en')],
       home: HomePage(
         settings: settings,
         settingsStore: settingsStore,

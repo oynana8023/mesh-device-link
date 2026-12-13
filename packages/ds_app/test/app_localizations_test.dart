@@ -1,0 +1,67 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ds_app/ds_app.dart';
+
+void main() {
+  group('AppLocale.resolve', () {
+    test('en 解析为英文，其余与 null 回落中文', () {
+      expect(AppLocaleX.resolve(const Locale('en')), AppLocale.en);
+      expect(AppLocaleX.resolve(const Locale('zh')), AppLocale.zh);
+      expect(AppLocaleX.resolve(const Locale('ja')), AppLocale.zh);
+      expect(AppLocaleX.resolve(null), AppLocale.zh);
+    });
+  });
+
+  group('delegate', () {
+    const delegate = AppLocalizationsDelegate();
+
+    test('isSupported 仅认可 zh / en', () {
+      expect(delegate.isSupported(const Locale('zh')), isTrue);
+      expect(delegate.isSupported(const Locale('en')), isTrue);
+      expect(delegate.isSupported(const Locale('ja')), isFalse);
+    });
+
+    test('load 同步产出 AppLocalizations', () async {
+      final result = await delegate.load(const Locale('en'));
+      expect(result, isA<AppLocalizations>());
+      expect(result.strings.navOverview, 'Overview');
+    });
+  });
+
+  group('字典语言取值', () {
+    test('英文覆盖项取英文，中文回落静态文案', () {
+      final en = AppLocalizations(const Locale('en')).strings;
+      expect(en.navDevices, 'Devices');
+      expect(en.cancel, 'Cancel');
+      expect(en.deviceConnected, 'Connected');
+
+      final zh = AppLocalizations(const Locale('zh')).strings;
+      expect(zh.navOverview, '概览');
+      expect(zh.cancel, '取消');
+      expect(zh.deviceConnected, '已连接');
+    });
+  });
+
+  testWidgets('语言切换后文案随动', (tester) async {
+    Widget probe(BuildContext context) => Text(
+          AppLocalizations.of(context).strings.navAlerts,
+          textDirection: TextDirection.ltr,
+        );
+
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: appLocalizationDelegates,
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      home: Scaffold(body: Builder(builder: probe)),
+    ));
+    expect(find.text('Alerts'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: appLocalizationDelegates,
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      home: Scaffold(body: Builder(builder: probe)),
+    ));
+    expect(find.text('告警'), findsOneWidget);
+  });
+}
