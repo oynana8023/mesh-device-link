@@ -12,6 +12,22 @@ void main() {
     });
   });
 
+  group('AppLocale.fromStorage', () {
+    test('zh/en 解析为对应条目，空值与未知值返回 null（跟随系统）', () {
+      expect(AppLocaleX.fromStorage('zh'), AppLocale.zh);
+      expect(AppLocaleX.fromStorage('en'), AppLocale.en);
+      expect(AppLocaleX.fromStorage(''), isNull);
+      expect(AppLocaleX.fromStorage(null), isNull);
+      expect(AppLocaleX.fromStorage('ja'), isNull);
+    });
+
+    test('localeFromStorage 跟随系统时返回 null', () {
+      expect(localeFromStorage('en'), const Locale('en'));
+      expect(localeFromStorage(''), isNull);
+      expect(localeFromStorage(null), isNull);
+    });
+  });
+
   group('delegate', () {
     const delegate = AppLocalizationsDelegate();
 

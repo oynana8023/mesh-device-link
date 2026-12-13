@@ -21,7 +21,24 @@ extension AppLocaleX on AppLocale {
     if (locale?.languageCode == 'en') return AppLocale.en;
     return AppLocale.zh;
   }
+
+  /// 从持久化的语言串解析为受支持条目；空串 / null / 未知值返回 null，
+  /// 表示跟随系统，不强行固定语言。
+  static AppLocale? fromStorage(String? raw) {
+    switch (raw) {
+      case 'zh':
+        return AppLocale.zh;
+      case 'en':
+        return AppLocale.en;
+      default:
+        return null;
+    }
+  }
 }
+
+/// 由持久化语言串解析出固定 [Locale]；跟随系统时返回 null，交由
+/// `MaterialApp` 按系统语言与 supportedLocales 解析。
+Locale? localeFromStorage(String? raw) => AppLocaleX.fromStorage(raw)?.locale;
 
 /// 按当前语言提供视图文案的字典。
 ///

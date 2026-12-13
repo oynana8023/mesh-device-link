@@ -250,12 +250,19 @@ void main() {
         sharedDirs: ['/shared'],
         telemetryShare: true,
         relayBaseUrl: 'http://192.168.1.10:8760',
+        language: 'en',
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
       expect(restored.sharedDirs, ['/shared']);
       expect(restored.telemetryShare, true);
       expect(restored.relayBaseUrl, 'http://192.168.1.10:8760');
+      expect(restored.language, 'en');
+    });
+
+    test('未记录语言时默认跟随系统（空串）', () {
+      final restored = AppSettings.fromJson(const {});
+      expect(restored.language, '');
     });
 
     test('配对请求往返一致', () {

@@ -26,6 +26,9 @@ class AppSettings {
   /// 中继共享密钥（Bearer Token）；为空则不带鉴权头，需服务端同样未启用密钥。
   final String relayToken;
 
+  /// 应用语言偏好：`''` 表示跟随系统，`zh` / `en` 固定语言。
+  final String language;
+
   const AppSettings({
     this.autoStart = false,
     this.sharedDirs = const [],
@@ -35,6 +38,7 @@ class AppSettings {
     this.discoverable = true,
     this.relayBaseUrl = '',
     this.relayToken = '',
+    this.language = '',
   });
 
   AppSettings copyWith({
@@ -46,6 +50,7 @@ class AppSettings {
     bool? discoverable,
     String? relayBaseUrl,
     String? relayToken,
+    String? language,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -56,6 +61,7 @@ class AppSettings {
         discoverable: discoverable ?? this.discoverable,
         relayBaseUrl: relayBaseUrl ?? this.relayBaseUrl,
         relayToken: relayToken ?? this.relayToken,
+        language: language ?? this.language,
       );
 
   Map<String, dynamic> toJson() => {
@@ -67,6 +73,7 @@ class AppSettings {
         'discoverable': discoverable,
         'relayBaseUrl': relayBaseUrl,
         'relayToken': relayToken,
+        'language': language,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -81,5 +88,6 @@ class AppSettings {
         discoverable: asBoolOr(json['discoverable'], true),
         relayBaseUrl: asStringOrNull(json['relayBaseUrl']) ?? '',
         relayToken: asStringOrNull(json['relayToken']) ?? '',
+        language: asStringOrNull(json['language']) ?? '',
       );
 }
