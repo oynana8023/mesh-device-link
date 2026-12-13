@@ -12,7 +12,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { createServer, isTrustedLocalAddress } = require('../src/index.js');
+const {
+  createServer,
+  isTrustedLocalAddress,
+  validateTokenConfig,
+  redactAuthorization,
+  isPeerCapacityReached,
+} = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
 async function withServer(fn, options) {
@@ -358,4 +364,48 @@ test('宽松模式：公网远端 401，内网来源放行', async () => {
     const local = await request('GET', base, '/peers');
     assert.equal(local.status, 200);
   }, { remoteAddress: '192.168.1.20' });
+});
+
+test('强制令牌模式：未配密钥拒绝启动，配了密钥放行', () => {
+  const missing = validateTokenConfig({ token: '', requireToken: true });
+  assert.equal(missing.ok, false);
+  assert.ok(missing.error);
+
+  const present = validateTokenConfig({ token: 'secret', requireToken: true });
+  assert.equal(present.ok, true);
+
+  const loose = validateTokenConfig({ token: '', requireToken: false });
+  assert.equal(loose.ok, true);
+});
+
+test('Authorization 头脱敏：只保留方案名，不回显令牌', () => {
+  assert.equal(redactAuthorization('Bearer secret-abc-123'), 'Bearer ***');
+  assert.equal(redactAuthorization('Basic Z2Vlc2VjcmV0'), 'Basic ***');
+  assert.equal(redactAuthorization('bearer   spaced-token'), 'bearer ***');
+  assert.equal(redactAuthorization(''), '');
+  assert.equal(redactAuthorization(null), '');
+  // 原始令牌不得出现在脱敏结果中
+  assert.ok(!redactAuthorization('Bearer secret-abc-123').includes('secret-abc-123'));
+});
+
+test('容量上限纯函数：未满放行，新设备满员拒绝，已存在续约不算超限', () => {
+  const peers = new Map([['dev-a', {}]]);
+  assert.equal(isPeerCapacityReached(peers, 2, 'dev-b'), false);
+  assert.equal(isPeerCapacityReached(peers, 1, 'dev-b'), true);
+  assert.equal(isPeerCapacityReached(peers, 1, 'dev-a'), false);
+});
+
+test('在线设备达上限后，新注册返回 503；已存在设备续约仍放行', async () => {
+  await withServer(async (base) => {
+    const first = await post(base, '/register', { deviceId: 'dev-a' });
+    assert.equal(first.status, 200);
+
+    const overflow = await post(base, '/register', { deviceId: 'dev-b' });
+    assert.equal(overflow.status, 503);
+    assert.match(overflow.json.error, /capacity exhausted/);
+
+    // 已存在设备续约不应被容量上限拦截
+    const renew = await post(base, '/register', { deviceId: 'dev-a' });
+    assert.equal(renew.status, 200);
+  }, { maxPeers: 1 });
 });

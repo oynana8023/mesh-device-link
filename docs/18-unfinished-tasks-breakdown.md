@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 153、relay 21；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -410,6 +410,11 @@
   - **待确认缺口（P9-gap-1，不擅自改）**：入站 pending 邀请的身份字段语义未定型——`PairingRequest.peerId` 在发起侧填的是目标对端，接纳侧回送回执需回邀请方；当前以 `from` 与 payload.peerId 相等的自洽用例覆盖。是否改为"以通道鉴权 from 覆盖 peerId"、字段命名（targetId/peerId）如何消歧，需先拍板再改。
   - 验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152（+2）、relay 17 pass / 0 fail。
 - **P9 补充复核（含一处等价重构）**：① **入站权限闸门一致性**——telemetry/processes/bluetooth/media/displays/summary 均走 `viewTelemetry` 闸门，clipboard/notification 各走 `clipboardSync`/`readNotification`，越权记 denied 审计不入库；本轮已将 clipboard/notification 内联判断统一复用 `_requireViewPermission` 辅助（行为等价，消除重复）。② **dispose 资源释放**——定时器（本地/中继/待决）、relay/lan/直连/直连监听/主通道、在途请求、告警冷却、外设控制器、流通道、sink 桥接订阅、采样器均在 `dispose()` 释放并置空。③ **死入口扫描**——未发现空回调假按钮；触控板 tap/move/drag/scroll 经 `sendCommand` + `canRun` 守卫接线；媒体栏/趋势图/空态均为诚实空态，不凭空填数。基线维持 59/6/106/25/152/17，analyze 0 issue。
+- **relay 鉴权兜底加固（本轮落地）**：新增纯函数 `validateTokenConfig({token,requireToken})`——强制令牌模式（`RELAY_REQUIRE_TOKEN`，1/true/yes/on）下未配 `RELAY_TOKEN` 拒绝监听并退出；新增 `redactAuthorization(header)` 纯函数，鉴权头只保留方案名（Bearer/B Basic…），令牌替换 `***`，日志/错误摘要不回显令牌。`require.main === module` 启动段接入强制校验；导出两函数。补 2 条 Node 单测（配置校验拒绝/放行、头脱敏不回显令牌）；README 环境变量表补 `RELAY_REQUIRE_TOKEN`，安全要求段补"令牌不得写入日志"。
+- **链路状态翻转通知回归（本轮落地）**：仓库层补"链路离线→在线翻转触发监听者回调"断言（复用 `_ScriptedRelay` 脚本桩，`addListener` 计数），锁定状态变更不丢通知、界面无需切页即可刷新；现象②在 Dart 层可验证的核心闭环。Widget 级链路状态断言需造 Socket 桩（`P2pTcpLink.client` 可注入 connector，但 `attachDirectLink` 内部覆盖 `onStatus`、`start()` 才走 connector），成本与风险偏高，改用仓库层 `addListener` 通知断言替代。
+- **relay 在线设备容量上限加固（本轮落地）**：新增 `MAX_PEERS`（默认 256，`RELAY_MAX_PEERS` 可覆盖）与纯函数 `isPeerCapacityReached(peers,maxPeers,deviceId)`——已存在设备续约不算超限，仅新设备且达上限时拒绝；`/register` 超限返回 `503 peer capacity exhausted`，`createServer(options)` 支持注入 `maxPeers` 供测试；导出纯函数。补 2 条 Node 单测（纯函数未满/满员/续约、集成 503 + 续约 200）；README 环境变量表补 `RELAY_MAX_PEERS`。
+- **F-03 字典英文覆盖静态复核（无新增改动）**：脚本扫描 ds_app/ds_ui 字典全部 getter 与模板方法，英文分支无残留中文；未走 `_isEn` 分支的仅 `langZh/langEn`（语言名显示原名，属合理设计）。英文覆盖在云端静态层面闭环。
+- **F-04 分包/资源裁剪结论（阻塞/待出包联调）**：CI 现有 `flutter build apk --release` 出单一 fat APK、产物路径固定 `app-release.apk`；若启用 ABI splits，产物变为按 ABI 拆分的多 APK，路径不再匹配当前 CI 上传步骤，必须同步改造构建与产物收集流程。云端 Linux 无法出包验证，列入出包联调阻塞项，不擅自改 Gradle。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

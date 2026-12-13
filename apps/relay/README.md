@@ -42,6 +42,8 @@ node src/index.js          # 默认端口 8760，可用 PORT 环境变量覆盖
 |---|---|---|
 | `PORT` | `8760` | 监听端口 |
 | `RELAY_TOKEN` | 空 | 可选共享密钥；设置后除 `/health` 外均需携带 `Authorization: Bearer <token>` |
+| `RELAY_REQUIRE_TOKEN` | 关 | 强制鉴权开关（`1/true/yes/on` 开启）；开启后未配置 `RELAY_TOKEN` 将拒绝监听并退出，供公网部署兜底 |
+| `RELAY_MAX_PEERS` | `256` | 同时在线设备数上限；新设备达上限后 `/register` 返回 `503`，已存在设备续约不受限 |
 
 ## Docker 部署
 
@@ -64,3 +66,4 @@ docker run -d --name device-mesh-relay -p 8760:8760 \
 - 中继只转发加密载荷，无法解密内容。
 - 信令通道上线前走 TLS/WSS。
 - 业务数据不落云端，详见 `docs/08-security-permission-model.md`。
+- 鉴权头/令牌不得写入访问日志或错误摘要；服务端经 `redactAuthorization` 仅保留方案名。

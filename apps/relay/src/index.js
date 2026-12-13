@@ -34,6 +34,49 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_INBOX = 200;
 /** 设备 ID / 收发方标识最大长度，防止 Map key 异常膨胀。 */
 const MAX_ID_LENGTH = 128;
+/** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
+const MAX_PEERS = Number(process.env.RELAY_MAX_PEERS || 256);
+
+/** 环境变量真值解析：1/true/yes/on（忽略大小写与空白）视为开启。 */
+function isTruthy(value) {
+  return (
+    typeof value === 'string' &&
+    new Set(['1', 'true', 'yes', 'on']).has(value.trim().toLowerCase())
+  );
+}
+
+/**
+ * 部署配置校验：强制令牌模式（`RELAY_REQUIRE_TOKEN`）下，未配置共享密钥
+ * 不得监听，避免运维遗漏把无鉴权实例暴露到公网。纯函数，便于单测。
+ */
+function validateTokenConfig({ token, requireToken }) {
+  if (requireToken && !token) {
+    return {
+      ok: false,
+      error: 'RELAY_REQUIRE_TOKEN 已开启但未配置 RELAY_TOKEN；拒绝监听。公网部署必须设置共享密钥。',
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * 脱敏 Authorization 头：仅保留认证方案名（Bearer/Basic…），令牌一律替换为 `***`。
+ * 任何访问日志 / 错误摘要都应走此函数，不得回显原始令牌。
+ */
+function redactAuthorization(header) {
+  if (!header) return '';
+  const match = /^(\S+)/.exec(header.trim());
+  return match ? `${match[1]} ***` : '***';
+}
+
+/**
+ * 判断新设备是否触发在线容量上限；已存在设备续约不算超限。
+ * peers 为 Map，maxPeers 为上限，deviceId 为待注册标识。返回 true 表示应拒绝新注册。
+ */
+function isPeerCapacityReached(peers, maxPeers, deviceId) {
+  if (peers.has(deviceId)) return false;
+  return peers.size >= maxPeers;
+}
 
 /** 校验设备标识：非空字符串且长度受限。 */
 function validId(value) {
@@ -150,6 +193,8 @@ function createServer(options = {}) {
   const relayToken = options.token || DEFAULT_RELAY_TOKEN;
   /** 测试注入的远端地址覆盖；正常运行取 socket.remoteAddress。 */
   const remoteOverride = options.remoteAddress || null;
+  /** 在线设备数上限，可由 options.maxPeers 覆盖，缺省走 MAX_PEERS。 */
+  const maxPeers = options.maxPeers || MAX_PEERS;
   /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
   const peers = new Map();
   /** 当前挂起的长轮询定时器，关闭实例时统一清理，避免句柄泄漏。 */
@@ -241,6 +286,9 @@ function createServer(options = {}) {
         if (!validId(body.deviceId)) {
           return sendJson(res, 400, { error: 'deviceId required' });
         }
+        if (isPeerCapacityReached(peers, maxPeers, body.deviceId)) {
+          return sendJson(res, 503, { error: 'peer capacity exhausted' });
+        }
         touchPeer(body.deviceId, normalizeInfo(body.info));
         return sendJson(res, 200, {
           ok: true,
@@ -327,12 +375,21 @@ function createServer(options = {}) {
 const server = createServer();
 
 if (require.main === module) {
+  const requireToken = isTruthy(process.env.RELAY_REQUIRE_TOKEN);
+  const config = validateTokenConfig({
+    token: DEFAULT_RELAY_TOKEN,
+    requireToken,
+  });
+  if (!config.ok) {
+    console.error(`[device-mesh-relay] ${config.error}`);
+    process.exit(1);
+  }
   server.listen(PORT, () => {
     if (DEFAULT_RELAY_TOKEN) {
       console.log('[device-mesh-relay] 鉴权已启用：除 /health 外需 Bearer 令牌。');
     } else {
       console.warn(
-        '[device-mesh-relay] 未配置 RELAY_TOKEN：宽松模式，仅可信本地/内网来源可访问，公网暴露前务必设置令牌。',
+        '[device-mesh-relay] 未配置 RELAY_TOKEN：宽松模式，仅可信本地/内网来源可访问，公网暴露前务必设置令牌或开启 RELAY_REQUIRE_TOKEN。',
       );
     }
     console.log(`[device-mesh-relay] 信令/中继已启动 :::${PORT}`);
@@ -342,3 +399,6 @@ if (require.main === module) {
 module.exports = server;
 module.exports.createServer = createServer;
 module.exports.isTrustedLocalAddress = isTrustedLocalAddress;
+module.exports.validateTokenConfig = validateTokenConfig;
+module.exports.redactAuthorization = redactAuthorization;
+module.exports.isPeerCapacityReached = isPeerCapacityReached;

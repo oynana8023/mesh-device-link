@@ -1250,6 +1250,23 @@ void main() {
     repo.dispose();
   });
 
+  test('链路状态翻转时通知监听者，界面无需切页即可刷新', () async {
+    final relay = _ScriptedRelay(failRegisterFirst: true);
+    final repo = MeshRepository(localDeviceId: 'local', relay: relay);
+    var notifications = 0;
+    repo.addListener(() => notifications++);
+
+    await repo.startRelayDiscovery(interval: const Duration(milliseconds: 20));
+    expect(repo.linkStatus, MeshLinkStatus.offline);
+    final afterOffline = notifications;
+    expect(afterOffline, greaterThan(0), reason: '离线翻转应触发监听通知');
+
+    await Future.delayed(const Duration(milliseconds: 120));
+    expect(repo.linkStatus, MeshLinkStatus.online);
+    expect(notifications, greaterThan(afterOffline), reason: '恢复在线应再次触发监听通知');
+    repo.dispose();
+  });
+
   test('接受配对后从待确认列表移除，并记录审计', () {
     final repo = MeshRepository(
       localDeviceId: 'local',
