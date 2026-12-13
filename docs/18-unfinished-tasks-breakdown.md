@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 165、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 28、ds_app 165、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -463,6 +463,10 @@
   - **缺陷修复**：`metricIcon` 原分支顺序中 `cpu`/`battery` 前缀先于 `temperature` 判定，导致 `cpu.temperature`/`battery.temperature`/`gpu.temperature` 温度指标错配为内存/电池图标；将 `temperature` 分支提到最前，温度键统一映射温度计图标。
   - 补 `page_common_test.dart`：`formatValue` 整数/一位小数、指标键→图标/强调色映射（含温度优先于 cpu/battery/gpu 的防回归断言）、设备类型→图标。ds_app 161 → 165。
   - 复核：BinaryStreamChannel 成帧拆包/空帧丢弃/关键帧回调、P2pDirectChannel 回执/超时/dispose 收口、FrameDecoder 残片/脏帧/超长丢弃、relay 限流纯函数/sweep/429 均已有覆盖，本轮不重复补测。
+- **A2 续 · 纯模型 / 注册表边界补测（本轮）**：
+  - **ds_protocol**：补 `StreamQualityStats.grade` 三档边界（good/fair/poor，丢包与抖动两条阈值分支）、`AudioStreamSpec.bytesPerSample`/`VideoStreamSpec.pixels` 派生 getter、`defaultDirectionFor` 五角色方向映射、`PeripheralStreamSession.isActive/isPending` 派生判定、`copyWith` 不传保留原值与显式传 null 清空 quality/lastDisconnectedAt 的占位语义。ds_protocol 67 → 72。
+  - **ds_sensor**：新增 `sensor_keys_test.dart`，覆盖 `SensorKey.byKey` 命中/未命中、`all` 注册表键唯一不重复、标签非空、双向可找回。ds_sensor 6 → 10。
+  - **复核未补**：ds_control 状态机转移矩阵、relay 内部小工具（isTruthy/validId/normalizeInfo/safeEqual/normalizeAddr）均已有相邻集成或纯函数测试间接覆盖；`metricAccent` 温度键无专属配色分支，缺设计口径，登记待确认，不臆改。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

@@ -717,6 +717,86 @@ void main() {
       expect(restored.quality?.fps, 25);
       expect(restored.reconnectAttempts, 2);
     });
+
+    test('质量分级 good/fair/poor 按丢包与抖动阈值取最高档', () {
+      expect(
+          const StreamQualityStats(packetLoss: 0, jitterMs: 0).grade, 'good');
+      // 丢包落在 fair 区间。
+      expect(const StreamQualityStats(packetLoss: 0.02, jitterMs: 0).grade,
+          'fair');
+      // 抖动落在 fair 区间。
+      expect(
+          const StreamQualityStats(packetLoss: 0, jitterMs: 50).grade, 'fair');
+      // 丢包达 poor 阈值。
+      expect(const StreamQualityStats(packetLoss: 0.06, jitterMs: 0).grade,
+          'poor');
+      // 抖动达 poor 阈值。
+      expect(
+          const StreamQualityStats(packetLoss: 0, jitterMs: 90).grade, 'poor');
+    });
+
+    test('规格派生 getter：每采样字节数与总像素', () {
+      expect(const AudioStreamSpec(bitDepth: 16).bytesPerSample, 2);
+      expect(const AudioStreamSpec(bitDepth: 8).bytesPerSample, 1);
+      expect(
+          const VideoStreamSpec(width: 1920, height: 1080).pixels, 1920 * 1080);
+    });
+  });
+
+  group('外设方向与会话状态', () {
+    test('角色默认方向：喇叭/副屏为 sink，其余为 source', () {
+      expect(defaultDirectionFor(PeripheralRole.speaker),
+          PeripheralStreamDirection.sink);
+      expect(defaultDirectionFor(PeripheralRole.extendedScreen),
+          PeripheralStreamDirection.sink);
+      expect(defaultDirectionFor(PeripheralRole.camera),
+          PeripheralStreamDirection.source);
+      expect(defaultDirectionFor(PeripheralRole.microphone),
+          PeripheralStreamDirection.source);
+      expect(defaultDirectionFor(PeripheralRole.radio),
+          PeripheralStreamDirection.source);
+    });
+
+    test('isActive / isPending 由会话状态与接纳决策派生', () {
+      const active = PeripheralStreamSession(
+        sessionId: 's1',
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        state: PeripheralStreamState.active,
+      );
+      expect(active.isActive, true);
+      expect(active.isPending, false);
+
+      const pending = PeripheralStreamSession(
+        sessionId: 's2',
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+        consent: PeripheralConsent.pending,
+      );
+      expect(pending.isActive, false);
+      expect(pending.isPending, true);
+    });
+
+    test('copyWith 不传保留原值，显式传 null 清空质量与断线时间', () {
+      final base = PeripheralStreamSession(
+        sessionId: 's3',
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        quality: const StreamQualityStats(fps: 30),
+        lastDisconnectedAt: 1700000000000,
+      );
+
+      // 不传 quality / lastDisconnectedAt：保留原值。
+      final kept = base.copyWith(reconnectAttempts: 3);
+      expect(kept.quality?.fps, 30);
+      expect(kept.lastDisconnectedAt, 1700000000000);
+      expect(kept.reconnectAttempts, 3);
+
+      // 显式传 null：清空对应字段。
+      final cleared = base.copyWith(quality: null, lastDisconnectedAt: null);
+      expect(cleared.quality, isNull);
+      expect(cleared.lastDisconnectedAt, isNull);
+    });
   });
 
   group('配对锁定守卫', () {
