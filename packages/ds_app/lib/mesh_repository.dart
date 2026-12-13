@@ -13,6 +13,7 @@ import 'error_reporting.dart';
 import 'audit/audit_log.dart';
 import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
+import 'file_transfer/file_transfer_store.dart';
 import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
@@ -233,8 +234,7 @@ class MeshRepository extends ChangeNotifier {
   final AuditLog _auditLog = AuditLog();
   final DeviceStateStore _stateStore = DeviceStateStore();
   final InboxLog _inbox = InboxLog();
-  final List<FileTransferTask> _transfers = [];
-  final Map<String, DirListing> _dirs = {};
+  final FileTransferStore _fileStore = FileTransferStore();
 
   /// 端侧短时历史缓冲（按对端设备）。
   final Map<String, TelemetryHistoryBuffer> _history = {};
@@ -329,8 +329,8 @@ class MeshRepository extends ChangeNotifier {
       List.unmodifiable(_bluetooth[peerId] ?? const []);
   List<AlertEvent> get alerts => List.unmodifiable(_alerts);
   List<AuditEntry> get audits => _auditLog.entries;
-  List<FileTransferTask> get transfers => List.unmodifiable(_transfers);
-  DirListing? dirOf(String peerId) => _dirs[peerId];
+  List<FileTransferTask> get transfers => _fileStore.transfers;
+  DirListing? dirOf(String peerId) => _fileStore.dirOf(peerId);
 
   List<ClipboardEntry> get clipboard => _inbox.clipboard;
   List<DeviceNotification> get notifications => _inbox.notifications;
@@ -571,7 +571,7 @@ class MeshRepository extends ChangeNotifier {
     _telemetrySeen.remove(peerId);
     _processes.remove(peerId);
     _bluetooth.remove(peerId);
-    _dirs.remove(peerId);
+    _fileStore.removePeer(peerId);
     _history.remove(peerId);
     _stateStore.removePeer(peerId);
     final inflightKeys = _inFlightByPeer.remove(peerId);
@@ -1127,17 +1127,12 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void loadDir(String peerId, DirListing listing) {
-    _dirs[peerId] = listing;
+    _fileStore.loadDir(peerId, listing);
     _notify();
   }
 
   void upsertTransfer(FileTransferTask task) {
-    final index = _transfers.indexWhere((t) => t.taskId == task.taskId);
-    if (index >= 0) {
-      _transfers[index] = task;
-    } else {
-      _transfers.add(task);
-    }
+    _fileStore.upsertTransfer(task);
     _notify();
   }
 
