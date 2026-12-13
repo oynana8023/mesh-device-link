@@ -215,6 +215,8 @@ class UiStringsDictionary {
       _isEn ? 'Available' : fallback.AppStrings.statusAvailable;
   String get statusUnsupported =>
       _isEn ? 'Not supported' : fallback.AppStrings.statusUnsupported;
+  String get statusFallback =>
+      _isEn ? 'Fallback' : fallback.AppStrings.statusFallback;
 
   /// 入站会话等待本地决策副标题。
   String get pendingSubtitle => _isEn

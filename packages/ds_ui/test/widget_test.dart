@@ -122,4 +122,20 @@ void main() {
     )));
     expect(find.textContaining('丢包'), findsNothing);
   });
+
+  testWidgets('PeripheralCard 仅降级会话展示"已降级"提示，未降级不显示', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      fallback: true,
+    )));
+    expect(find.text('已降级'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      fallback: false,
+    )));
+    expect(find.text('已降级'), findsNothing);
+  });
 }

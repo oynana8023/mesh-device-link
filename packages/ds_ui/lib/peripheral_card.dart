@@ -32,6 +32,9 @@ class PeripheralCard extends StatelessWidget {
   /// 会话错误信息；无错误为 null。
   final String? errorMessage;
 
+  /// 协商是否回落到基线规格（编码无交集降级）；用于"已降级"提示。
+  final bool fallback;
+
   /// 禁用原因文案；未提供时按角色默认"当前设备不支持"。
   final String? disabledHint;
 
@@ -48,6 +51,7 @@ class PeripheralCard extends StatelessWidget {
     this.state,
     this.quality,
     this.errorMessage,
+    this.fallback = false,
     this.disabledHint,
     this.onToggle,
     this.onAccept,
@@ -108,6 +112,15 @@ class PeripheralCard extends StatelessWidget {
     );
   }
 
+  /// 降级摘要行：协商回落基线规格时提示，warning 色；未降级为 null。
+  Widget? _fallbackLine(UiStringsDictionary strings) {
+    if (!fallback) return null;
+    return Text(
+      strings.statusFallback,
+      style: themeLabel(DSTheme.warning),
+    );
+  }
+
   TextStyle themeLabel(Color color) =>
       TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500);
 
@@ -152,6 +165,12 @@ class PeripheralCard extends StatelessWidget {
                     ? Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: qualityLine,
+                      )
+                    : const SizedBox.shrink(),
+                _fallbackLine(strings) != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: _fallbackLine(strings),
                       )
                     : const SizedBox.shrink(),
               ],

@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21；analyze 0 issue。
+> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 155、relay 21；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -159,7 +159,7 @@
 - **D-gap-2（采样串会话，P2，✅ 已落地）**：`_syncPeripheralLinkState` 离线/恢复翻转时移除该会话 `_streamSamples`，重连后采样从零开始；补重连采样清理断言。
 
 **Dart 待决策 / 原生阻塞**：
-- **D-gap-3（回落标注，P3，✅ 模型层已落地）**：`AudioStreamSpec`/`VideoStreamSpec` 增加 `isFallback` 标志，协商函数在编码集合无交集回落基线时置 true、交集命中 false；序列化往返与降级断言已补。UI 外设卡片读取该标志展示"已降级"提示，待会话/视图接线后呈现。
+- **D-gap-3（回落标注，P3，✅ 模型层 + 视图接线已落地）**：`AudioStreamSpec`/`VideoStreamSpec` 增加 `isFallback` 标志，协商函数在编码集合无交集回落基线时置 true、交集命中 false；序列化往返与降级断言已补。会话 `spec`/`videoSpec` 的标志已传入外设卡片，降级会话展示"已降级"提示；字典 `statusFallback`（zh/en）与 widget 断言已补。
 - **D-01 真实编解码器**：Opus/AAC、H.264/H.265 硬编解码本体在原生侧车，云端不可落地。
 - **D-02 自适应码率/抖动缓冲**：按链路质量调码率/分辨率/帧率、抖动缓冲策略在原生 + 双端。
 - **D-03 续流真机联调**：杀网/切网自动恢复、通道重建续流需真机/双端验证。
@@ -422,6 +422,7 @@
   - **P9-gap-1**：入站 pending 以鉴权 `from` 校正 peerId，回执路径校验身份一致，伪造回执忽略；补两条仓库层测试。
   - **邀请弹窗**：最优口径不做强模态，保留横幅 + 角标 + 待配对卡片，后续仅强化卡片视觉层级。
   - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21 全绿；format 0 changed。
+- **D-gap-3 视图接线落地（本轮）**：会话 `spec`/`videoSpec.isFallback` 传入 PeripheralCard，降级会话展示"已降级"；字典 `statusFallback`（zh/en）与 widget 断言补齐；未降级不展示。验证：五包 analyze 0 issue；ds_ui 26、ds_app 155、relay 21 全绿；format 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

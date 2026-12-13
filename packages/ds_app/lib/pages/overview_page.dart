@@ -293,6 +293,8 @@ List<Widget> _peripheralSection(
     final active = session?.isActive ?? false;
     final pending = session?.isPending ?? false;
     final quality = peerId == null ? null : repository.qualityOf(peerId, role);
+    final fallback =
+        session?.spec?.isFallback ?? session?.videoSpec?.isFallback ?? false;
     return PeripheralCard(
       role: role,
       available: available,
@@ -301,6 +303,7 @@ List<Widget> _peripheralSection(
       state: session?.state,
       quality: quality,
       errorMessage: session?.errorMessage,
+      fallback: fallback,
       disabledHint: disabledHint,
       onAccept: pending
           ? () => repository.acceptInboundPeripheral(peerId!, role)

@@ -45,6 +45,9 @@ abstract final class AppStrings {
   static const statusAvailable = '设备可用';
   static const statusUnsupported = '当前设备不支持';
 
+  /// 协商回落到基线规格（编码无交集）时的降级提示。
+  static const statusFallback = '已降级';
+
   /// 入站会话等待本地决策副标题。
   static const pendingSubtitle = '对端请求接入，待本地决策';
 
