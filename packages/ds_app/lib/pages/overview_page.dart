@@ -438,7 +438,8 @@ class _BluetoothRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(device.name, style: theme.textTheme.titleMedium),
-                Text(device.kind, style: theme.textTheme.labelSmall),
+                Text(device.kind ?? strings.kindOther,
+                    style: theme.textTheme.labelSmall),
               ],
             ),
           ),

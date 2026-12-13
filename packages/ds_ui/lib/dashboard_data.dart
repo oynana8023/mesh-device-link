@@ -1,8 +1,6 @@
 /// 看板展示用数据模型（与协议层解耦，便于双端复用）。
 import 'package:material_ui/material_ui.dart';
 
-import 'l10n/app_strings.dart';
-
 /// 单条指标卡片数据。
 class MetricData {
   final String label;
@@ -49,13 +47,15 @@ class ProcessData {
 /// 已连接蓝牙 / 外设展示数据。
 class BluetoothData {
   final String name;
-  final String kind;
+
+  /// 类型标签；null 表示未标注，由上层按字典兜底（如“其他”）。
+  final String? kind;
   final bool connected;
   final int? batteryPercent;
 
   const BluetoothData({
     required this.name,
-    this.kind = AppStrings.kindOther,
+    this.kind,
     this.connected = false,
     this.batteryPercent,
   });

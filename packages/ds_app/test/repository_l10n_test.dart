@@ -55,5 +55,7 @@ void main() {
     expect(zh.featureLabel('telemetry'), '遥测');
     expect(en.featureLabel('telemetry'), 'Telemetry');
     expect(en.featureLabel('unknownFeature'), 'unknownFeature');
+    expect(zh.kindOther, '其他');
+    expect(en.kindOther, 'Other');
   });
 }

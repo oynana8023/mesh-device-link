@@ -470,6 +470,9 @@ class AppStringsDictionary {
         BluetoothKind.unknown => _isEn ? 'Unknown' : '未知',
       };
 
+  /// 未标注类型的兜底标签（与蓝牙 other 文案一致）。
+  String get kindOther => _isEn ? 'Other' : '其他';
+
   String transferStatusLabel(TransferStatus status) => switch (status) {
         TransferStatus.queued => _isEn ? 'Queued' : '排队中',
         TransferStatus.transferring => _isEn ? 'Transferring' : '传输中',
