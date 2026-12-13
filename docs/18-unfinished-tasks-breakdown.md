@@ -418,7 +418,7 @@
 - **A 组待决策项最优口径落地（本轮落地）**：
   - **E-gap-1**：dispatcher 定义显式 `noParamCommands` 集合（13 个无参/开关型命令），default 分支未定义规则命令返回校验错误不再静默放行；新增分类完整性测试遍历全部命令，断言有参命令均显式校验、无参命令均在集合内。
   - **C-gap-3**：触摸协议口径定为 relative 增量模型（dx/dy 相对像素增量，button/phase 枚举），写入 `command.dart` 注释；类型/枚举校验本就在 dispatcher 覆盖。
-  - **D-gap-3**：`AudioStreamSpec`/`VideoStreamSpec` 增 `isFallback` 标志，协商函数无交集回落基线置 true、交集命中 false；补序列化往返与降级/非降级断言；UI 提示待视图接线。
+  - **D-gap-3**：`AudioStreamSpec`/`VideoStreamSpec` 增 `isFallback` 标志，协商函数无交集回落基线置 true、交集命中 false；补序列化往返与降级/非降级断言；模型层落地，UI 提示视图接线见下方本轮记录。
   - **P9-gap-1**：入站 pending 以鉴权 `from` 校正 peerId，回执路径校验身份一致，伪造回执忽略；补两条仓库层测试。
   - **邀请弹窗**：最优口径不做强模态，保留横幅 + 角标 + 待配对卡片，后续仅强化卡片视觉层级。
   - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21 全绿；format 0 changed。
