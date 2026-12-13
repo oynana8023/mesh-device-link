@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 130、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 135、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -237,7 +237,8 @@
 - 新增 `ds_app/error_reporting.dart`：`installGlobalErrorHandlers` 统一挂载框架错误与平台分派错误，归一化为可读摘要 + 堆栈 + 来源（flutter/platform），返回卸载函数恢复原处理器。
 - 仓库 `installGlobalErrorReporting()` 接入，`recordUncaughtError` 写本机审计（action=`uncaught.error`、区分来源、带堆栈）；`dispose` 恢复原处理器，双端 initState 已挂载。
 - 单测 4 条：框架/平台错误归一化与来源、卸载恢复原处理器、审计落本机带堆栈、dispose 恢复。
-- **仍待跟进（阶段6）**：F-01.2 崩溃上报通道、F-01.3 启动/帧率/内存性能基线；启动期（runApp 前）错误暂未覆盖。
+- **F-01.2（错误上报通道抽象，本轮落地）**：新增 `error_reporting/error_reporter.dart`，定义 `ErrorReport` 归一化记录、`ErrorReporter` 通道接口、`CompositeErrorReporter`（多通道聚合/追加）、`NoopErrorReporter` 空兜底、`AuditErrorReporter`（经 sink 回写审计，不反向依赖仓库）。仓库构造期可注入叠加通道，审计面板通道常驻；`recordUncaughtError` 不再直接组装审计条目，改走可插拔通道。不接第三方、不伪造上报成功；后端/文件上报为后续接入点。补 5 条单测（Composite 转发与追加、审计条目来源/摘要、Noop 不抛、仓库自定义通道叠加审计通道），ds_app 测试 130 → 135。
+- **仍待跟进（阶段6）**：F-01.3 启动/帧率/内存性能基线；启动期（runApp 前）错误暂未覆盖；后端/文件上报通道实现待监控后端确定后接入。
 
 ### F-02 兼容性矩阵（阶段6）
 
