@@ -1696,8 +1696,8 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleClipboard(String from, Map<String, dynamic> payload) {
-    if (!_permissionsOf(from).contains(Permission.clipboardSync)) {
-      _recordDeniedInbox(from, 'clipboardSync', MeshMessageKind.clipboard);
+    if (!_requireViewPermission(
+        from, Permission.clipboardSync, MeshMessageKind.clipboard)) {
       return;
     }
     ClipboardEntry entry;
@@ -1710,9 +1710,8 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void _handleNotification(String from, Map<String, dynamic> payload) {
-    if (!_permissionsOf(from).contains(Permission.readNotification)) {
-      _recordDeniedInbox(
-          from, 'readNotification', MeshMessageKind.notification);
+    if (!_requireViewPermission(
+        from, Permission.readNotification, MeshMessageKind.notification)) {
       return;
     }
     DeviceNotification notification;

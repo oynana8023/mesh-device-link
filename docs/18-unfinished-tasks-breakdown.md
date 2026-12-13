@@ -409,6 +409,7 @@
   - **本轮落地加固（纯 Dart、可测）**：`sendPairingInvite` 的 `sendTo` 包 try/catch——投递异常记 `send-failed` 审计、返回 false，不登记本机等待态（避免假等待）；补两条单测：投递异常兜底断言、入站待确认邀请经收件箱进入待配对列表（锁定跨端入站基线）。
   - **待确认缺口（P9-gap-1，不擅自改）**：入站 pending 邀请的身份字段语义未定型——`PairingRequest.peerId` 在发起侧填的是目标对端，接纳侧回送回执需回邀请方；当前以 `from` 与 payload.peerId 相等的自洽用例覆盖。是否改为"以通道鉴权 from 覆盖 peerId"、字段命名（targetId/peerId）如何消歧，需先拍板再改。
   - 验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152（+2）、relay 17 pass / 0 fail。
+- **P9 补充复核（含一处等价重构）**：① **入站权限闸门一致性**——telemetry/processes/bluetooth/media/displays/summary 均走 `viewTelemetry` 闸门，clipboard/notification 各走 `clipboardSync`/`readNotification`，越权记 denied 审计不入库；本轮已将 clipboard/notification 内联判断统一复用 `_requireViewPermission` 辅助（行为等价，消除重复）。② **dispose 资源释放**——定时器（本地/中继/待决）、relay/lan/直连/直连监听/主通道、在途请求、告警冷却、外设控制器、流通道、sink 桥接订阅、采样器均在 `dispose()` 释放并置空。③ **死入口扫描**——未发现空回调假按钮；触控板 tap/move/drag/scroll 经 `sendCommand` + `canRun` 守卫接线；媒体栏/趋势图/空态均为诚实空态，不凭空填数。基线维持 59/6/106/25/152/17，analyze 0 issue。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
