@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 161、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 161、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -450,6 +450,11 @@
   - **运行时长模板迁入字典**：`runtimeMinutes`/`runtimeHours` 原静态层文案含中文「运行」，切英文会漏译；迁入 `AppStringsDictionary`（zh 沿用现有中文，en 给 `$min min` / `$h h $m m`），`formatUptime` 改为接收字典参数，概览页调用点传入 strings；`page_common.dart` 纳入 `ds_app.dart` 公开导出。
   - **语言无关项保留静态层**：`manualConnectHint`/`relayUrlHint`（IP:端口示例）、`idEllipsis`（ID 截断）不依赖语言，保留静态层，不强行字典化。
   - 补字典模板与 `formatUptime` 中英/走分钟/走小时断言 2 组。验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 161（+2）、relay 24 全绿；format 0 changed。
+- **A2 Dart 层针对性补单测（本轮）**：
+  - **ds_protocol**：补 `DeviceInfo` 往返与脏 JSON 兜底（缺字段回落空串/unknown）；补 `ConnectionDiagnostics` 健康判定——`isHealthy`（在线 + 有控制通道 + 无 error 级）、`worstSeverity`（空问题 ok、多级别取最高）、`DiagnosticIssue` 等值/哈希与脏数据回落。ds_protocol 61 → 67。
+  - **ds_control**：补 `PeerSession` 会话聚合层在线判定——设备离线任何状态不在线；在线时 connected/relay 在线、connecting/disconnected 不在线；补序列化往返与脏 JSON 兜底。ds_control 108 → 112。
+  - **ds_ui**：补 `ResponsiveInfo` 边界档位（medium 竖屏两列底部栏、compact 横屏回退底部栏）与 `cardPadding` 随紧高度切换（12/16）断言。ds_ui 26 → 28。
+  - 复核：ds_sensor 缓冲/不可变边界已覆盖、ds_app 各子域 store 与 secret 兜底已覆盖，本轮不重复补测。验证：五包 analyze 0 issue；ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 161、relay 24 全绿；format 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

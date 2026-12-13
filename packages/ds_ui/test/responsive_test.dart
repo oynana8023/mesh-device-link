@@ -57,4 +57,41 @@ void main() {
     expect(info.metricColumns, 3);
     expect(info.twoColumnContent, true);
   });
+
+  test('medium 竖屏：两列、底部栏、单栏', () {
+    final info = ResponsiveInfo(
+      platform: AppPlatformKind.mobile,
+      orientation: Orientation.portrait,
+      band: WidthBand.medium,
+      width: 700,
+      height: 900,
+    );
+    expect(info.metricColumns, 2);
+    expect(info.navigation, NavigationKind.bottomBar);
+    expect(info.twoColumnContent, false);
+  });
+
+  test('compact 横屏宽度过小回退底部栏；cardPadding 随紧高度切换', () {
+    final info = ResponsiveInfo(
+      platform: AppPlatformKind.mobile,
+      orientation: Orientation.landscape,
+      band: WidthBand.compact,
+      width: 400,
+      height: 360,
+    );
+    expect(info.navigation, NavigationKind.bottomBar);
+    expect(info.metricColumns, 2);
+    expect(info.tightHeight, true);
+    expect(info.cardPadding, 12);
+
+    final tall = ResponsiveInfo(
+      platform: AppPlatformKind.mobile,
+      orientation: Orientation.landscape,
+      band: WidthBand.medium,
+      width: 700,
+      height: 600,
+    );
+    expect(tall.tightHeight, false);
+    expect(tall.cardPadding, 16);
+  });
 }

@@ -785,4 +785,140 @@ void main() {
       expect(video.isFallback, isFalse);
     });
   });
+
+  group('设备信息往返与兜底', () {
+    test('DeviceInfo 往返字段一致', () {
+      const info = DeviceInfo(
+        deviceId: 'd-1',
+        displayName: '我的手机',
+        type: DeviceType.android,
+        systemVersion: 'Android 14',
+      );
+      final restored = DeviceInfo.fromJson(info.toJson());
+      expect(restored.deviceId, 'd-1');
+      expect(restored.displayName, '我的手机');
+      expect(restored.type, DeviceType.android);
+      expect(restored.systemVersion, 'Android 14');
+    });
+
+    test('DeviceInfo 脏 JSON 缺字段回落空串与 unknown', () {
+      final info = DeviceInfo.fromJson(<String, dynamic>{'type': 'bogus'});
+      expect(info.deviceId, '');
+      expect(info.displayName, '');
+      expect(info.type, DeviceType.unknown);
+      expect(info.systemVersion, '');
+    });
+  });
+
+  group('连接诊断健康判定', () {
+    DiagnosticIssue issue(String code, DiagnosticSeverity s) =>
+        DiagnosticIssue(code: code, message: code, severity: s);
+
+    test('在线且有控制通道、无 error 级视为健康', () {
+      const d = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: true,
+        channel: ChannelMode.lan,
+        hasControlChannel: true,
+        lastError: null,
+        issues: [
+          DiagnosticIssue(
+              code: 'info', message: 'ok', severity: DiagnosticSeverity.info),
+        ],
+      );
+      expect(d.isHealthy, true);
+      expect(d.worstSeverity, DiagnosticSeverity.info);
+    });
+
+    test('离线 / 无控制通道 / 存在 error 级均不健康', () {
+      final offline = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: false,
+        channel: ChannelMode.lan,
+        hasControlChannel: true,
+        lastError: null,
+        issues: const [],
+      );
+      expect(offline.isHealthy, false);
+
+      final noChannel = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: true,
+        channel: ChannelMode.relay,
+        hasControlChannel: false,
+        lastError: null,
+        issues: const [],
+      );
+      expect(noChannel.isHealthy, false);
+
+      final hasError = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: true,
+        channel: ChannelMode.lan,
+        hasControlChannel: true,
+        lastError: 'E1',
+        issues: [issue('e', DiagnosticSeverity.error)],
+      );
+      expect(hasError.isHealthy, false);
+    });
+
+    test('worstSeverity 空问题为 ok，多级别取最高', () {
+      expect(
+        const ConnectionDiagnostics(
+          peerId: 'p1',
+          peerSeen: false,
+          peerOnline: false,
+          channel: ChannelMode.unknown,
+          hasControlChannel: false,
+          lastError: null,
+          issues: [],
+        ).worstSeverity,
+        DiagnosticSeverity.ok,
+      );
+
+      final mixed = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: true,
+        channel: ChannelMode.lan,
+        hasControlChannel: true,
+        lastError: null,
+        issues: [
+          issue('i', DiagnosticSeverity.info),
+          issue('w', DiagnosticSeverity.warn),
+          issue('e', DiagnosticSeverity.error),
+        ],
+      );
+      expect(mixed.worstSeverity, DiagnosticSeverity.error);
+
+      final warnOnly = ConnectionDiagnostics(
+        peerId: 'p1',
+        peerSeen: true,
+        peerOnline: true,
+        channel: ChannelMode.lan,
+        hasControlChannel: true,
+        lastError: null,
+        issues: [issue('w', DiagnosticSeverity.warn)],
+      );
+      expect(warnOnly.worstSeverity, DiagnosticSeverity.warn);
+    });
+
+    test('DiagnosticIssue 等值与 hashCode；脏 JSON 回落默认', () {
+      const a = DiagnosticIssue(
+          code: 'c', message: 'm', severity: DiagnosticSeverity.warn);
+      const b = DiagnosticIssue(
+          code: 'c', message: 'm', severity: DiagnosticSeverity.warn);
+      expect(a == b, true);
+      expect(a.hashCode, b.hashCode);
+
+      final dirty = DiagnosticIssue.fromJson(const {'severity': 'bogus'});
+      expect(dirty.severity, DiagnosticSeverity.info);
+      expect(dirty.code, '');
+      expect(dirty.message, '');
+    });
+  });
 }
