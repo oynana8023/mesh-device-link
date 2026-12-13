@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 123、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 126、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -319,6 +319,7 @@
 - **ARC-01b（设备状态快照子域抽离，第二批）**：把按对端聚合的外设显示/媒体/系统摘要/往返延迟快照从 `MeshRepository` 抽到独立 `device_state/device_state_store.dart` 的 `DeviceStateStore`（整体替换式快照，无追加裁剪，对端清理集中处理），仓库门面转发；补 3 条单测（按对端隔离读取、整体覆盖、removePeer 清空），ds_app 测试 114 → 117。CI 首轮 android 因 Maven Central 429 限流下载 Kotlin 插件元数据失败（非代码问题），rerun 后三流水线 success。
 - **ARC-01c（收件子域抽离，第三批）**：把对端剪贴板条目与系统通知从 `MeshRepository` 抽到独立 `inbox/inbox_log.dart` 的 `InboxLog`（追加最新在前、容量 200、按对端清理，两类隔离），仓库门面转发；补 3 条单测（最新在前与两类隔离、容量淘汰、removePeer 清理），ds_app 测试 117 → 120。
 - **ARC-01d（文件管理子域抽离，第四批）**：把传输任务队列与目录浏览清单从 `MeshRepository` 抽到独立 `file_transfer/file_transfer_store.dart` 的 `FileTransferStore`（任务按 ID upsert、目录按对端替换/清理，任务不随对端移除），仓库门面转发；补 3 条单测（upsert 新增与替换、目录读取与空态、removePeer 清目录留任务），ds_app 测试 120 → 123。
+- **ARC-01e（遥测采集子域抽离，第五批）**：把遥测指标、已见标记、进程列表、蓝牙设备、短时历史缓冲从 `MeshRepository` 抽到独立 `telemetry/telemetry_store.dart` 的 `TelemetryStore`（按对端聚合，pushTelemetry 写指标/标记/历史，进程与蓝牙整体替换，对端清理集中处理），仓库门面转发；补 3 条单测（push 写入与历史、进程蓝牙替换与空态、removePeer 清空），ds_app 测试 123 → 126。
 - **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
