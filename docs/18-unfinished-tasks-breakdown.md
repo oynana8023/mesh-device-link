@@ -321,6 +321,12 @@
 - **ARC-01d（文件管理子域抽离，第四批）**：把传输任务队列与目录浏览清单从 `MeshRepository` 抽到独立 `file_transfer/file_transfer_store.dart` 的 `FileTransferStore`（任务按 ID upsert、目录按对端替换/清理，任务不随对端移除），仓库门面转发；补 3 条单测（upsert 新增与替换、目录读取与空态、removePeer 清目录留任务），ds_app 测试 120 → 123。
 - **ARC-01e（遥测采集子域抽离，第五批）**：把遥测指标、已见标记、进程列表、蓝牙设备、短时历史缓冲从 `MeshRepository` 抽到独立 `telemetry/telemetry_store.dart` 的 `TelemetryStore`（按对端聚合，pushTelemetry 写指标/标记/历史，进程与蓝牙整体替换，对端清理集中处理），仓库门面转发；补 3 条单测（push 写入与历史、进程蓝牙替换与空态、removePeer 清空），ds_app 测试 123 → 126。
 - **ARC-01f（告警子域抽离，第六批）**：把告警事件列表与冷却去重表从 `MeshRepository` 抽到独立 `alert/alert_store.dart` 的 `AlertStore`（追加最新在前、容量 200、按对端清理、冷却标记；阈值规则判定仍留仓库）；顺带删除已无调用方的 `_capList`/`_maxInboxEntries`。补 4 条单测（最新在前与容量淘汰、冷却读写、removePeer 清告警与冷却、clearCooldown 只清冷却），ds_app 测试 126 → 130。
+- **ARC-01 剩余高耦合域（后续迭代，本阶段不强抽）**：以下集合与建链/发送/原生桥接流程交织，纯代码无真机验证下抽离风险高，列为后续按"流程方法随存储一起下沉"的迭代项：
+  1. **会话/配对**（`_peers`/`_pendingPairings`/`_outgoingPairings`）：与建链、配对 TTL、邀请接纳状态机耦合；
+  2. **命令在途**（`_inFlight`/`_inFlightByPeer`/`_lastReceipt`）：嵌入 sendCommand 去重、完成清理与回执记录流程；
+  3. **外设桥接**（`_peripheralControllers`/`_streamChannels`/`_sinkBridgeSubs`/`_streamSamples`）：与会话生命周期、流帧采样与订阅释放（RES-01）耦合；
+  4. **快捷动作**（`_quickActions`）：与 SettingsStore 持久化双向耦合（启动加载、变更保存）。
+  抽离前置：先稳定通道/会话抽象，并在真机核对会话增删、命令在途、外设串流释放行为后再下沉。
 - **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
