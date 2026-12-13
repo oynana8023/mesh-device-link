@@ -1,0 +1,261 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_ui/ds_ui.dart' hide AppStrings;
+
+import '../l10n/app_strings.dart';
+import '../mesh_repository.dart';
+import 'shared_widgets.dart';
+
+/// 自定义快捷动作管理：列出现有动作（可删除）并提供新增表单。
+///
+/// 动作仅保存在本机；是否真正执行取决于对端能力与权限，未落地命令在面板入口处已置灰。
+class QuickActionEditorDialog extends StatefulWidget {
+  final MeshRepository repository;
+
+  const QuickActionEditorDialog({required this.repository});
+
+  @override
+  State<QuickActionEditorDialog> createState() =>
+      _QuickActionEditorDialogState();
+}
+
+class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
+  final _label = TextEditingController();
+  final _target = TextEditingController();
+  final _key = TextEditingController();
+  QuickActionKind _kind = QuickActionKind.shortcut;
+  bool _ctrl = false;
+  bool _alt = false;
+  bool _shift = false;
+  bool _meta = false;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _target.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  bool _canSave() {
+    if (_label.text.trim().isEmpty) return false;
+    if (_kind == QuickActionKind.shortcut) {
+      return _key.text.trim().isNotEmpty;
+    }
+    return _target.text.trim().isNotEmpty;
+  }
+
+  void _save() {
+    final label = _label.text.trim();
+    if (label.isEmpty || !_canSave()) return;
+
+    ShortcutChord? chord;
+    String? target;
+    if (_kind == QuickActionKind.shortcut) {
+      chord = ShortcutChord(
+        ctrl: _ctrl,
+        alt: _alt,
+        shift: _shift,
+        meta: _meta,
+        key: _key.text.trim(),
+      );
+    } else {
+      target = _target.text.trim();
+    }
+
+    widget.repository.addQuickAction(QuickAction(
+      id: '',
+      label: label,
+      kind: _kind,
+      shortcut: chord,
+      target: target,
+    ));
+
+    _label.clear();
+    _target.clear();
+    _key.clear();
+    setState(() {
+      _ctrl = _alt = _shift = _meta = false;
+      _kind = QuickActionKind.shortcut;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final actions = widget.repository.quickActions;
+
+    return AlertDialog(
+      title: const Text(AppStrings.quickActionTitle),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (actions.isEmpty)
+                const EmptyHint(text: AppStrings.quickActionEmpty)
+              else
+                ...actions.map((a) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GlassPanel(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(a.label,
+                                      style: theme.textTheme.titleMedium,
+                                      overflow: TextOverflow.ellipsis),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    a.shortcut?.label ?? a.target ?? '',
+                                    style: theme.textTheme.labelSmall,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(quickActionKindLabel(a.kind),
+                                style: theme.textTheme.labelSmall),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: AppStrings.quickActionDelete,
+                              onPressed: () {
+                                widget.repository.removeQuickAction(a.id);
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.delete_outline,
+                                  color: DSTheme.danger, size: 20),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _label,
+                decoration: const InputDecoration(
+                  labelText: AppStrings.quickNameLabel,
+                  hintText: AppStrings.quickNameHint,
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<QuickActionKind>(
+                initialValue: _kind,
+                decoration: const InputDecoration(
+                  labelText: AppStrings.quickKindLabel,
+                  isDense: true,
+                ),
+                items: [
+                  for (final k in QuickActionKind.values)
+                    DropdownMenuItem(
+                      value: k,
+                      child: Text(quickActionKindLabel(k)),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _kind = v ?? _kind),
+              ),
+              if (_kind == QuickActionKind.shortcut) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _key,
+                  decoration: const InputDecoration(
+                    labelText: AppStrings.quickKeyLabel,
+                    hintText: AppStrings.quickKeyHint,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    _ModifierCheck(
+                      label: 'Ctrl',
+                      value: _ctrl,
+                      onChanged: (v) => setState(() => _ctrl = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Alt',
+                      value: _alt,
+                      onChanged: (v) => setState(() => _alt = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Shift',
+                      value: _shift,
+                      onChanged: (v) => setState(() => _shift = v),
+                    ),
+                    _ModifierCheck(
+                      label: 'Meta',
+                      value: _meta,
+                      onChanged: (v) => setState(() => _meta = v),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _target,
+                  decoration: InputDecoration(
+                    labelText: switch (_kind) {
+                      QuickActionKind.launchApp => AppStrings.quickTargetApp,
+                      QuickActionKind.openUrl => AppStrings.quickTargetUrl,
+                      QuickActionKind.runCommand =>
+                        AppStrings.quickTargetCommand,
+                      QuickActionKind.shortcut =>
+                        AppStrings.quickTargetShortcut,
+                    },
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStrings.actionClose),
+        ),
+        ElevatedButton(
+          onPressed: _canSave() ? _save : null,
+          child: const Text(AppStrings.actionAdd),
+        ),
+      ],
+    );
+  }
+}
+
+/// 修饰键勾选行：Ctrl / Alt / Shift / Meta。
+class _ModifierCheck extends StatelessWidget {
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _ModifierCheck({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Checkbox(
+          value: value,
+          onChanged: (v) => onChanged(v ?? false),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ],
+    );
+  }
+}
