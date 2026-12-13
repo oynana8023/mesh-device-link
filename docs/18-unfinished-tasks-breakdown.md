@@ -31,6 +31,7 @@
 | F-04 | 分架构包体积裁剪 | APK 三架构 52.3MB；未拆分 | 双端/CI | 阶段6 | 待验证 | P3 |
 | F-05 | 能力面一致性自动校验 | 目录+校验+单测已落地；新增命令需真机验收后入目录 | CI/单测 | 阶段1 | 云端已落地 | P1 |
 | F-06 | 中继鉴权加固（阶段1 止血） | 时序安全比较+Bearer 规范化+未配令牌告警+宽松模式来源限制已落地；公网强制鉴权/限流待部署侧收口 | 服务端 | 阶段1 | 云端部分落地 | P1 |
+| F-07 | 开机自启动设置项 | 模型字段 `autoStart` 与禁用开关在；副标题「暂未接入」，无原生自启动入口（Android 开机接收者 / Windows 启动项） | Android 真机 + Windows | 阶段5/阶段6 | 阻塞 | P3 |
 
 > 优先级：P1 主流程/安全/高频；P2 一致性/体验/覆盖；P3 打磨项。阻塞项必须在对应原生/真机环境完成验收后核销。
 
@@ -436,6 +437,14 @@
   - **流帧发送兜底**：`handleNativeAudioFrame`/`handleNativeVideoFrame` 的 `channel.send(frame)` 加 `catchError((_) => null)`；断链后失败帧静默丢弃，不产生未捕获错误（帧流不记审计，避免高频刷屏）。
   - 补 3 条回归：配对回执异常审计、命令回执 ack 异常审计、周期上行某对端失败不中断其余对端（p2 仍收到 telemetry/capability）。
   - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159（+3）、relay 24 全绿；format 重排 2 文件后复检 0 changed。
+- **Cloud 静态走查收口（本轮，无业务代码改动）**：
+  - **relay 输入边界复核**：鉴权→限流统一前置（OPTIONS 预检除外）；`validId` 限长、`normalizeInfo` 类型兜底、`MAX_BODY_BYTES` 256KB 请求体上限、`MAX_INBOX` 条数、`MAX_PEERS` 容量、长轮询不自动登记未注册设备；未发现新的纯 Node 缺口。
+  - **protocol 反序列化复核**：枚举经 `decodeEnum/OrNull` 回落，字符串/数值/布尔经 `asStringOrNull/asNumOr/asBoolOr` 兜底；抽查模型均有 `is num/is List/is Map` 前置守卫，无裸强转脏数据抛错路径。
+  - **control 分发复核**：权限→参数→执行→审计→catch 闭环；`_validateArgs` 覆盖命令参数类型/枚举/范围。
+  - **仓库释放复核**：本地/中继/局域网定时器、pendingTimers、relay/lan/直连链路与服务端通道、在途请求、告警冷却、外设控制器、流通道、sink 桥接订阅、采样器均在 `dispose()` 释放并置空。
+  - **持久化复核**：令牌经 SecretStore 剥离出普通设置 JSON，读失败回落默认、脏条目跳过、设备 ID UUID v4 安全随机；加密后端（Keystore/DPAPI）仍阻塞原生。
+  - **UI 禁用态复核**：全库仅 `autoStart` 一处 `onChanged: null` 禁用开关，副标题「暂未接入」明示未支持，无假可点入口；登记为 F-07 未落地占位。
+  - 结论：云端纯 Dart/Node/文档加固已到收口边界；剩余项全部阻塞原生/真机/双端联调（见 G 组）。基线维持：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159、relay 24。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
