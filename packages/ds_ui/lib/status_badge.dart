@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 连接状态徽标：在线 / 离线 + 通道类型 + 可选延迟。
 class ConnectionBadge extends StatelessWidget {
@@ -22,10 +22,11 @@ class ConnectionBadge extends StatelessWidget {
     return channel == ChannelMode.relay ? DSTheme.warning : DSTheme.mint;
   }
 
-  String get _label => channelBadgeLabel(channel, online: online);
-
   @override
   Widget build(BuildContext context) {
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
+    final label = strings.channelBadgeLabel(channel, online: online);
     final latency = latencyMs;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -42,7 +43,7 @@ class ConnectionBadge extends StatelessWidget {
             decoration: BoxDecoration(color: _color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
-          Text(_label,
+          Text(label,
               style: Theme.of(context)
                   .textTheme
                   .labelSmall

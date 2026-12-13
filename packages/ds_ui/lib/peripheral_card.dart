@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
 import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 import 'app_theme.dart';
 import 'ds_toggle.dart';
 import 'glass_panel.dart';
@@ -114,6 +115,8 @@ class PeripheralCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final accent = available ? DSTheme.mint : DSTheme.textSecondary;
     final (statusText, statusColor) = _status(theme);
     final subtitle = pending ? AppStrings.pendingSubtitle : statusText;
@@ -138,7 +141,7 @@ class PeripheralCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(peripheralRoleLabel(role),
+                Text(strings.peripheralRoleLabel(role),
                     style: theme.textTheme.titleMedium),
                 const SizedBox(height: 2),
                 Text(

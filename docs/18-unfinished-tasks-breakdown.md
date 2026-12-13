@@ -355,7 +355,9 @@
   - **未落地/待跟进（F-03.8 剩余）**：① 字典英文为人工确定翻译，未覆盖项回落中文，后续随文案新增同步补全；② 真机双语言文案即时切换、Global 组件双语言表现云端无法复现，待 G 组真机回归。
 
 - **F-03.9（枚举/类型/状态标签函数字典化）**：6 个标签映射迁入 `AppStringsDictionary`：`deviceTypeLabel`（设备类型）、`bluetoothKindLabel`（蓝牙类型）、`transferStatusLabel`（传输状态）、`quickActionKindLabel`（快捷动作类型）、`pairingStatusLabel`（配对状态）、`featureLabel`（特性标识，未覆盖原样返回）。视图调用点全部由顶层函数改为 `strings.<label>`：概览蓝牙行、设备页本机/对端/能力标签、配对对话框状态与类型、文件页传输状态、快捷动作框类型；对应移除 4 个视图文件未再使用的 `app_strings` import。字典方法内按 `_isEn` 直接给中英双份标签，不再委托同名顶层函数（避免递归）；`app_strings.dart` 顶层函数与 `app_strings_test.dart` 中文断言保留，作为静态中文兜底。`repository_l10n_test.dart` 新增字典标签映射用例，断言 zh/en 各标签与 `featureLabel` 未覆盖标识原样回落。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 149 全绿；relay 17；format 0 changed。
-  - **未落地/待跟进（F-03.9 剩余）**：① ds_ui 层 `peripheralRoleLabel`（外设角色标签）仍为顶层中文函数，未接入字典，待 ds_ui 包后续本地化；② 真机双语言标签表现待 G 组回归核对。
+  - **未落地/待跟进（F-03.9 剩余）**：ds_ui 层标签函数字典化转入 F-03.10；真机双语言标签表现待 G 组回归核对。
+- **F-03.10（ds_ui 标签函数字典化）**：基础组件包独立建轻量字典 `UiStringsDictionary(UiLocale.zh/en)` + `UiLocalizations` 包装 + `UiLocalizationsDelegate`（与 ds_app 字典同构但独立成包，避免基础包反向依赖应用层）。6 个顶层标签函数迁入字典：`peripheralRoleLabel`（外设角色）、`alertLevelLabel`（告警级别）、`auditResultLabel`（审计结果）、`auditActionLabel`（审计动作，未覆盖原样返回）、`permissionLabel`（权限位）、`channelBadgeLabel`（链路徽标，离线优先）。6 个组件（peripheral_card/alert_tile/audit_tile/permission_panel/status_badge）经 `UiLocalizations.maybeOf(context)` 解析、缺失回落中文；不再使用的 `app_strings` import 同步清理。ds_app `appLocalizationDelegates` 追加 `UiLocalizationsDelegate()`，`ds_ui.dart` 出口补导出。新增 `test/ui_localizations_test.dart` 5 条映射用例，断言 zh 回落中文、en 给出英文、未知动作/标识原样回落。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 23（原 18 + 新增 5）、ds_app 149 全绿；relay 17 pass / 0 fail；format 重排 3 文件后复检 0 issue。
+  - **未落地/待跟进（F-03.10 剩余）**：① ds_ui 60+ 静态常量（通用按钮/外设状态/媒体控制/文件剪贴板/显示器/趋势空态等）仍为中文静态层，尚未逐组件字典化，英文为最小可切换集；② 真机切英文后 Global/基础组件全链路表现云端无法复现，待 G 组核对。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

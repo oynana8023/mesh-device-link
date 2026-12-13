@@ -4,6 +4,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'app_theme.dart';
 import 'glass_panel.dart';
 import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 操作审计条目（只读）：动作、结果徽标、发起 / 被控、时间与通道。
 class AuditTile extends StatelessWidget {
@@ -26,8 +27,6 @@ class AuditTile extends StatelessWidget {
         AuditResult.failed => DSTheme.danger,
       };
 
-  String get _resultLabel => auditResultLabel(entry.result);
-
   String _formatTime(int ms) {
     if (ms <= 0) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -39,6 +38,10 @@ class AuditTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
+    final actionLabel = strings.auditActionLabel(entry.action);
+    final resultLabel = strings.auditResultLabel(entry.result);
     final target = targetLabel ?? entry.targetDeviceId;
     final time = _formatTime(entry.timestamp);
 
@@ -69,7 +72,7 @@ class AuditTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        auditActionLabel(entry.action),
+                        actionLabel,
                         style: theme.textTheme.titleMedium,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -82,7 +85,7 @@ class AuditTile extends StatelessWidget {
                         color: _resultColor.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Text(_resultLabel,
+                      child: Text(resultLabel,
                           style: theme.textTheme.labelSmall
                               ?.copyWith(color: _resultColor)),
                     ),

@@ -3,7 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'glass_panel.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 
 /// 告警事件条目。
 class AlertTile extends StatelessWidget {
@@ -20,8 +20,6 @@ class AlertTile extends StatelessWidget {
         AlertLevel.critical => DSTheme.danger,
       };
 
-  String get _levelLabel => alertLevelLabel(event.level);
-
   String _formatTime(int ms) {
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     final h = dt.hour.toString().padLeft(2, '0');
@@ -32,6 +30,9 @@ class AlertTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
+    final levelLabel = strings.alertLevelLabel(event.level);
     return GlassPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -63,7 +64,7 @@ class AlertTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              _levelLabel,
+              levelLabel,
               style: theme.textTheme.labelSmall?.copyWith(color: _color),
             ),
           ),

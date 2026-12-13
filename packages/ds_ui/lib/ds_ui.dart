@@ -11,6 +11,7 @@ export 'ds_toggle.dart';
 export 'file_browse_tile.dart';
 export 'glass_panel.dart';
 export 'l10n/app_strings.dart';
+export 'l10n/ui_localizations.dart';
 export 'media_control_bar.dart';
 export 'metric_card.dart';
 export 'notification_tile.dart';

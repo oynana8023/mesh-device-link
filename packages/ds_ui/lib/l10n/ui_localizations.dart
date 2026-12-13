@@ -1,0 +1,202 @@
+/// ds_ui 基础组件包的轻量本地化字典（F-03.10）。
+///
+/// 与 ds_app 字典同构但独立成包，避免基础包反向依赖应用层。当前仅落地
+/// 中文（zh）与英文（en）；英文为最小可切换集合，未在本层覆盖的静态常量
+/// 仍回落 `app_strings.dart` 中文，后续逐组件迁移时补齐，不以占位符冒充完整翻译。
+library ui_localizations;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+import 'app_strings.dart' as fallback;
+
+/// ds_ui 支持的语言条目。
+enum UiLocale {
+  zh,
+  en,
+}
+
+extension UiLocaleX on UiLocale {
+  /// 由系统/设置传入的 [Locale] 解析为受支持条目；未识别一律回落中文。
+  static UiLocale resolve(Locale? locale) =>
+      locale?.languageCode == 'en' ? UiLocale.en : UiLocale.zh;
+}
+
+/// 按当前语言提供组件层标签文案的字典。
+///
+/// 中文不另存一份，直接委托既有顶层标签函数；英文只覆盖确定可译的枚举与
+/// 动作标签，未覆盖项（如 `auditActionLabel` 未知动作）原样返回。
+class UiStringsDictionary {
+  final UiLocale locale;
+
+  const UiStringsDictionary(this.locale);
+
+  bool get _isEn => locale == UiLocale.en;
+
+  /// 外设角色标签。
+  String peripheralRoleLabel(PeripheralRole role) => switch (role) {
+        PeripheralRole.camera =>
+          _isEn ? 'External camera' : fallback.peripheralRoleLabel(role),
+        PeripheralRole.microphone =>
+          _isEn ? 'External mic' : fallback.peripheralRoleLabel(role),
+        PeripheralRole.speaker =>
+          _isEn ? 'External speaker' : fallback.peripheralRoleLabel(role),
+        PeripheralRole.radio =>
+          _isEn ? 'Radio extension' : fallback.peripheralRoleLabel(role),
+        PeripheralRole.extendedScreen =>
+          _isEn ? 'Extended display' : fallback.peripheralRoleLabel(role),
+      };
+
+  /// 告警级别标签。
+  String alertLevelLabel(AlertLevel level) => switch (level) {
+        AlertLevel.info => _isEn ? 'Info' : fallback.alertLevelLabel(level),
+        AlertLevel.warning =>
+          _isEn ? 'Warning' : fallback.alertLevelLabel(level),
+        AlertLevel.critical =>
+          _isEn ? 'Critical' : fallback.alertLevelLabel(level),
+      };
+
+  /// 审计结果标签。
+  String auditResultLabel(AuditResult result) => switch (result) {
+        AuditResult.success =>
+          _isEn ? 'Success' : fallback.auditResultLabel(result),
+        AuditResult.denied =>
+          _isEn ? 'Denied' : fallback.auditResultLabel(result),
+        AuditResult.failed =>
+          _isEn ? 'Failed' : fallback.auditResultLabel(result),
+      };
+
+  /// 审计动作名 → 可读标签；未覆盖的动作原样展示，不臆造。
+  String auditActionLabel(String action) {
+    if (!_isEn) return fallback.auditActionLabel(action);
+    return switch (action) {
+      'volumeSet' => 'Volume',
+      'displayBrightnessSet' => 'Brightness',
+      'displaySaturationSet' => 'Saturation',
+      'displayPower' => 'Screen on/off',
+      'processLaunch' => 'Launch app',
+      'processTerminate' => 'Kill process',
+      'systemSleep' => 'Sleep',
+      'systemRestart' => 'Restart',
+      'systemWake' => 'Wake-on-LAN',
+      'flashlightToggle' => 'Flashlight',
+      'ringPhone' => 'Ring',
+      'capturePhoto' => 'Capture photo',
+      'peripheralStart' => 'Start peripheral stream',
+      'peripheralStop' => 'Stop peripheral stream',
+      'mediaPlayPause' => 'Play / pause',
+      'mediaNext' => 'Next',
+      'mediaPrevious' => 'Previous',
+      'mediaStop' => 'Stop media',
+      'mediaMuteToggle' => 'Mute toggle',
+      'systemLock' => 'Lock',
+      'systemLogoff' => 'Log out',
+      'sendShortcut' => 'Shortcut',
+      'runQuickAction' => 'Quick action',
+      'scheduleAction' => 'Scheduled action',
+      'clipboardPush' => 'Push clipboard',
+      'displaySwitch' => 'Switch display',
+      'pointerMove' => 'Move pointer',
+      'pointerTap' => 'Pointer tap',
+      'pointerScroll' => 'Scroll',
+      'pointerDrag' => 'Drag',
+      'keyText' => 'Type text',
+      'uninstallApp' => 'Uninstall app',
+      'fileCopy' => 'File transfer',
+      _ => action,
+    };
+  }
+
+  /// 权限位标签（ds_protocol 枚举 → 展示文案）。
+  String permissionLabel(Permission permission) => switch (permission) {
+        Permission.viewTelemetry =>
+          _isEn ? 'View telemetry' : fallback.permissionLabel(permission),
+        Permission.controlVolume =>
+          _isEn ? 'Volume control' : fallback.permissionLabel(permission),
+        Permission.controlDisplay =>
+          _isEn ? 'Display control' : fallback.permissionLabel(permission),
+        Permission.controlProcess =>
+          _isEn ? 'Process control' : fallback.permissionLabel(permission),
+        Permission.controlAudioDevice =>
+          _isEn ? 'External audio' : fallback.permissionLabel(permission),
+        Permission.fileRead =>
+          _isEn ? 'Browse files' : fallback.permissionLabel(permission),
+        Permission.fileCopy =>
+          _isEn ? 'Copy files' : fallback.permissionLabel(permission),
+        Permission.powerSleep =>
+          _isEn ? 'Sleep' : fallback.permissionLabel(permission),
+        Permission.powerRestart =>
+          _isEn ? 'Restart' : fallback.permissionLabel(permission),
+        Permission.powerWake =>
+          _isEn ? 'Wake' : fallback.permissionLabel(permission),
+        Permission.controlPhoneLocator =>
+          _isEn ? 'Find phone' : fallback.permissionLabel(permission),
+        Permission.controlPhoneFlash =>
+          _isEn ? 'Flashlight' : fallback.permissionLabel(permission),
+        Permission.controlPhoneCamera =>
+          _isEn ? 'Take photo' : fallback.permissionLabel(permission),
+        Permission.controlPeripheral =>
+          _isEn ? 'Peripheral reuse' : fallback.permissionLabel(permission),
+        Permission.controlMedia =>
+          _isEn ? 'Media control' : fallback.permissionLabel(permission),
+        Permission.controlSession =>
+          _isEn ? 'Lock / log out' : fallback.permissionLabel(permission),
+        Permission.controlInput =>
+          _isEn ? 'Input & actions' : fallback.permissionLabel(permission),
+        Permission.clipboardSync =>
+          _isEn ? 'Clipboard sync' : fallback.permissionLabel(permission),
+        Permission.controlDisplaySwitch =>
+          _isEn ? 'Switch display' : fallback.permissionLabel(permission),
+        Permission.readNotification =>
+          _isEn ? 'Read notifications' : fallback.permissionLabel(permission),
+      };
+
+  /// 链路徽标文案：离线优先；在线时按通道类型给出标签。
+  String channelBadgeLabel(ChannelMode channel, {required bool online}) {
+    if (!online) return _isEn ? 'Offline' : fallback.AppStrings.badgeOffline;
+    return switch (channel) {
+      ChannelMode.lan =>
+        _isEn ? 'LAN direct' : fallback.AppStrings.badgeLanDirect,
+      ChannelMode.relay =>
+        _isEn ? 'Relay relay' : fallback.AppStrings.badgeRelayForward,
+      ChannelMode.unknown =>
+        _isEn ? 'Connected' : fallback.AppStrings.badgeConnected,
+    };
+  }
+}
+
+/// 组件经 `UiLocalizations.of(context).strings.<label>` 取值；delegate 负责
+/// 在语言变化时重新加载本对象。
+class UiLocalizations {
+  final Locale locale;
+  final UiStringsDictionary strings;
+
+  UiLocalizations(this.locale)
+      : strings = UiStringsDictionary(UiLocaleX.resolve(locale));
+
+  /// 从组件树解析当前 [UiLocalizations]；缺失时返回 null，由组件回落中文兜底。
+  static UiLocalizations? maybeOf(BuildContext context) =>
+      Localizations.of<UiLocalizations>(context, UiLocalizations);
+
+  /// 从组件树解析当前 [UiLocalizations]；缺失时抛异常。
+  static UiLocalizations of(BuildContext context) =>
+      maybeOf(context) ??
+      (throw FlutterError('未在组件树中挂载 UiLocalizationsDelegate'));
+}
+
+/// 自实现的多语言 delegate，不依赖 `flutter_localizations` 包。
+class UiLocalizationsDelegate extends LocalizationsDelegate<UiLocalizations> {
+  const UiLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) =>
+      const ['zh', 'en'].contains(locale.languageCode);
+
+  @override
+  Future<UiLocalizations> load(Locale locale) =>
+      SynchronousFuture<UiLocalizations>(UiLocalizations(locale));
+
+  @override
+  bool shouldReload(UiLocalizationsDelegate old) => false;
+}

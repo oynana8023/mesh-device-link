@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_ui/ds_ui.dart' show UiLocalizationsDelegate;
 
 import 'app_strings.dart';
 
@@ -549,4 +550,5 @@ class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
 const List<LocalizationsDelegate<dynamic>> appLocalizationDelegates = [
   ...GlobalMaterialLocalizations.delegates,
   AppLocalizationsDelegate(),
+  UiLocalizationsDelegate(),
 ];

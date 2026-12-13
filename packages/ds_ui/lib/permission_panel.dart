@@ -3,6 +3,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_theme.dart';
 import 'l10n/app_strings.dart';
+import 'l10n/ui_localizations.dart';
 import 'glass_panel.dart';
 
 /// 按等级分组的授权面板：选择基础 / 二级 / 全部档位，二次确认后应用。
@@ -144,6 +145,8 @@ class _GrantedGroups extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = UiLocalizations.maybeOf(context)?.strings ??
+        const UiStringsDictionary(UiLocale.zh);
     final byLevel = <PermissionLevel, List<Permission>>{};
     for (final permission in granted.values) {
       final level = levelOfPermission(permission);
@@ -175,7 +178,8 @@ class _GrantedGroups extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     for (final permission in entry.value)
-                      _PermissionChip(label: permissionLabel(permission)),
+                      _PermissionChip(
+                          label: strings.permissionLabel(permission)),
                   ],
                 ),
               ],
