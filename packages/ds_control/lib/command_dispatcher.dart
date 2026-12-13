@@ -11,6 +11,26 @@ typedef CommandExecutor = Future<CommandReceipt> Function(
 /// 审计回调：写入一条端侧审计记录。
 typedef AuditSink = void Function(AuditEntry entry);
 
+/// 无参 / 开关型命令：不校验入参，触发即执行。
+///
+/// 其余命令在 [CommandDispatcher._validateArgs] 内显式校验；未列入本集合、
+/// 又未定义校验规则的命令会被拒绝，避免后续新增命令被 default 分支静默放行。
+const Set<DeviceCommand> noParamCommands = {
+  DeviceCommand.systemSleep,
+  DeviceCommand.systemRestart,
+  DeviceCommand.systemWake,
+  DeviceCommand.ringPhone,
+  DeviceCommand.capturePhoto,
+  DeviceCommand.flashlightToggle,
+  DeviceCommand.mediaPlayPause,
+  DeviceCommand.mediaNext,
+  DeviceCommand.mediaPrevious,
+  DeviceCommand.mediaStop,
+  DeviceCommand.mediaMuteToggle,
+  DeviceCommand.systemLock,
+  DeviceCommand.systemLogoff,
+};
+
 /// 命令调度器：权限校验 → 参数校验 → 执行 → 回执 + 审计。
 ///
 /// 协议层禁止远程关机；关机命令根本不在枚举内，调度器不提供透传入口。
@@ -208,7 +228,10 @@ class CommandDispatcher {
         final text = args['text'];
         if (text is! String || text.isEmpty) return '输入文本不能为空';
       default:
-        break;
+        // 无参/开关型命令不校验参数；其余未定义规则的命令显式报错，
+        // 避免后续新增命令被 default 静默放行。
+        if (noParamCommands.contains(command)) return null;
+        return '命令参数规则未定义';
     }
     return null;
   }

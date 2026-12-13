@@ -32,12 +32,13 @@ class PairingRequest {
   });
 
   PairingRequest copyWith({
+    String? peerId,
     PairingStatus? status,
     String? channelHint,
   }) =>
       PairingRequest(
         requestId: requestId,
-        peerId: peerId,
+        peerId: peerId ?? this.peerId,
         displayName: displayName,
         deviceType: deviceType,
         createdAt: createdAt,

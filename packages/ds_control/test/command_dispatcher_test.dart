@@ -453,4 +453,23 @@ void main() {
     final bad = await shortcut.dispatch(DeviceCommand.sendShortcut, {}, 'b15');
     expect(bad.errorCode, CommandError.invalidArg);
   });
+
+  test('无参命令空参数放行执行', () async {
+    final repo = _dispatcher(PermissionSet.from(Permission.values));
+    for (final command in noParamCommands) {
+      final receipt = await repo.dispatch(command, {}, 'np-${command.name}');
+      expect(receipt.success, true, reason: '无参命令 ${command.name} 应放行');
+    }
+  });
+
+  test('命令分类完整：每个命令要么有显式参数规则，要么属于无参集合', () async {
+    final repo = _dispatcher(PermissionSet.from(Permission.values));
+    for (final command in DeviceCommand.values) {
+      if (noParamCommands.contains(command)) continue;
+      // 有参命令：缺少关键参数时应被参数校验拒绝，而非静默放行。
+      final receipt = await repo.dispatch(command, {}, 'cls-${command.name}');
+      expect(receipt.errorCode, CommandError.invalidArg,
+          reason: '有参命令 ${command.name} 应定义显式参数校验');
+    }
+  });
 }

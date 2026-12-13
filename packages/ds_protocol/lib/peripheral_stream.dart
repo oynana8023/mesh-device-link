@@ -258,12 +258,16 @@ class AudioStreamSpec {
   /// 接收端目标缓冲时长（毫秒），用于抵消网络抖动。
   final int targetBufferMs;
 
+  /// 编码是否为双方无交集后回落的基线档位（true 表示已降级，供 UI 提示）。
+  final bool isFallback;
+
   const AudioStreamSpec({
     this.sampleRate = 44100,
     this.channels = 1,
     this.bitDepth = 16,
     this.encoding = AudioEncoding.pcm16,
     this.targetBufferMs = 120,
+    this.isFallback = false,
   });
 
   /// 每声道单样本字节数。
@@ -275,6 +279,7 @@ class AudioStreamSpec {
     int? bitDepth,
     AudioEncoding? encoding,
     int? targetBufferMs,
+    bool? isFallback,
   }) =>
       AudioStreamSpec(
         sampleRate: sampleRate ?? this.sampleRate,
@@ -282,6 +287,7 @@ class AudioStreamSpec {
         bitDepth: bitDepth ?? this.bitDepth,
         encoding: encoding ?? this.encoding,
         targetBufferMs: targetBufferMs ?? this.targetBufferMs,
+        isFallback: isFallback ?? this.isFallback,
       );
 
   @override
@@ -292,11 +298,12 @@ class AudioStreamSpec {
           other.channels == channels &&
           other.bitDepth == bitDepth &&
           other.encoding == encoding &&
-          other.targetBufferMs == targetBufferMs;
+          other.targetBufferMs == targetBufferMs &&
+          other.isFallback == isFallback;
 
   @override
-  int get hashCode =>
-      Object.hash(sampleRate, channels, bitDepth, encoding, targetBufferMs);
+  int get hashCode => Object.hash(
+      sampleRate, channels, bitDepth, encoding, targetBufferMs, isFallback);
 
   Map<String, dynamic> toJson() => {
         'sampleRate': sampleRate,
@@ -304,6 +311,7 @@ class AudioStreamSpec {
         'bitDepth': bitDepth,
         'encoding': encoding.name,
         'targetBufferMs': targetBufferMs,
+        'isFallback': isFallback,
       };
 
   factory AudioStreamSpec.fromJson(Map<String, dynamic> json) {
@@ -331,6 +339,7 @@ class AudioStreamSpec {
         AudioEncoding.pcm16,
       ),
       targetBufferMs: targetBufferMs,
+      isFallback: json['isFallback'] == true,
     );
   }
 }
@@ -355,12 +364,16 @@ class VideoStreamSpec {
   /// 目标码率（kbps）。
   final int bitrateKbps;
 
+  /// 编码是否为双方无交集后回落的基线档位（true 表示已降级，供 UI 提示）。
+  final bool isFallback;
+
   const VideoStreamSpec({
     this.width = 1280,
     this.height = 720,
     this.fps = 30,
     this.encoding = VideoEncoding.h264,
     this.bitrateKbps = 2000,
+    this.isFallback = false,
   });
 
   /// 总像素量（用于按分辨率选码率 / 估算开销）。
@@ -372,6 +385,7 @@ class VideoStreamSpec {
     int? fps,
     VideoEncoding? encoding,
     int? bitrateKbps,
+    bool? isFallback,
   }) =>
       VideoStreamSpec(
         width: width ?? this.width,
@@ -379,6 +393,7 @@ class VideoStreamSpec {
         fps: fps ?? this.fps,
         encoding: encoding ?? this.encoding,
         bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+        isFallback: isFallback ?? this.isFallback,
       );
 
   @override
@@ -389,10 +404,12 @@ class VideoStreamSpec {
           other.height == height &&
           other.fps == fps &&
           other.encoding == encoding &&
-          other.bitrateKbps == bitrateKbps;
+          other.bitrateKbps == bitrateKbps &&
+          other.isFallback == isFallback;
 
   @override
-  int get hashCode => Object.hash(width, height, fps, encoding, bitrateKbps);
+  int get hashCode =>
+      Object.hash(width, height, fps, encoding, bitrateKbps, isFallback);
 
   Map<String, dynamic> toJson() => {
         'width': width,
@@ -400,6 +417,7 @@ class VideoStreamSpec {
         'fps': fps,
         'encoding': encoding.name,
         'bitrateKbps': bitrateKbps,
+        'isFallback': isFallback,
       };
 
   factory VideoStreamSpec.fromJson(Map<String, dynamic> json) {
@@ -424,6 +442,7 @@ class VideoStreamSpec {
         VideoEncoding.h264,
       ),
       bitrateKbps: bitrateKbps,
+      isFallback: json['isFallback'] == true,
     );
   }
 }
@@ -546,19 +565,24 @@ AudioStreamSpec negotiateAudioSpec(
       lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
 
   final AudioEncoding encoding;
+  final bool isFallback;
   if (useCodecSets) {
+    isFallback = lc.intersection(rc).isEmpty;
     encoding = commonAudioEncoding(lc, rc);
   } else if (local == null || remote == null) {
     encoding = (local ?? remote)?.encoding ?? AudioEncoding.pcm16;
+    isFallback = false;
   } else {
+    isFallback = {local.encoding}.intersection({remote.encoding}).isEmpty;
     encoding = commonAudioEncoding({local.encoding}, {remote.encoding});
   }
 
   if (local == null) {
-    return (remote ?? const AudioStreamSpec()).copyWith(encoding: encoding);
+    return (remote ?? const AudioStreamSpec())
+        .copyWith(encoding: encoding, isFallback: isFallback);
   }
   if (remote == null) {
-    return local.copyWith(encoding: encoding);
+    return local.copyWith(encoding: encoding, isFallback: isFallback);
   }
   return AudioStreamSpec(
     sampleRate: [local.sampleRate, remote.sampleRate]
@@ -570,6 +594,7 @@ AudioStreamSpec negotiateAudioSpec(
     targetBufferMs: [local.targetBufferMs, remote.targetBufferMs]
         .reduce((x, y) => x > y ? x : y)
         .clamp(20, 1000),
+    isFallback: isFallback,
   );
 }
 
@@ -601,19 +626,24 @@ VideoStreamSpec negotiateVideoSpec(
       lc != null && lc.isNotEmpty && rc != null && rc.isNotEmpty;
 
   final VideoEncoding encoding;
+  final bool isFallback;
   if (useCodecSets) {
+    isFallback = lc.intersection(rc).isEmpty;
     encoding = commonVideoEncoding(lc, rc);
   } else if (local == null || remote == null) {
     encoding = (local ?? remote)?.encoding ?? VideoEncoding.h264;
+    isFallback = false;
   } else {
+    isFallback = {local.encoding}.intersection({remote.encoding}).isEmpty;
     encoding = commonVideoEncoding({local.encoding}, {remote.encoding});
   }
 
   if (local == null) {
-    return (remote ?? const VideoStreamSpec()).copyWith(encoding: encoding);
+    return (remote ?? const VideoStreamSpec())
+        .copyWith(encoding: encoding, isFallback: isFallback);
   }
   if (remote == null) {
-    return local.copyWith(encoding: encoding);
+    return local.copyWith(encoding: encoding, isFallback: isFallback);
   }
   return VideoStreamSpec(
     width: [local.width, remote.width]
@@ -627,5 +657,6 @@ VideoStreamSpec negotiateVideoSpec(
     bitrateKbps: [local.bitrateKbps, remote.bitrateKbps]
         .reduce((x, y) => x < y ? x : y)
         .clamp(64, 20000),
+    isFallback: isFallback,
   );
 }

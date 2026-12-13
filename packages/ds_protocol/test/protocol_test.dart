@@ -619,6 +619,7 @@ void main() {
         remoteCodecs: {AudioEncoding.aac, AudioEncoding.pcm16},
       );
       expect(spec.encoding, AudioEncoding.aac);
+      expect(spec.isFallback, false, reason: '交集命中不应标记降级');
 
       // 集合无共同项 → 回落 pcm16。
       final none = negotiateAudioSpec(
@@ -628,6 +629,7 @@ void main() {
         remoteCodecs: {AudioEncoding.aac},
       );
       expect(none.encoding, AudioEncoding.pcm16);
+      expect(none.isFallback, true, reason: '无交集回落基线应标记降级');
     });
 
     test('视频按支持编码集合交集选编码，无交集回落 h264', () {
@@ -640,12 +642,21 @@ void main() {
         remoteCodecs: {VideoEncoding.h265, VideoEncoding.rawYuv},
       );
       expect(spec.encoding, VideoEncoding.h265);
+      expect(spec.isFallback, false);
 
-      // 两端编码集合完全无交集时回落基线 h264。
+      // 两端编码集合完全无交集时回落基线 h264，并标记降级。
       expect(
         commonVideoEncoding({VideoEncoding.h265}, {VideoEncoding.rawYuv}),
         VideoEncoding.h264,
       );
+      final none = negotiateVideoSpec(
+        const VideoStreamSpec(),
+        const VideoStreamSpec(),
+        localCodecs: {VideoEncoding.h265},
+        remoteCodecs: {VideoEncoding.rawYuv},
+      );
+      expect(none.encoding, VideoEncoding.h264);
+      expect(none.isFallback, true);
     });
 
     test('编码集合缺省时回落单条规格编码做交集（旧行为兼容）', () {
@@ -749,6 +760,29 @@ void main() {
       expect(PairingPayload.decode('https://example.com'), isNull);
       expect(PairingPayload.decode('dm-mesh://pair?peer=x&code=12'), isNull);
       expect(PairingPayload.decode(''), isNull);
+    });
+  });
+
+  group('音视频规范序列化往返', () {
+    test('音频 / 视频 isFallback 经 JSON 往返保持', () {
+      const audio =
+          AudioStreamSpec(encoding: AudioEncoding.pcm16, isFallback: true);
+      final audioBack = AudioStreamSpec.fromJson(audio.toJson());
+      expect(audioBack, audio);
+      expect(audioBack.isFallback, isTrue);
+
+      const video =
+          VideoStreamSpec(encoding: VideoEncoding.h264, isFallback: true);
+      final videoBack = VideoStreamSpec.fromJson(video.toJson());
+      expect(videoBack, video);
+      expect(videoBack.isFallback, isTrue);
+    });
+
+    test('缺省 isFallback 回落 false，脏数据不置真', () {
+      final audio = AudioStreamSpec.fromJson(const {'encoding': 'pcm16'});
+      expect(audio.isFallback, isFalse);
+      final video = VideoStreamSpec.fromJson(const {'encoding': 'h264'});
+      expect(video.isFallback, isFalse);
     });
   });
 }

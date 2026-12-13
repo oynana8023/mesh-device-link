@@ -2,6 +2,12 @@
 ///
 /// 注意：协议层**禁止**远程关机（`shutdown`），见 docs/07 与 docs/08。
 /// 被控端不实现、不暴露关机命令；只允许休眠与重启。
+///
+/// 触摸 / 指针命令参数口径（relative 增量模型，非归一化绝对坐标）：
+/// - `dx` / `dy`：相对上次位置的像素增量，数值为普通数值型，缺失按 0；
+/// - `button`：`left` / `right` / `middle`；
+/// - `phase`（拖拽）：`start` / `move` / `end`；
+/// - `keyText` 的 `text`：待输入字符串，走 IME，不走按键映射。
 enum DeviceCommand {
   /// 调节音量
   volumeSet,

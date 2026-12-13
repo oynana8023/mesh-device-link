@@ -1886,15 +1886,20 @@ class MeshRepository extends ChangeNotifier {
     }
     switch (request.status) {
       case PairingStatus.pending:
-        submitPairingInvite(request);
+        // 入站邀请身份以通道鉴权 from 为准校正：payload.peerId 不可信，
+        // 避免回执发错对象或纳错对端。
+        submitPairingInvite(request.copyWith(peerId: from));
       case PairingStatus.accepted:
-        // 对端接受了本机邀请：以 basic 权限纳入网格。
+        // 对端接受了本机邀请：以 basic 权限纳入网格。回执需来自本机记录的对端，
+        // 身份不符则忽略，防止伪造回执纳入陌生设备。
+        if (request.peerId != from) return;
         _adoptPeer(request);
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
         _markOutgoing(request, PairingStatus.accepted);
         _notify();
       case PairingStatus.declined:
-        // 对端拒绝：清理本机对应邀请记录。
+        // 对端拒绝：清理本机对应邀请记录。身份不符同样忽略。
+        if (request.peerId != from) return;
         _pendingPairings.removeWhere((r) => r.requestId == request.requestId);
         _markOutgoing(request, PairingStatus.declined);
         _notify();

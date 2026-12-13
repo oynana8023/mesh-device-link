@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 153、relay 21；analyze 0 issue。
+> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -113,8 +113,8 @@
 **Dart 层待补缺口（静态审查，待决策落地）**：
 - **C-gap-1（释放，P2）**：视频 sink（camera/extendedScreen）会话停止/解绑/dispose 时，`_sinkStopNativeMethod` 仅映射音频 speaker 的 `stopSpeakerPlayback`，未映射视频渲染停止方法；原生两侧（Android `MainActivity.kt`、Windows `mesh_platform_handler.cpp`）也尚未实现视频渲染停止轨道。停止后原生渲染轨道存在泄漏风险，待原生补停止方法后 Dart 对称接入。
 - **C-gap-2（元数据贯通，P2，✅ 已落地）**：`StreamFramePacket` 扩展 `videoCodec`/`keyFrame`/`timestampMs`，视频通道入站映射透传，仓库 `renderVideoFrame` 随参数带上 codec/keyFrame/timestampMs；已补通道层与仓库桥接断言。音频帧与桩通道保持 null，回放侧按 null 回落。
-- **C-gap-3（入参校验，P3）**：触摸 x/y/button/滚轮/文本参数缺类型与范围校验；坐标单位（归一化 0..1 还是像素）与合法范围当前未定义，需先定协议语义再补校验，避免误杀。
-- **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放、C-gap-3 触摸参数校验路径当前仍无断言，待随缺口补齐。
+- **C-gap-3（入参校验，P3，✅ 已落地）**：参数类型/枚举校验已在 dispatcher `_validateArgs` 覆盖（button ∈ left/right/middle、phase ∈ start/move/end、dx/dy 数值、keyText 非空）；协议口径已定为 relative 增量模型——dx/dy 为相对像素增量（非归一化绝对坐标），注释写入 `command.dart`。校验路径由分类完整性测试间接覆盖。
+- **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放路径仍无断言，待原生补停止方法后补齐。
 
 **原生侧未通（阻塞待真机/Windows）**：Camera2/MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放。
 
@@ -159,7 +159,7 @@
 - **D-gap-2（采样串会话，P2，✅ 已落地）**：`_syncPeripheralLinkState` 离线/恢复翻转时移除该会话 `_streamSamples`，重连后采样从零开始；补重连采样清理断言。
 
 **Dart 待决策 / 原生阻塞**：
-- **D-gap-3（回落标注，P3，待决策）**：协商落到兜底编码（非双方交集）时，结果与 UI 未标注"已降级"，对端与用户不可见；降级可见性与 D-04.4 一并处理。
+- **D-gap-3（回落标注，P3，✅ 模型层已落地）**：`AudioStreamSpec`/`VideoStreamSpec` 增加 `isFallback` 标志，协商函数在编码集合无交集回落基线时置 true、交集命中 false；序列化往返与降级断言已补。UI 外设卡片读取该标志展示"已降级"提示，待会话/视图接线后呈现。
 - **D-01 真实编解码器**：Opus/AAC、H.264/H.265 硬编解码本体在原生侧车，云端不可落地。
 - **D-02 自适应码率/抖动缓冲**：按链路质量调码率/分辨率/帧率、抖动缓冲策略在原生 + 双端。
 - **D-03 续流真机联调**：杀网/切网自动恢复、通道重建续流需真机/双端验证。
@@ -202,7 +202,7 @@
 **Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：31 条命令枚举全量映射权限位；`CommandDispatcher` 统一走 权限校验 → 参数校验 → 执行 → 审计；入站命令未授权 / 参数非法不落外设会话；能力模型 `DeviceCapability` 序列化往返与脏数据过滤；回执口径区分 unsupported / denied / timeout / invalidArg / failed，不返回假成功；dispatcher 测试覆盖权限拒绝零调用、各类参数非法、异常兜底与审计分类。
 
 **Dart 待确认缺口（P3）**：
-- **E-gap-1（无参命令校验分支显式化）**：`systemSleep/Restart/Wake`、`ringPhone`、`capturePhoto`、媒体五连、`systemLock/Logoff` 在 `_validateArgs` 落到 default 未显式校验；这些命令多为无参 / 开关型，需先确认是否带参，再决定补显式分支或标注"无参跳过"，避免 default 静默。
+- **E-gap-1（无参命令校验分支显式化，✅ 已落地）**：dispatcher 定义显式 `noParamCommands` 集合（systemSleep/Restart/Wake、ringPhone、capturePhoto、flashlightToggle、媒体五连、systemLock/Logoff），无参/开关型命令放行；default 分支对未定义规则的命令返回校验错误，不再静默放行。分类完整性测试遍历全部命令，断言有参命令均显式校验、无参命令均在集合内。
 - **E-gap-2（特殊权限梳理）**：输入注入 / 设备管理员类命令的特殊权限要求清单待真机梳理（E-04），Dart 侧权限映射当前按既有 `Permission` 位落位。
 
 ### E-01 Windows 蓝牙枚举
@@ -405,9 +405,9 @@
 - **P9 三大交互现象 Dart 层复核与加固**：针对真机反馈的①开关点了不即时刷新、②链路一直转圈切页才连上、③发起邀请对方无接受提示，逐项静态走查（区分静态结论与已运行验证）：
   - **现象①开关不即时（Dart 接线闭环，真机待复现）**：`updateSettings`→`_notify`→`ListenableBuilder` 在 builder 内重建 `IndexedStack` 与各页面；`SettingsTile`/`DSToggle` 均受控，对齐由 `widget.value` 驱动，未见本地状态缓存或漏 notify。**待确认**：IndexedStack Element 复用在真机/Widget 测试下是否仍漏刷新，需真机复现或补 Widget 用例，当前不臆改。
   - **现象②链路转圈（Dart 闭环，回调到达属真机/网络阻塞）**：`_setLink` 写状态并 `_notify`；在线/连接中/离线翻转由直连链路与中继通道的 `onStatus` 回调驱动。回调未触发时 UI 停在 connecting，根因落在原生侧车/网络可达性（AP 隔离、入站可达、EPERM），云端不可替代。
-  - **现象③邀请无提示（收发闭环；呈现形式与身份校正待确认）**：发起侧 `sendPairingInvite` 经 `channel.sendTo(pairing)`；接纳侧 `_handlePairing` pending→`submitPairingInvite`→`_notify`，UI 呈现为**顶部横幅 + 设备导航角标 + 待配对卡片**，当前**无模态弹窗**（交互形式是否改为弹窗需产品拍板）。
+  - **现象③邀请无提示（收发闭环；呈现形式已定）**：发起侧 `sendPairingInvite` 经 `channel.sendTo(pairing)`；接纳侧 `_handlePairing` pending→`submitPairingInvite`→`_notify`，UI 呈现为**顶部横幅 + 设备导航角标 + 待配对卡片**。最优口径不做强模态弹窗（易打断、易误关），保留当前横幅/角标/卡片呈现，后续可在设备页强化待配对卡片视觉层级。
   - **本轮落地加固（纯 Dart、可测）**：`sendPairingInvite` 的 `sendTo` 包 try/catch——投递异常记 `send-failed` 审计、返回 false，不登记本机等待态（避免假等待）；补两条单测：投递异常兜底断言、入站待确认邀请经收件箱进入待配对列表（锁定跨端入站基线）。
-  - **待确认缺口（P9-gap-1，不擅自改）**：入站 pending 邀请的身份字段语义未定型——`PairingRequest.peerId` 在发起侧填的是目标对端，接纳侧回送回执需回邀请方；当前以 `from` 与 payload.peerId 相等的自洽用例覆盖。是否改为"以通道鉴权 from 覆盖 peerId"、字段命名（targetId/peerId）如何消歧，需先拍板再改。
+  - **P9-gap-1（身份校正，✅ 已落地）**：入站 pending 邀请以通道鉴权 `from` 校正 `peerId`（payload.peerId 不可信），回执纳入/匹配前校验 `from` 与记录 peerId 一致，身份不符的 accepted/declined 回执忽略，防止伪造回执纳入陌生设备；`PairingRequest.copyWith` 增加 peerId 可选参数。补入站身份校正、回执身份不符忽略两条测试。字段命名保持 `peerId`（语义=对端设备 ID），未改序列化结构。
   - 验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152（+2）、relay 17 pass / 0 fail。
 - **P9 补充复核（含一处等价重构）**：① **入站权限闸门一致性**——telemetry/processes/bluetooth/media/displays/summary 均走 `viewTelemetry` 闸门，clipboard/notification 各走 `clipboardSync`/`readNotification`，越权记 denied 审计不入库；本轮已将 clipboard/notification 内联判断统一复用 `_requireViewPermission` 辅助（行为等价，消除重复）。② **dispose 资源释放**——定时器（本地/中继/待决）、relay/lan/直连/直连监听/主通道、在途请求、告警冷却、外设控制器、流通道、sink 桥接订阅、采样器均在 `dispose()` 释放并置空。③ **死入口扫描**——未发现空回调假按钮；触控板 tap/move/drag/scroll 经 `sendCommand` + `canRun` 守卫接线；媒体栏/趋势图/空态均为诚实空态，不凭空填数。基线维持 59/6/106/25/152/17，analyze 0 issue。
 - **relay 鉴权兜底加固（本轮落地）**：新增纯函数 `validateTokenConfig({token,requireToken})`——强制令牌模式（`RELAY_REQUIRE_TOKEN`，1/true/yes/on）下未配 `RELAY_TOKEN` 拒绝监听并退出；新增 `redactAuthorization(header)` 纯函数，鉴权头只保留方案名（Bearer/B Basic…），令牌替换 `***`，日志/错误摘要不回显令牌。`require.main === module` 启动段接入强制校验；导出两函数。补 2 条 Node 单测（配置校验拒绝/放行、头脱敏不回显令牌）；README 环境变量表补 `RELAY_REQUIRE_TOKEN`，安全要求段补"令牌不得写入日志"。
@@ -415,6 +415,13 @@
 - **relay 在线设备容量上限加固（本轮落地）**：新增 `MAX_PEERS`（默认 256，`RELAY_MAX_PEERS` 可覆盖）与纯函数 `isPeerCapacityReached(peers,maxPeers,deviceId)`——已存在设备续约不算超限，仅新设备且达上限时拒绝；`/register` 超限返回 `503 peer capacity exhausted`，`createServer(options)` 支持注入 `maxPeers` 供测试；导出纯函数。补 2 条 Node 单测（纯函数未满/满员/续约、集成 503 + 续约 200）；README 环境变量表补 `RELAY_MAX_PEERS`。
 - **F-03 字典英文覆盖静态复核（无新增改动）**：脚本扫描 ds_app/ds_ui 字典全部 getter 与模板方法，英文分支无残留中文；未走 `_isEn` 分支的仅 `langZh/langEn`（语言名显示原名，属合理设计）。英文覆盖在云端静态层面闭环。
 - **F-04 分包/资源裁剪结论（阻塞/待出包联调）**：CI 现有 `flutter build apk --release` 出单一 fat APK、产物路径固定 `app-release.apk`；若启用 ABI splits，产物变为按 ABI 拆分的多 APK，路径不再匹配当前 CI 上传步骤，必须同步改造构建与产物收集流程。云端 Linux 无法出包验证，列入出包联调阻塞项，不擅自改 Gradle。
+- **A 组待决策项最优口径落地（本轮落地）**：
+  - **E-gap-1**：dispatcher 定义显式 `noParamCommands` 集合（13 个无参/开关型命令），default 分支未定义规则命令返回校验错误不再静默放行；新增分类完整性测试遍历全部命令，断言有参命令均显式校验、无参命令均在集合内。
+  - **C-gap-3**：触摸协议口径定为 relative 增量模型（dx/dy 相对像素增量，button/phase 枚举），写入 `command.dart` 注释；类型/枚举校验本就在 dispatcher 覆盖。
+  - **D-gap-3**：`AudioStreamSpec`/`VideoStreamSpec` 增 `isFallback` 标志，协商函数无交集回落基线置 true、交集命中 false；补序列化往返与降级/非降级断言；UI 提示待视图接线。
+  - **P9-gap-1**：入站 pending 以鉴权 `from` 校正 peerId，回执路径校验身份一致，伪造回执忽略；补两条仓库层测试。
+  - **邀请弹窗**：最优口径不做强模态，保留横幅 + 角标 + 待配对卡片，后续仅强化卡片视觉层级。
+  - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21 全绿；format 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

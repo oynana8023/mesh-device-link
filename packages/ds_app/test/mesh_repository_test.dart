@@ -1005,6 +1005,47 @@ void main() {
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
   });
 
+  test('入站邀请以鉴权 from 校正身份，不可信的 payload.peerId 不入库', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'req-1',
+        peerId: 'spoof-id',
+        displayName: '伪装设备',
+        deviceType: DeviceType.android,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ).toJson(),
+    });
+    expect(repo.pendingPairings.single.peerId, 'p1');
+  });
+
+  test('配对回执身份不符（from 与 peerId 不一致）时忽略，不纳入陌生设备', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.submitPairingInvite(PairingRequest(
+      requestId: 'req-1',
+      peerId: 'p1',
+      displayName: '设备 p1',
+      deviceType: DeviceType.android,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    ));
+    // 伪造回执：from=p2，却声称接受对端 p1。
+    repo.handleInboxMessage({
+      'from': 'p2',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'req-1',
+        peerId: 'p1',
+        displayName: '设备 p1',
+        deviceType: DeviceType.android,
+        status: PairingStatus.accepted,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ).toJson(),
+    });
+    expect(repo.peers, isEmpty);
+  });
+
   test('邀请投递异常时返回失败，不登记等待态并记审计', () async {
     final channel = RelayChannel(
       deviceId: 'local',
