@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 25、ds_app 149、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 149、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -112,9 +112,9 @@
 
 **Dart 层待补缺口（静态审查，待决策落地）**：
 - **C-gap-1（释放，P2）**：视频 sink（camera/extendedScreen）会话停止/解绑/dispose 时，`_sinkStopNativeMethod` 仅映射音频 speaker 的 `stopSpeakerPlayback`，未映射视频渲染停止方法；原生两侧（Android `MainActivity.kt`、Windows `mesh_platform_handler.cpp`）也尚未实现视频渲染停止轨道。停止后原生渲染轨道存在泄漏风险，待原生补停止方法后 Dart 对称接入。
-- **C-gap-2（元数据贯通，P2）**：入站视频帧的 codec/keyFrame/ts 在通道层被丢弃，`StreamFramePacket` 仅保留 payload+seq；渲染桥接不透传关键帧标记。原生解码起播/丢帧恢复需要 keyFrame 信号。落地路径：扩展 `StreamFramePacket` 携带 codec/keyFrame/timestampMs，通道映射透传，仓库 `renderVideoFrame` 随参数带上。
+- **C-gap-2（元数据贯通，P2，✅ 已落地）**：`StreamFramePacket` 扩展 `videoCodec`/`keyFrame`/`timestampMs`，视频通道入站映射透传，仓库 `renderVideoFrame` 随参数带上 codec/keyFrame/timestampMs；已补通道层与仓库桥接断言。音频帧与桩通道保持 null，回放侧按 null 回落。
 - **C-gap-3（入参校验，P3）**：触摸 x/y/button/滚轮/文本参数缺类型与范围校验；坐标单位（归一化 0..1 还是像素）与合法范围当前未定义，需先定协议语义再补校验，避免误杀。
-- **C-gap-4（测试）**：上述三项与视频 sink 停止释放路径当前无断言，待补。
+- **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放、C-gap-3 触摸参数校验路径当前仍无断言，待随缺口补齐。
 
 **原生侧未通（阻塞待真机/Windows）**：Camera2/MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放。
 
@@ -144,7 +144,7 @@
 | C-04.2 | 副屏触摸回传：指针移动/点击/滚轮/拖拽/文本，坐标映射正确，非输入类命令拒绝 | 双端联调 | 回传被放行且不越权；非法命令回 invalidArg |
 | C-04.3 | 视频质量条出 fps/码率/抖动 | 双端联调 | 质量分级与现有 `StreamQualityStats` 对齐 |
 
-**Dart 已覆盖（单测在库）**：视频角色分流、camera/副屏 sink 渲染桥接与 `videoSpec` 透传、触摸白名单放行/非输入类拒绝、质量采样 fps/码率/抖动/丢包计算。**待双端联调**：真实解码渲染出声画、坐标映射、弱网降级；C-gap-1/2/3 见 C-01 待补缺口。
+**Dart 已覆盖（单测在库）**：视频角色分流、camera/副屏 sink 渲染桥接与 `videoSpec`/帧元数据透传、触摸白名单放行/非输入类拒绝、质量采样 fps/码率/抖动/丢包计算。**待双端联调**：真实解码渲染出声画、坐标映射、弱网降级；C-gap-1/3 见 C-01 待补缺口。
 
 **阻塞标注**：Android 真机帧、Windows 桌面采集、双端渲染联调均需对应环境。
 
@@ -380,6 +380,8 @@
   - **需人工确认（Dart 层未覆盖）**：① 乱序帧在 Dart 层不做重排，回放顺序依赖原生抖动缓冲；② 多对端 source 会话时同一本机采集帧会广播到各对端麦克风会话（当前模型单会话，多对端语义待真机联调确认）。
 - **M-C 视频/副屏 Dart 层盘点收口（纯代码复核，无新增改动）**：核对 `video_stream_codec.dart`（封帧/拆帧/关键帧 flags/脏帧/半包粘包/超长/未知编码回落 h264）、`binary_stream_channel.dart`（video 信封、`keyFrame` 回调、入站拆帧 seq 透传）、仓库 `handleNativeVideoFrame`（source 视频分流）/`_wireSinkBridge`（camera/extendedScreen → `renderVideoFrame`、`videoSpec` 透传）/`sendPointerInput`（触摸白名单），并对照 `video_stream_codec_test.dart` 与 `mesh_repository_test.dart` 现有断言。结论：**Dart 层视频分流/渲染桥接/触摸放行拒绝/质量采样闭环，单测在库**；识别 4 项 Dart 待补缺口（C-gap-1 视频 sink 停止释放方法未映射、原生两侧亦未实现；C-gap-2 入站视频帧 codec/keyFrame/ts 通道层丢弃未贯通；C-gap-3 触摸参数校验语义未定；C-gap-4 测试缺口）。原生侧采集/解码渲染/编码（H.264/H.265）阻塞待真机/Windows。验证基线：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail。
   - **需人工确认（Dart 层未覆盖）**：① 触摸坐标单位（归一化 0..1 / 像素）与合法范围未定义，定协议前不补范围校验；② 视频渲染停止轨道方法名需与原生侧车对齐后再接入。
+- **C-gap-2 视频帧元数据贯通（本轮落地）**：`StreamFramePacket` 新增 `videoCodec`/`keyFrame`/`timestampMs` 可空字段；`BinaryStreamChannel` 视频入站映射把 `VideoFrame` 的编码/关键帧/时间戳带上；仓库 `_wireSinkBridge` 对 camera/extendedScreen 的 `renderVideoFrame` 参数补 `codec`（枚举 name）/`keyFrame`/`timestampMs`，音频帧与桩通道保持 null 不臆造。补 `video_stream_codec_test.dart` 通道入站元数据透传用例（seq/编码/关键帧/时间戳/载荷）与 `mesh_repository_test.dart` 副屏渲染桥接元数据断言。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106（+1）、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail。
+  - **剩余（C-gap-1/3/4）**：视频 sink 停止释放方法映射待原生侧车对齐；触摸参数校验待坐标语义定协议；对应断言随缺口补齐。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

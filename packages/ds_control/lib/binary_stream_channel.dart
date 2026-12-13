@@ -92,9 +92,13 @@ class BinaryStreamChannel implements StreamChannel {
             ? _audioDecoder
                 .addChunk(chunk)
                 .map((f) => StreamFramePacket(payload: f.payload, seq: f.seq))
-            : _videoDecoder
-                .addChunk(chunk)
-                .map((f) => StreamFramePacket(payload: f.payload, seq: f.seq));
+            : _videoDecoder.addChunk(chunk).map((f) => StreamFramePacket(
+                  payload: f.payload,
+                  seq: f.seq,
+                  videoCodec: f.codec,
+                  keyFrame: f.keyFrame,
+                  timestampMs: f.timestampMs,
+                ));
         for (final packet in packets) {
           if (!_inbound.isClosed) _inbound.add(packet.payload);
           if (!_packets.isClosed) _packets.add(packet);

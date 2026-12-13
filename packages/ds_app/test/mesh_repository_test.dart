@@ -1887,12 +1887,20 @@ void main() {
     repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
 
     final frame = Uint8List.fromList([5, 6, 7, 8]);
-    screen.emit(frame);
+    screen.emit(
+      frame,
+      codec: VideoEncoding.h264,
+      keyFrame: true,
+      timestampMs: 1700,
+    );
     await Future<void>.delayed(Duration.zero);
 
     expect(calls.length, 1);
     expect(invokedMethod, 'renderVideoFrame');
     expect(calls.first['payload'], equals(frame));
+    expect(calls.first['codec'], VideoEncoding.h264.name);
+    expect(calls.first['keyFrame'], true);
+    expect(calls.first['timestampMs'], 1700);
     expect((calls.first['spec'] as Map<Object?, Object?>)['width'], 1024);
   });
 
@@ -2405,8 +2413,20 @@ class _StubStreamChannel implements StreamChannel {
   @override
   Stream<StreamFramePacket> get inboundPackets => _packets.stream;
 
-  void emit(Uint8List frame, {int? seq}) =>
-      _packets.add(StreamFramePacket(payload: frame, seq: seq));
+  void emit(
+    Uint8List frame, {
+    int? seq,
+    VideoEncoding? codec,
+    bool? keyFrame,
+    int? timestampMs,
+  }) =>
+      _packets.add(StreamFramePacket(
+        payload: frame,
+        seq: seq,
+        videoCodec: codec,
+        keyFrame: keyFrame,
+        timestampMs: timestampMs,
+      ));
 
   @override
   Future<void> open() async {}

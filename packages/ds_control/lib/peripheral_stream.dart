@@ -3,18 +3,36 @@ import 'dart:typed_data';
 
 import 'package:ds_protocol/ds_protocol.dart';
 
-/// 一条入站码流帧：编码后载荷及其信封序号。
+/// 一条入站码流帧：编码后载荷及其信封序号与可选媒体元数据。
 ///
 /// [seq] 为通道帧头内的单调序号；拿不到序号（桩或非信封通道）时为 null，
 /// 丢包统计据此回落，不臆造缺口。
+///
+/// 视频帧附带 [videoCodec] / [keyFrame] / [timestampMs]；音频帧与桩通道
+/// 不填这些字段，保持 null，回放侧按 null 回落，不臆造媒体信息。
 class StreamFramePacket {
-  const StreamFramePacket({required this.payload, this.seq});
+  const StreamFramePacket({
+    required this.payload,
+    this.seq,
+    this.videoCodec,
+    this.keyFrame,
+    this.timestampMs,
+  });
 
   /// 编码后载荷（不含信令与帧头）。
   final Uint8List payload;
 
   /// 帧序号；未知为 null。
   final int? seq;
+
+  /// 视频编码格式；音频帧或未知为 null。
+  final VideoEncoding? videoCodec;
+
+  /// 是否关键帧（I 帧 / 同步帧）；非视频帧或未知为 null。
+  final bool? keyFrame;
+
+  /// 采集时间戳（Unix 毫秒）；未知为 null。
+  final int? timestampMs;
 }
 
 /// 实时音视频流通道抽象。

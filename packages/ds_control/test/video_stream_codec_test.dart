@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ds_control/ds_control.dart';
@@ -134,6 +135,40 @@ void main() {
 
       final frames = VideoFrameDecoder().addChunk(bytes);
       expect(frames.single.codec, VideoEncoding.h264);
+    });
+  });
+
+  group('视频流通道', () {
+    test('入站帧包带出编码 / 关键帧 / 时间戳 / 序号', () async {
+      final inbound = StreamController<List<int>>();
+      final frame = encodeVideoFrame(
+        seq: 7,
+        timestampMs: 1700,
+        codec: VideoEncoding.h264,
+        keyFrame: true,
+        payload: Uint8List.fromList([5, 6, 7]),
+      );
+
+      final channel = BinaryStreamChannel(
+        kind: StreamFrameKind.video,
+        inbound: inbound.stream,
+      );
+      await channel.open();
+      final packets = <StreamFramePacket>[];
+      channel.inboundPackets.listen(packets.add);
+
+      inbound.add(List.of(frame));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(packets.length, 1);
+      expect(packets.single.seq, 7);
+      expect(packets.single.videoCodec, VideoEncoding.h264);
+      expect(packets.single.keyFrame, true);
+      expect(packets.single.timestampMs, 1700);
+      expect(packets.single.payload, Uint8List.fromList([5, 6, 7]));
+
+      await channel.close();
+      await inbound.close();
     });
   });
 }

@@ -2203,12 +2203,25 @@ class MeshRepository extends ChangeNotifier {
       _ => (null, null),
     };
     if (method == null) return;
+    final isVideo = session.role == PeripheralRole.camera ||
+        session.role == PeripheralRole.extendedScreen;
     _sinkBridgeSubs[key] = channel.inboundPackets.listen((packet) {
       _recordStreamFrame(key, packet.payload.length, seq: packet.seq);
-      _platformBridge?.invokeMethod<Map<Object?, Object?>>(
-        method,
-        <String, dynamic>{'payload': packet.payload, 'spec': spec},
-      ).catchError((_) => null);
+      final args = <String, dynamic>{
+        'payload': packet.payload,
+        'spec': spec,
+      };
+      if (isVideo) {
+        args['codec'] = packet.videoCodec?.name;
+        args['keyFrame'] = packet.keyFrame;
+        args['timestampMs'] = packet.timestampMs;
+      }
+      _platformBridge
+          ?.invokeMethod<Map<Object?, Object?>>(
+            method,
+            args,
+          )
+          .catchError((_) => null);
     });
   }
 
