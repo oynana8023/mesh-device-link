@@ -15,6 +15,7 @@ import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'telemetry/telemetry_store.dart';
+import 'alert/alert_store.dart';
 import 'l10n/app_strings.dart';
 import 'settings_store.dart';
 
@@ -225,7 +226,7 @@ class MeshRepository extends ChangeNotifier {
     _notify();
   }
 
-  final List<AlertEvent> _alerts = [];
+  final AlertStore _alertsStore = AlertStore();
   final AuditLog _auditLog = AuditLog();
   final DeviceStateStore _stateStore = DeviceStateStore();
   final InboxLog _inbox = InboxLog();
@@ -274,9 +275,6 @@ class MeshRepository extends ChangeNotifier {
   /// 每个对端最近一次命令回执，供 UI 呈现失败 / 超时 / 无响应提示。
   final Map<String, CommandReceipt> _lastReceipt = {};
 
-  /// 同规则上次触发时间戳（冷却去重，避免周期采集刷屏）。
-  final Map<String, int> _lastAlertAt = {};
-
   /// 外设串流会话表：key = `peerId:role`，支持多角色并发；无会话为空。
   final Map<String, PeripheralStreamController> _peripheralControllers = {};
 
@@ -320,7 +318,7 @@ class MeshRepository extends ChangeNotifier {
       _telemetry.processesOf(peerId);
   List<BluetoothDevice> bluetoothOf(String peerId) =>
       _telemetry.bluetoothOf(peerId);
-  List<AlertEvent> get alerts => List.unmodifiable(_alerts);
+  List<AlertEvent> get alerts => _alertsStore.alerts;
   List<AuditEntry> get audits => _auditLog.entries;
   List<FileTransferTask> get transfers => _fileStore.transfers;
   DirListing? dirOf(String peerId) => _fileStore.dirOf(peerId);
@@ -589,9 +587,8 @@ class MeshRepository extends ChangeNotifier {
       return false;
     });
     _inbox.removePeer(peerId);
-    _alerts.removeWhere((e) => e.deviceId == peerId);
     // 一并清理该设备的告警冷却记录，避免解绑后旧冷却抑制重新配对后的首条告警。
-    _lastAlertAt.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _alertsStore.removePeer(peerId);
     // 清理仍指向该设备的待确认配对邀请，避免解绑后残留可响应条目。
     _pendingPairings.removeWhere((r) => r.peerId == peerId);
     _outgoingPairings.removeWhere((r) => r.peerId == peerId);
@@ -945,8 +942,7 @@ class MeshRepository extends ChangeNotifier {
   }
 
   void addAlert(AlertEvent event) {
-    _alerts.insert(0, event);
-    _capList(_alerts, _maxInboxEntries);
+    _alertsStore.add(event);
     _notify();
   }
 
@@ -1057,9 +1053,9 @@ class MeshRepository extends ChangeNotifier {
     for (final spec in hits.values) {
       final metric = byKey[spec.rule.key]!;
       final cooldownKey = '$deviceId:${spec.rule.key}:${spec.rule.threshold}';
-      final last = _lastAlertAt[cooldownKey] ?? 0;
+      final last = _alertsStore.lastAlertAt(cooldownKey) ?? 0;
       if (now - last < spec.rule.cooldownMs) continue;
-      _lastAlertAt[cooldownKey] = now;
+      _alertsStore.markAlerted(cooldownKey, now);
       addAlert(AlertEvent(
         timestamp: now,
         deviceId: deviceId,
@@ -1076,10 +1072,6 @@ class MeshRepository extends ChangeNotifier {
         AlertLevel.warning => 1,
         AlertLevel.info => 0,
       };
-
-  /// 内存内业务清单的最大保留条数；超出后淘汰最旧条目。
-  /// 审计记录属合规留痕，不在此容量限制内。
-  static const int _maxInboxEntries = 200;
 
   /// 待确认配对邀请的最长等待时间；超时未响应则自动清理，避免长期挂起。
   static const Duration _pairingTtl = Duration(seconds: 60);
@@ -1105,10 +1097,6 @@ class MeshRepository extends ChangeNotifier {
       return now - r.createdAt > ttl;
     });
     if (expired.isNotEmpty || _outgoingPairings.isNotEmpty) _notify();
-  }
-
-  void _capList<T>(List<T> list, int max) {
-    while (list.length > max) list.removeLast();
   }
 
   void loadDir(String peerId, DirListing listing) {
@@ -2496,7 +2484,7 @@ class MeshRepository extends ChangeNotifier {
     _inFlight.clear();
     _inFlightByPeer.clear();
     _lastReceipt.clear();
-    _lastAlertAt.clear();
+    _alertsStore.clearCooldown();
     for (final entry in _peripheralControllers.entries) {
       _nativeStopPeripheral(entry.value);
     }
