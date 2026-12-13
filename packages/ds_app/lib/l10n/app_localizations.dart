@@ -317,6 +317,140 @@ class AppStringsDictionary {
   String get telemetryNotReceived => _isEn
       ? 'Connected, no peer telemetry received yet'
       : AppStrings.telemetryNotReceived;
+
+  // ---- 仓库层：链路断开 / 配对锁定 / 权限 ----
+
+  String get linkDirectDropped =>
+      _isEn ? 'Direct link dropped' : AppStrings.linkDirectDropped;
+  String get linkListenDropped =>
+      _isEn ? 'Direct listener disconnected' : AppStrings.linkListenDropped;
+  String get pairingLocked => _isEn
+      ? 'Pairing attempt locked, please try again later'
+      : AppStrings.pairingLocked;
+  String get permissionNotGranted => _isEn
+      ? 'Local network / nearby devices permission not granted'
+      : AppStrings.permissionNotGranted;
+
+  // ---- 仓库层：告警阈值 ----
+
+  String get alertCpuUsageHigh =>
+      _isEn ? 'CPU usage high' : AppStrings.alertCpuUsageHigh;
+  String get alertCpuTempHigh =>
+      _isEn ? 'CPU temperature high' : AppStrings.alertCpuTempHigh;
+  String get alertBatteryTempHigh =>
+      _isEn ? 'Battery temperature high' : AppStrings.alertBatteryTempHigh;
+  String get alertBatteryTempCritical => _isEn
+      ? 'Battery temperature critical'
+      : AppStrings.alertBatteryTempCritical;
+  String get alertBatteryLow =>
+      _isEn ? 'Battery low' : AppStrings.alertBatteryLow;
+
+  // ---- 仓库层：链路诊断 ----
+
+  String get diagPeerNotSeen => _isEn
+      ? 'Device not found on LAN or relay: ensure both are on the same Wi-Fi or signed in to the same relay.'
+      : AppStrings.diagPeerNotSeen;
+  String get diagPeerOffline => _isEn
+      ? 'Device offline, waiting for auto-reconnect; check the network and retry if it does not recover.'
+      : AppStrings.diagPeerOffline;
+  String get diagNoChannel => _isEn
+      ? 'Discovered but no control channel yet: wait for direct/relay link, or connect manually to this address.'
+      : AppStrings.diagNoChannel;
+  String get diagViaRelay => _isEn
+      ? 'Traffic relayed through the cloud; latency and jitter are usually higher than a LAN direct link.'
+      : AppStrings.diagViaRelay;
+  String get diagHealthy => _isEn
+      ? 'Link healthy, control channel established.'
+      : AppStrings.diagHealthy;
+
+  // ---- 仓库层：命令回执兜底 ----
+
+  String get cmdChannelUnavailable => _isEn
+      ? 'Command execution channel unavailable on this platform'
+      : AppStrings.cmdChannelUnavailable;
+  String get cmdChannelNotRegistered => _isEn
+      ? 'Native command channel not registered'
+      : AppStrings.cmdChannelNotRegistered;
+  String get cmdExecFailed =>
+      _isEn ? 'Command execution failed' : AppStrings.cmdExecFailed;
+  String get cmdNativeUnimplemented => _isEn
+      ? 'This command is not implemented natively'
+      : AppStrings.cmdNativeUnimplemented;
+  String get cmdTimeout => _isEn
+      ? 'Receipt timed out (10s), peer may be unresponsive'
+      : AppStrings.cmdTimeout;
+  String get cmdNonInputRejected => _isEn
+      ? 'Non-input commands cannot be sent via touchback'
+      : AppStrings.cmdNonInputRejected;
+
+  // ---- 仓库层：卸载 / 外设 ----
+
+  String get uninstallNotSupported => _isEn
+      ? 'Uninstall flow not implemented on this platform yet'
+      : AppStrings.uninstallNotSupported;
+  String get uninstallInvoked =>
+      _isEn ? 'System uninstall flow opened' : AppStrings.uninstallInvoked;
+  String get uninstallChannelUnavailable => _isEn
+      ? 'Native uninstall channel unavailable'
+      : AppStrings.uninstallChannelUnavailable;
+  String get uninstallTriggerFailed =>
+      _isEn ? 'Failed to trigger uninstall' : AppStrings.uninstallTriggerFailed;
+  String get peerNotSelected =>
+      _isEn ? 'No peer device selected' : AppStrings.peerNotSelected;
+  String get peerUnreachableSession => _isEn
+      ? 'Peer unreachable, cannot start stream'
+      : AppStrings.peerUnreachableSession;
+  String get peripheralStartFailed =>
+      _isEn ? 'Failed to start peripheral' : AppStrings.peripheralStartFailed;
+
+  // ---- 仓库层：带参模板 ----
+
+  String listenStartFailed(Object error) => _isEn
+      ? 'Failed to start LAN direct listener: $error'
+      : AppStrings.listenStartFailed(error);
+  String manualConnect(String host, int port) => _isEn
+      ? 'Manual direct link $host:$port'
+      : AppStrings.manualConnect(host, port);
+  String acceptPairInvite(String name) => _isEn
+      ? 'Accepted $name into the mesh'
+      : AppStrings.acceptPairInvite(name);
+  String declinePairInvite(String name) => _isEn
+      ? 'Declined pairing invite from $name'
+      : AppStrings.declinePairInvite(name);
+  String noChannelInvitePeer(String peerId) => _isEn
+      ? 'No control channel, cannot invite $peerId (LAN discovery only; relay or direct link required)'
+      : AppStrings.noChannelInvitePeer(peerId);
+  String invitePeer(String peerId) =>
+      _isEn ? 'Pairing invite sent to $peerId' : AppStrings.invitePeer(peerId);
+  String localCollectFailed(Object error) => _isEn
+      ? 'Local collection failed: $error'
+      : AppStrings.localCollectFailed(error);
+  String relayLinkException(int failures, Object error) => _isEn
+      ? 'Relay link abnormal ($failures consecutive failures): $error'
+      : AppStrings.relayLinkException(failures, error);
+  String lanDiscoveryRunning(int port) => _isEn
+      ? 'LAN discovery running (UDP $port, broadcast + multicast fallback)'
+      : AppStrings.lanDiscoveryRunning(port);
+  String lanDiscoveryStartFailed(Object error) => _isEn
+      ? 'Failed to start LAN discovery: $error'
+      : AppStrings.lanDiscoveryStartFailed(error);
+  String get permissionNotGrantedDetail => _isEn
+      ? 'Local network / nearby devices permission not granted: allow it in system settings for auto-discovery, or use relay / manual direct link'
+      : AppStrings.permissionNotGrantedDetail;
+  String unknownSignalFrom(String from) =>
+      _isEn ? 'Unknown signal from $from' : AppStrings.unknownSignalFrom(from);
+  String permissionRejected(String permission, String kind) => _isEn
+      ? '$permission not granted, rejecting $kind'
+      : AppStrings.permissionRejected(permission, kind);
+  String commandUnreachable(String name) => _isEn
+      ? 'Peer unreachable, command $name not sent'
+      : AppStrings.commandUnreachable(name);
+  String commandChannelNotConnected(String name) => _isEn
+      ? 'Control channel not connected, cannot send $name'
+      : AppStrings.commandChannelNotConnected(name);
+  String commandExecException(Object error) => _isEn
+      ? 'Execution exception: $error'
+      : AppStrings.commandExecException(error);
 }
 
 /// 绑定到当前 `Locale` 的多语言入口。

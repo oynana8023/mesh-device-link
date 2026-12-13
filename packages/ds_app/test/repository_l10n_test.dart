@@ -1,0 +1,40 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_app/ds_app.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+/// 仓库层文案随本机设置语言切换（不依赖 BuildContext）。
+/// 断言诊断文案在 zh / en 下分别取中文 / 英文，避免仓库层残留静态中文。
+void main() {
+  PeerDevice offlinePeer(String id) => PeerDevice(
+        deviceId: id,
+        info: DeviceInfo(
+          deviceId: id,
+          displayName: '设备 $id',
+          type: DeviceType.android,
+          systemVersion: 'Android 14',
+        ),
+        online: false,
+        permissions: PermissionSet.defaults(),
+        channel: ChannelMode.lan,
+      );
+
+  test('仓库诊断文案：默认 zh 输出中文，en 输出英文', () {
+    final zhRepo = MeshRepository(localDeviceId: 'local');
+    zhRepo.upsertPeer(PeerSession(device: offlinePeer('p1')));
+    final zhIssues = zhRepo.diagnosticsFor('p1').issues;
+    expect(zhIssues, isNotEmpty);
+    expect(zhIssues.first.message, '设备当前离线，等待自动重连；长时间未恢复可检查网络后重试。');
+
+    final enRepo = MeshRepository(
+      localDeviceId: 'local',
+      settings: const AppSettings(language: 'en'),
+    );
+    enRepo.upsertPeer(PeerSession(device: offlinePeer('p1')));
+    final enIssues = enRepo.diagnosticsFor('p1').issues;
+    expect(enIssues, isNotEmpty);
+    expect(
+      enIssues.first.message,
+      'Device offline, waiting for auto-reconnect; check the network and retry if it does not recover.',
+    );
+  });
+}

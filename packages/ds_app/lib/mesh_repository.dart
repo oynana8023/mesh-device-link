@@ -17,7 +17,7 @@ import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
-import 'l10n/app_strings.dart';
+import 'l10n/app_localizations.dart';
 import 'settings_store.dart';
 
 /// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
@@ -151,6 +151,11 @@ class MeshRepository extends ChangeNotifier {
   AppSettings _settings;
   AppSettings get settings => _settings;
 
+  /// 仓库层文案字典：按本机设置语言取中文 / 英文，不依赖 BuildContext。
+  /// 跟随系统（`''`）在仓库侧固定中文，避免测试 / 无 locale 环境回落不确定语言。
+  AppStringsDictionary get _dict => AppStringsDictionary(
+      _settings.language == 'en' ? AppLocale.en : AppLocale.zh);
+
   /// 链路状态与最近错误信息。
   MeshLinkStatus _linkStatus = MeshLinkStatus.disconnected;
   MeshLinkStatus get linkStatus => _linkStatus;
@@ -182,7 +187,7 @@ class MeshRepository extends ChangeNotifier {
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
   /// 本机展示名（回落「本机」），供统一设备网格置顶卡片使用。
-  String get localDisplayName => _localDisplayName ?? AppStrings.selfLabel;
+  String get localDisplayName => _localDisplayName ?? _dict.selfLabel;
 
   /// 本机对外声明的能力边界。
   DeviceCapability? get localCapability => _localCapability;
@@ -387,7 +392,7 @@ class MeshRepository extends ChangeNotifier {
           case ConnectionStatus.connecting:
             _setLink(MeshLinkStatus.connecting, null);
           case ConnectionStatus.disconnected:
-            _setLink(MeshLinkStatus.offline, AppStrings.linkDirectDropped);
+            _setLink(MeshLinkStatus.offline, _dict.linkDirectDropped);
         }
       },
     );
@@ -433,7 +438,7 @@ class MeshRepository extends ChangeNotifier {
           case ConnectionStatus.connecting:
             _setLink(MeshLinkStatus.connecting, null);
           case ConnectionStatus.disconnected:
-            _setLink(MeshLinkStatus.offline, AppStrings.linkListenDropped);
+            _setLink(MeshLinkStatus.offline, _dict.linkListenDropped);
         }
       },
     );
@@ -449,7 +454,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'direct-server-error',
         channel: 'direct',
-        summary: AppStrings.listenStartFailed(e),
+        summary: _dict.listenStartFailed(e),
         requestId: 'dserver-${DateTime.now().microsecondsSinceEpoch}',
       ));
     }
@@ -502,7 +507,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.success,
       errorCode: null,
       channel: 'direct',
-      summary: AppStrings.manualConnect(hostPort.$1, hostPort.$2),
+      summary: _dict.manualConnect(hostPort.$1, hostPort.$2),
       requestId: 'dmanual-${DateTime.now().microsecondsSinceEpoch}',
     ));
     return true;
@@ -651,8 +656,8 @@ class MeshRepository extends ChangeNotifier {
       errorCode: null,
       channel: 'pairing',
       summary: accepted
-          ? AppStrings.acceptPairInvite(req.displayName)
-          : AppStrings.declinePairInvite(req.displayName),
+          ? _dict.acceptPairInvite(req.displayName)
+          : _dict.declinePairInvite(req.displayName),
       requestId: req.requestId,
     ));
     _notify();
@@ -699,7 +704,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'pair-locked',
         channel: 'unknown',
-        summary: AppStrings.pairingLocked,
+        summary: _dict.pairingLocked,
         requestId: 'pair-lock-${DateTime.now().microsecondsSinceEpoch}',
       ));
       return false;
@@ -715,7 +720,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'no-channel',
         channel: 'unknown',
-        summary: AppStrings.noChannelInvitePeer(peerId),
+        summary: _dict.noChannelInvitePeer(peerId),
         requestId: 'pair-noc-${DateTime.now().microsecondsSinceEpoch}',
       ));
       return false;
@@ -723,7 +728,7 @@ class MeshRepository extends ChangeNotifier {
     final request = PairingRequest(
       requestId: 'pair-${DateTime.now().microsecondsSinceEpoch}',
       peerId: peerId,
-      displayName: _localDisplayName ?? AppStrings.selfLabel,
+      displayName: _localDisplayName ?? _dict.selfLabel,
       deviceType: _localType ?? DeviceType.unknown,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       status: PairingStatus.pending,
@@ -747,7 +752,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.success,
       errorCode: null,
       channel: 'pairing',
-      summary: AppStrings.invitePeer(peerId),
+      summary: _dict.invitePeer(peerId),
       requestId: request.requestId,
     ));
     return true;
@@ -991,54 +996,54 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机默认告警规则：只对读数口径明确的占用 / 温度 / 电量键判断；
   /// 内存等单位口径不统一的指标不设规则，避免误报。读数缺失则不告警。
-  static const List<_AlertRuleSpec> _defaultAlertRules = [
-    _AlertRuleSpec(
-      level: AlertLevel.warning,
-      rule: AlertRule(
-        key: 'cpu.usage',
-        comparator: AlertComparator.gte,
-        threshold: 90,
-        message: AppStrings.alertCpuUsageHigh,
-      ),
-    ),
-    _AlertRuleSpec(
-      level: AlertLevel.warning,
-      rule: AlertRule(
-        key: 'cpu.temperature',
-        comparator: AlertComparator.gte,
-        threshold: 85,
-        message: AppStrings.alertCpuTempHigh,
-      ),
-    ),
-    _AlertRuleSpec(
-      level: AlertLevel.warning,
-      rule: AlertRule(
-        key: 'battery.temperature',
-        comparator: AlertComparator.gte,
-        threshold: 45,
-        message: AppStrings.alertBatteryTempHigh,
-      ),
-    ),
-    _AlertRuleSpec(
-      level: AlertLevel.critical,
-      rule: AlertRule(
-        key: 'battery.temperature',
-        comparator: AlertComparator.gte,
-        threshold: 50,
-        message: AppStrings.alertBatteryTempCritical,
-      ),
-    ),
-    _AlertRuleSpec(
-      level: AlertLevel.warning,
-      rule: AlertRule(
-        key: 'battery.level',
-        comparator: AlertComparator.lte,
-        threshold: 15,
-        message: AppStrings.alertBatteryLow,
-        cooldownMs: 10 * 60 * 1000,
-      ),
-    ),
-  ];
+  List<_AlertRuleSpec> _defaultAlertRules() => [
+        _AlertRuleSpec(
+          level: AlertLevel.warning,
+          rule: AlertRule(
+            key: 'cpu.usage',
+            comparator: AlertComparator.gte,
+            threshold: 90,
+            message: _dict.alertCpuUsageHigh,
+          ),
+        ),
+        _AlertRuleSpec(
+          level: AlertLevel.warning,
+          rule: AlertRule(
+            key: 'cpu.temperature',
+            comparator: AlertComparator.gte,
+            threshold: 85,
+            message: _dict.alertCpuTempHigh,
+          ),
+        ),
+        _AlertRuleSpec(
+          level: AlertLevel.warning,
+          rule: AlertRule(
+            key: 'battery.temperature',
+            comparator: AlertComparator.gte,
+            threshold: 45,
+            message: _dict.alertBatteryTempHigh,
+          ),
+        ),
+        _AlertRuleSpec(
+          level: AlertLevel.critical,
+          rule: AlertRule(
+            key: 'battery.temperature',
+            comparator: AlertComparator.gte,
+            threshold: 50,
+            message: _dict.alertBatteryTempCritical,
+          ),
+        ),
+        _AlertRuleSpec(
+          level: AlertLevel.warning,
+          rule: AlertRule(
+            key: 'battery.level',
+            comparator: AlertComparator.lte,
+            threshold: 15,
+            message: _dict.alertBatteryLow,
+            cooldownMs: 10 * 60 * 1000,
+          ),
+        ),
+      ];
 
   /// 依据本机快照评估告警；同规则在冷却窗口内不重复入库。
   /// 同一指标越临界值时只保留最高级别，避免 warning / critical 重复提醒。
@@ -1047,7 +1052,7 @@ class MeshRepository extends ChangeNotifier {
     if (metrics.isEmpty) return;
     final byKey = {for (final m in metrics) m.key: m};
     final hits = <String, _AlertRuleSpec>{};
-    for (final spec in _defaultAlertRules) {
+    for (final spec in _defaultAlertRules()) {
       final metric = byKey[spec.rule.key];
       if (metric == null || !spec.rule.matches(metric.value)) continue;
       final prev = hits[spec.rule.key];
@@ -1195,7 +1200,7 @@ class MeshRepository extends ChangeNotifier {
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
-      _setLink(MeshLinkStatus.error, AppStrings.localCollectFailed(e));
+      _setLink(MeshLinkStatus.error, _dict.localCollectFailed(e));
     } finally {
       _localBusy = false;
     }
@@ -1302,8 +1307,8 @@ class MeshRepository extends ChangeNotifier {
     } catch (e) {
       _relayFailures++;
       _channel?.setStatus(ConnectionStatus.disconnected);
-      _setLink(MeshLinkStatus.offline,
-          AppStrings.relayLinkException(_relayFailures, e));
+      _setLink(
+          MeshLinkStatus.offline, _dict.relayLinkException(_relayFailures, e));
     } finally {
       _relayBusy = false;
     }
@@ -1325,8 +1330,7 @@ class MeshRepository extends ChangeNotifier {
     // 可读提示并保留中继 / 手动直连兜底，不再裸露底层异常。
     final localNetworkOk = await _ensureLocalNetworkPermission();
     if (!localNetworkOk) {
-      final note =
-          _localNetworkPermissionNote ?? AppStrings.permissionNotGranted;
+      final note = _localNetworkPermissionNote ?? _dict.permissionNotGranted;
       _setLanStatus(note);
       addAudit(AuditEntry(
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -1347,13 +1351,13 @@ class MeshRepository extends ChangeNotifier {
     try {
       await lan.start();
       _setLanStatus(
-        AppStrings.lanDiscoveryRunning(lan.port),
+        _dict.lanDiscoveryRunning(lan.port),
       );
       _lanTick();
       _lanTimer?.cancel();
       _lanTimer = Timer.periodic(interval, (_) => _lanTick());
     } catch (e) {
-      _setLanStatus(AppStrings.lanDiscoveryStartFailed(e));
+      _setLanStatus(_dict.lanDiscoveryStartFailed(e));
       // 局域网发现失败不覆盖中继链路状态；记录审计，后续重试。
       addAudit(AuditEntry(
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -1364,7 +1368,7 @@ class MeshRepository extends ChangeNotifier {
         result: AuditResult.failed,
         errorCode: 'lan-error',
         channel: 'lan',
-        summary: AppStrings.lanDiscoveryStartFailed(e),
+        summary: _dict.lanDiscoveryStartFailed(e),
         requestId: 'lan-${DateTime.now().microsecondsSinceEpoch}',
       ));
     }
@@ -1408,7 +1412,7 @@ class MeshRepository extends ChangeNotifier {
       }
       _localNetworkPermissionGranted = granted;
       _localNetworkPermissionNote =
-          granted ? null : AppStrings.permissionNotGrantedDetail;
+          granted ? null : _dict.permissionNotGrantedDetail;
       return granted;
     } on MissingPluginException {
       _localNetworkPermissionGranted = true;
@@ -1519,7 +1523,7 @@ class MeshRepository extends ChangeNotifier {
           result: AuditResult.success,
           errorCode: null,
           channel: unknownLabel,
-          summary: AppStrings.unknownSignalFrom(from),
+          summary: _dict.unknownSignalFrom(from),
           requestId: '$unknownLabel-${DateTime.now().microsecondsSinceEpoch}',
         ));
     }
@@ -1588,36 +1592,36 @@ class MeshRepository extends ChangeNotifier {
 
     final issues = <DiagnosticIssue>[];
     if (!seen) {
-      issues.add(const DiagnosticIssue(
+      issues.add(DiagnosticIssue(
         code: 'peer-not-seen',
-        message: AppStrings.diagPeerNotSeen,
+        message: _dict.diagPeerNotSeen,
         severity: DiagnosticSeverity.error,
       ));
     } else if (!online) {
-      issues.add(const DiagnosticIssue(
+      issues.add(DiagnosticIssue(
         code: 'peer-offline',
-        message: AppStrings.diagPeerOffline,
+        message: _dict.diagPeerOffline,
         severity: DiagnosticSeverity.warn,
       ));
     } else {
       if (!hasChannel) {
-        issues.add(const DiagnosticIssue(
+        issues.add(DiagnosticIssue(
           code: 'no-control-channel',
-          message: AppStrings.diagNoChannel,
+          message: _dict.diagNoChannel,
           severity: DiagnosticSeverity.warn,
         ));
       }
       if (channel == ChannelMode.relay) {
-        issues.add(const DiagnosticIssue(
+        issues.add(DiagnosticIssue(
           code: 'via-relay',
-          message: AppStrings.diagViaRelay,
+          message: _dict.diagViaRelay,
           severity: DiagnosticSeverity.info,
         ));
       }
       if (hasChannel) {
-        issues.add(const DiagnosticIssue(
+        issues.add(DiagnosticIssue(
           code: 'healthy',
-          message: AppStrings.diagHealthy,
+          message: _dict.diagHealthy,
           severity: DiagnosticSeverity.ok,
         ));
       }
@@ -1753,7 +1757,7 @@ class MeshRepository extends ChangeNotifier {
       result: AuditResult.denied,
       errorCode: CommandError.denied,
       channel: channelLabel,
-      summary: AppStrings.permissionRejected(permission, kind),
+      summary: _dict.permissionRejected(permission, kind),
       requestId: '$channelLabel-${DateTime.now().microsecondsSinceEpoch}',
     ));
   }
@@ -1800,7 +1804,7 @@ class MeshRepository extends ChangeNotifier {
     if (bridge == null) {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        AppStrings.cmdChannelUnavailable,
+        _dict.cmdChannelUnavailable,
       );
     }
     try {
@@ -1812,12 +1816,12 @@ class MeshRepository extends ChangeNotifier {
     } on MissingPluginException {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        AppStrings.cmdChannelNotRegistered,
+        _dict.cmdChannelNotRegistered,
       );
     } on PlatformException catch (e) {
       return CommandReceipt.failed(
         CommandError.failed,
-        e.message ?? AppStrings.cmdExecFailed,
+        e.message ?? _dict.cmdExecFailed,
       );
     }
   }
@@ -1826,7 +1830,7 @@ class MeshRepository extends ChangeNotifier {
     if (result == null) {
       return CommandReceipt.failed(
         CommandError.unsupported,
-        AppStrings.cmdNativeUnimplemented,
+        _dict.cmdNativeUnimplemented,
       );
     }
     return CommandReceipt(
@@ -1933,7 +1937,7 @@ class MeshRepository extends ChangeNotifier {
       // 对端不在会话或已离线：不投递，避免把命令发给不可达目标。
       return CommandReceipt.failed(
         CommandError.failed,
-        AppStrings.commandUnreachable(command.name),
+        _dict.commandUnreachable(command.name),
       );
     }
     final requestId = 'req-${DateTime.now().microsecondsSinceEpoch}';
@@ -1949,7 +1953,7 @@ class MeshRepository extends ChangeNotifier {
       if (channel == null) {
         return CommandReceipt.failed(
           CommandError.failed,
-          AppStrings.commandChannelNotConnected(command.name),
+          _dict.commandChannelNotConnected(command.name),
         );
       }
       try {
@@ -1957,11 +1961,10 @@ class MeshRepository extends ChangeNotifier {
             .sendCommand(command, args, peerId)
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
-        return CommandReceipt.failed(
-            CommandError.timeout, AppStrings.cmdTimeout);
+        return CommandReceipt.failed(CommandError.timeout, _dict.cmdTimeout);
       } catch (e) {
         return CommandReceipt.failed(
-            CommandError.failed, AppStrings.commandExecException(e));
+            CommandError.failed, _dict.commandExecException(e));
       }
     }
 
@@ -2015,7 +2018,7 @@ class MeshRepository extends ChangeNotifier {
     if (!allowed.contains(command)) {
       return CommandReceipt.failed(
         CommandError.invalidArg,
-        AppStrings.cmdNonInputRejected,
+        _dict.cmdNonInputRejected,
       );
     }
     return sendCommand(peerId, command, args);
@@ -2030,24 +2033,24 @@ class MeshRepository extends ChangeNotifier {
     if (bridge == null) {
       final receipt = CommandReceipt.failed(
         CommandError.unsupported,
-        AppStrings.uninstallNotSupported,
+        _dict.uninstallNotSupported,
       );
       _auditUninstall(receipt);
       return receipt;
     }
     try {
       await bridge.invokeMethod<bool>('uninstallApp');
-      final receipt = CommandReceipt.ok(AppStrings.uninstallInvoked);
+      final receipt = CommandReceipt.ok(_dict.uninstallInvoked);
       _auditUninstall(receipt);
       return receipt;
     } on MissingPluginException {
       final receipt = CommandReceipt.failed(
-          CommandError.unsupported, AppStrings.uninstallChannelUnavailable);
+          CommandError.unsupported, _dict.uninstallChannelUnavailable);
       _auditUninstall(receipt);
       return receipt;
     } on PlatformException catch (e) {
       final receipt = CommandReceipt.failed(
-          CommandError.failed, e.message ?? AppStrings.uninstallTriggerFailed);
+          CommandError.failed, e.message ?? _dict.uninstallTriggerFailed);
       _auditUninstall(receipt);
       return receipt;
     }
@@ -2362,13 +2365,12 @@ class MeshRepository extends ChangeNotifier {
   }) async {
     final targetId = peerId ?? selectedPeerId;
     if (targetId == null) {
-      return CommandReceipt.failed(
-          CommandError.failed, AppStrings.peerNotSelected);
+      return CommandReceipt.failed(CommandError.failed, _dict.peerNotSelected);
     }
     final session = _sessionOf(targetId);
     if (session == null || !session.online) {
       return CommandReceipt.failed(
-          CommandError.failed, AppStrings.peerUnreachableSession);
+          CommandError.failed, _dict.peerUnreachableSession);
     }
 
     final old = _peripheralControllers[_peripheralKey(targetId, role)];
@@ -2417,7 +2419,7 @@ class MeshRepository extends ChangeNotifier {
       controller.activate();
       _nativeStartSource(controller);
     } else {
-      controller.fail(receipt.message ?? AppStrings.peripheralStartFailed);
+      controller.fail(receipt.message ?? _dict.peripheralStartFailed);
     }
     // 失败同样保留 error 会话，便于 UI 呈现可读错误；停止时统一清空。
     final key = _peripheralKey(targetId, role);
