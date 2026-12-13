@@ -640,6 +640,12 @@ void main() {
         remoteCodecs: {VideoEncoding.h265, VideoEncoding.rawYuv},
       );
       expect(spec.encoding, VideoEncoding.h265);
+
+      // 两端编码集合完全无交集时回落基线 h264。
+      expect(
+        commonVideoEncoding({VideoEncoding.h265}, {VideoEncoding.rawYuv}),
+        VideoEncoding.h264,
+      );
     });
 
     test('编码集合缺省时回落单条规格编码做交集（旧行为兼容）', () {

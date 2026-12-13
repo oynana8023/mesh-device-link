@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 149、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -151,6 +151,18 @@
 ## 5. D 组 · 编码与链路加固（M-D）
 
 ### D-01 真实编解码器接入
+
+**Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：音视频编码交集按偏好优先级挑选（音频 opus→aac→pcm16，视频 h264→h265→rawYuv），无交集回落基线兜底（pcm16/h264）；规格协商取保守下限（采样率/声道/位宽/分辨率/fps/码率 min，缓冲 max）；编码集合缺省回落旧行为、单边 null 保留；状态机 `reconnect`/`restore` 有终态守卫；重连翻转时丢弃会话采样窗口，旧字节/帧不串入新会话。
+
+**Dart 已落地缺口**：
+- **D-gap-1（测试，P3，✅ 已补）**：视频 `commonVideoEncoding` 无交集回落 h264 分支补直接断言（音频对称分支此前已覆盖）。
+- **D-gap-2（采样串会话，P2，✅ 已落地）**：`_syncPeripheralLinkState` 离线/恢复翻转时移除该会话 `_streamSamples`，重连后采样从零开始；补重连采样清理断言。
+
+**Dart 待决策 / 原生阻塞**：
+- **D-gap-3（回落标注，P3，待决策）**：协商落到兜底编码（非双方交集）时，结果与 UI 未标注"已降级"，对端与用户不可见；降级可见性与 D-04.4 一并处理。
+- **D-01 真实编解码器**：Opus/AAC、H.264/H.265 硬编解码本体在原生侧车，云端不可落地。
+- **D-02 自适应码率/抖动缓冲**：按链路质量调码率/分辨率/帧率、抖动缓冲策略在原生 + 双端。
+- **D-03 续流真机联调**：杀网/切网自动恢复、通道重建续流需真机/双端验证。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
@@ -382,6 +394,7 @@
   - **需人工确认（Dart 层未覆盖）**：① 触摸坐标单位（归一化 0..1 / 像素）与合法范围未定义，定协议前不补范围校验；② 视频渲染停止轨道方法名需与原生侧车对齐后再接入。
 - **C-gap-2 视频帧元数据贯通（本轮落地）**：`StreamFramePacket` 新增 `videoCodec`/`keyFrame`/`timestampMs` 可空字段；`BinaryStreamChannel` 视频入站映射把 `VideoFrame` 的编码/关键帧/时间戳带上；仓库 `_wireSinkBridge` 对 camera/extendedScreen 的 `renderVideoFrame` 参数补 `codec`（枚举 name）/`keyFrame`/`timestampMs`，音频帧与桩通道保持 null 不臆造。补 `video_stream_codec_test.dart` 通道入站元数据透传用例（seq/编码/关键帧/时间戳/载荷）与 `mesh_repository_test.dart` 副屏渲染桥接元数据断言。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106（+1）、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail。
   - **剩余（C-gap-1/3/4）**：视频 sink 停止释放方法映射待原生侧车对齐；触摸参数校验待坐标语义定协议；对应断言随缺口补齐。
+- **M-D 编码协商/重连 Dart 层盘点收口**：核对 `commonAudioEncoding`/`commonVideoEncoding`/`negotiateAudioSpec`/`negotiateVideoSpec`（交集优先级、无交集回落基线、规格保守下限、集合缺省与单边 null 回落）、状态机 reconnect/restore 守卫与采样窗口清理。落地两项：**D-gap-1** 补视频无交集回落 h264 直接断言；**D-gap-2** `_syncPeripheralLinkState` 离线/恢复翻转时移除会话采样器，避免上一段会话字节/帧串入重连后质量估算，补重连采样清理断言。**D-gap-3（回落编码降级标注）** 待与 D-04.4 一并决策。真实编解码器、自适应码率/抖动缓冲、续流真机联调仍阻塞原生/双端环境。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150（+1）全绿；relay 17 pass / 0 fail。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 

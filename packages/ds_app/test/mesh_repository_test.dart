@@ -1607,6 +1607,36 @@ void main() {
     expect(repo.peripheralSession?.reconnectAttempts, 0);
   });
 
+  test('重连翻转后丢弃采样窗口，上一段会话字节/帧不串入新会话', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    speaker.emit(Uint8List.fromList([1, 2, 3]));
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.qualityOf('p1', PeripheralRole.speaker), isNotNull);
+
+    // 离线翻转：采样窗口随重连一并丢弃。
+    repo.upsertPeer(PeerSession(
+        device: _peer('p1').copyWith(online: false),
+        status: ConnectionStatus.disconnected));
+    expect(repo.qualityOf('p1', PeripheralRole.speaker), isNull);
+
+    // 恢复在线：旧采样不残留，新会话从零开始采样。
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(repo.qualityOf('p1', PeripheralRole.speaker), isNull);
+  });
+
   test('原生采集帧只送本机采集方（source）会话，sink 会话不参与上行', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);

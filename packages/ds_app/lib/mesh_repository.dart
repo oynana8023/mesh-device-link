@@ -1639,15 +1639,18 @@ class MeshRepository extends ChangeNotifier {
   }
 
   /// 链路在线态翻转时，同步外设会话：离线断线进入重连，恢复后回到在线。
-  /// 非在线 / 终态会话由控制器内部守卫忽略。
+  /// 非在线 / 终态会话由控制器内部守卫忽略。翻转同时丢弃该会话采样窗口，
+  /// 避免上一段会话的字节 / 帧数残留串入重连后的质量估算（D-03.2）。
   void _syncPeripheralLinkState(String peerId, bool wasOnline, bool isOnline) {
     if (wasOnline == isOnline) return;
     for (final entry in _peripheralControllers.entries) {
       if (!entry.key.startsWith('$peerId:')) continue;
       if (!wasOnline && isOnline) {
         entry.value.restore();
+        _streamSamples.remove(entry.key);
       } else if (wasOnline && !isOnline) {
         entry.value.reconnect();
+        _streamSamples.remove(entry.key);
       }
     }
   }
