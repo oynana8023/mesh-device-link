@@ -78,6 +78,10 @@ class AppStringsDictionary {
   String get sectionGeneral => _isEn ? 'General' : AppStrings.sectionGeneral;
   String get sectionMaintain =>
       _isEn ? 'Maintenance' : AppStrings.sectionMaintain;
+  String get sectionLanguage => _isEn ? 'Language' : AppStrings.sectionLanguage;
+  String get langSystem => _isEn ? 'System' : AppStrings.langSystem;
+  String get langZh => AppStrings.langZh;
+  String get langEn => AppStrings.langEn;
 }
 
 /// 绑定到当前 `Locale` 的多语言入口。

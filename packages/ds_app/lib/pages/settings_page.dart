@@ -74,6 +74,20 @@ class SettingsPage extends StatelessWidget {
             settings.copyWith(relayToken: token.trim()),
           ),
         ),
+        const SizedBox(height: 12),
+        SectionHeader(title: AppStrings.sectionLanguage),
+        DropdownButtonFormField<String>(
+          initialValue: settings.language,
+          decoration: const InputDecoration(isDense: true),
+          items: [
+            DropdownMenuItem(value: '', child: Text(AppStrings.langSystem)),
+            DropdownMenuItem(value: 'zh', child: Text(AppStrings.langZh)),
+            DropdownMenuItem(value: 'en', child: Text(AppStrings.langEn)),
+          ],
+          onChanged: (value) => repository.updateSettings(
+            settings.copyWith(language: value ?? ''),
+          ),
+        ),
         const SectionHeader(title: AppStrings.sectionMaintain),
         GlassPanel(
           padding: const EdgeInsets.all(16),

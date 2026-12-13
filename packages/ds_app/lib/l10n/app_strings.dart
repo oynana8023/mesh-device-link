@@ -148,6 +148,10 @@ abstract final class AppStrings {
   // ---- 设置分组 ----
 
   static const sectionGeneral = '通用';
+  static const sectionLanguage = '语言';
+  static const langSystem = '跟随系统';
+  static const langZh = '简体中文';
+  static const langEn = 'English';
   static const sectionProcess = '后台进程';
   static const sectionBluetooth = '蓝牙外设';
   static const sectionDisplay = '显示器';
