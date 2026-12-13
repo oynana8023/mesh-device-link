@@ -241,6 +241,82 @@ class AppStringsDictionary {
   String get quickTargetShortcut =>
       _isEn ? 'Target' : AppStrings.quickTargetShortcut;
   String get actionAdd => _isEn ? 'Add' : AppStrings.actionAdd;
+
+  // ---- 设备页 ----
+
+  String get devicesTab => _isEn ? 'Devices' : AppStrings.devicesTab;
+  String get pairTooltip =>
+      _isEn ? 'Pair / add manually' : AppStrings.pairTooltip;
+  String get removePeerTitle => _isEn ? 'Unpair' : AppStrings.removePeerTitle;
+  String get actionRemove => _isEn ? 'Remove' : AppStrings.actionRemove;
+  String get pairInviteHint => _isEn
+      ? 'After pairing, telemetry access is allowed by default'
+      : AppStrings.pairInviteHint;
+  String get receiptSuccess =>
+      _isEn ? 'Last action succeeded' : AppStrings.receiptSuccess;
+  String get receiptFail => _isEn ? 'Action failed' : AppStrings.receiptFail;
+
+  String removePeerConfirm(String name) => _isEn
+      ? 'Remove device "$name"? It will need to pair again to reconnect.'
+      : AppStrings.removePeerConfirm(name);
+  String pairInviteTitle(String name) => _isEn
+      ? '$name requests to join the mesh'
+      : AppStrings.pairInviteTitle(name);
+
+  // ---- 概览页：分区与空态 ----
+
+  String get fallbackName => _isEn ? 'Device' : AppStrings.fallbackName;
+  String get sectionTrend => _isEn ? 'Trend' : AppStrings.sectionTrend;
+  String get sectionMedia => _isEn ? 'Media' : AppStrings.sectionMedia;
+  String get sectionProcess => _isEn ? 'Processes' : AppStrings.sectionProcess;
+  String get emptyProcess =>
+      _isEn ? 'No process data yet' : AppStrings.emptyProcess;
+  String get sectionBluetooth =>
+      _isEn ? 'Bluetooth peripherals' : AppStrings.sectionBluetooth;
+  String get emptyBluetooth =>
+      _isEn ? 'No connected Bluetooth devices' : AppStrings.emptyBluetooth;
+  String get sectionDisplay => _isEn ? 'Displays' : AppStrings.sectionDisplay;
+  String get emptyDisplay =>
+      _isEn ? 'No display info yet' : AppStrings.emptyDisplay;
+  String get sectionPeripheral =>
+      _isEn ? 'Peripheral reuse' : AppStrings.sectionPeripheral;
+  String get emptyTrend => _isEn ? 'No trend data yet' : AppStrings.emptyTrend;
+
+  // ---- 概览页：快捷动作与外设提示 ----
+
+  String get quickActionSection =>
+      _isEn ? 'Quick actions' : AppStrings.quickActionSection;
+  String get quickActionSectionTooltip =>
+      _isEn ? 'Manage custom actions' : AppStrings.quickActionSectionTooltip;
+  String get peripheralSelectHint => _isEn
+      ? 'Available after selecting a peer device'
+      : AppStrings.peripheralSelectHint;
+  String get peripheralNotReady => _isEn
+      ? 'This peripheral pipeline is not wired up yet'
+      : AppStrings.peripheralNotReady;
+
+  // ---- 概览页：链路状态 ----
+
+  String get linkCollectingLocal =>
+      _isEn ? 'Collecting local data…' : AppStrings.linkCollectingLocal;
+  String get linkEstablishing =>
+      _isEn ? 'Establishing link…' : AppStrings.linkEstablishing;
+  String get linkOnline => _isEn ? 'Link online' : AppStrings.linkOnline;
+  String get linkOffline =>
+      _isEn ? 'Offline, waiting for auto-reconnect' : AppStrings.linkOffline;
+  String get linkFail => _isEn ? 'Connection failed' : AppStrings.linkFail;
+  String get linkIdle => _isEn ? 'Not connected' : AppStrings.linkIdle;
+
+  // ---- 概览页：遥测空态 ----
+
+  String get emptyTelemetry =>
+      _isEn ? 'No telemetry data yet' : AppStrings.emptyTelemetry;
+  String get telemetryPeerNoMetric => _isEn
+      ? 'Peer has no readable metrics yet'
+      : AppStrings.telemetryPeerNoMetric;
+  String get telemetryNotReceived => _isEn
+      ? 'Connected, no peer telemetry received yet'
+      : AppStrings.telemetryNotReceived;
 }
 
 /// 绑定到当前 `Locale` 的多语言入口。

@@ -4,6 +4,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_strings.dart';
+import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
 import 'pairing_dialog.dart';
@@ -16,6 +17,7 @@ class DevicesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final peers = repository.peers;
     final pending = repository.pendingPairings;
     final selectedId = repository.selectedPeerId;
@@ -23,9 +25,9 @@ class DevicesPage extends StatelessWidget {
     return Column(
       children: [
         SectionHeader(
-          title: AppStrings.devicesTab,
+          title: strings.devicesTab,
           trailing: IconButton(
-            tooltip: AppStrings.pairTooltip,
+            tooltip: strings.pairTooltip,
             onPressed: () => _openPairing(context),
             icon: const Icon(Icons.person_add),
           ),
@@ -75,20 +77,23 @@ class DevicesPage extends StatelessWidget {
       BuildContext context, String peerId, String name) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(AppStrings.removePeerTitle),
-        content: Text(AppStrings.removePeerConfirm(name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text(AppStrings.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(AppStrings.actionRemove),
-          ),
-        ],
-      ),
+      builder: (dialogContext) {
+        final strings = AppLocalizations.of(dialogContext).strings;
+        return AlertDialog(
+          title: Text(strings.removePeerTitle),
+          content: Text(strings.removePeerConfirm(name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(strings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(strings.actionRemove),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed ?? false) repository.removePeer(peerId);
   }
@@ -106,6 +111,7 @@ class _LocalDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final theme = Theme.of(context);
     final online = repository.linkStatus == MeshLinkStatus.online;
     final metrics = repository.metricsOf(repository.localDeviceId);
@@ -142,7 +148,7 @@ class _LocalDeviceCard extends StatelessWidget {
                             color: DSTheme.primary.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Text(AppStrings.selfLabel,
+                          child: Text(strings.selfLabel,
                               style: theme.textTheme.labelSmall
                                   ?.copyWith(color: DSTheme.primary)),
                         ),
@@ -212,6 +218,7 @@ class _PeerDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final peer = session.device;
     final hasCaps = (session.capability?.peripheralRoles.isNotEmpty ?? false) ||
         (session.capability?.features.isNotEmpty ?? false);
@@ -254,7 +261,7 @@ class _PeerDeviceCard extends StatelessWidget {
                 latencyMs: repository.latencyOf(peer.deviceId),
               ),
               IconButton(
-                tooltip: AppStrings.removePeerTitle,
+                tooltip: strings.removePeerTitle,
                 icon: const Icon(Icons.link_off, size: 18),
                 onPressed: onRemove,
               ),
@@ -293,6 +300,7 @@ class _PendingPairingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     return GlassPanel(
       padding: const EdgeInsets.all(16),
       child: Row(
@@ -304,17 +312,15 @@ class _PendingPairingCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(AppStrings.pairInviteTitle(request.displayName),
+                Text(strings.pairInviteTitle(request.displayName),
                     style: Theme.of(context).textTheme.titleMedium),
-                Text(AppStrings.pairInviteHint,
+                Text(strings.pairInviteHint,
                     style: Theme.of(context).textTheme.labelSmall),
               ],
             ),
           ),
-          TextButton(
-              onPressed: onDecline, child: const Text(AppStrings.reject)),
-          ElevatedButton(
-              onPressed: onAccept, child: const Text(AppStrings.accept)),
+          TextButton(onPressed: onDecline, child: Text(strings.reject)),
+          ElevatedButton(onPressed: onAccept, child: Text(strings.accept)),
         ],
       ),
     );
@@ -418,16 +424,15 @@ class _PeerReceiptLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final r = receipt;
     if (r == null) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     final color = r.success ? DSTheme.success : DSTheme.danger;
     final text = r.success
-        ? (r.message?.isNotEmpty == true
-            ? r.message!
-            : AppStrings.receiptSuccess)
-        : (receiptMessage(r) ?? AppStrings.receiptFail);
+        ? (r.message?.isNotEmpty == true ? r.message! : strings.receiptSuccess)
+        : (receiptMessage(r) ?? strings.receiptFail);
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),

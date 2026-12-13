@@ -4,6 +4,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_strings.dart';
+import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
 import 'shared_widgets.dart';
@@ -27,6 +28,7 @@ class OverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final info = context.responsive(repository.platform);
     final peer = repository.selectedPeer;
     final peerId = peer?.device.deviceId;
@@ -61,7 +63,7 @@ class OverviewPage extends StatelessWidget {
     final busy = peerId != null && repository.hasInFlight(peerId);
     final activeName = peerId == null
         ? repository.localDisplayName
-        : peer?.device.info.displayName ?? AppStrings.fallbackName;
+        : peer?.device.info.displayName ?? strings.fallbackName;
 
     final sideBySide = info.twoColumnContent;
     // 双栏时主列收窄，网格最多两列，避免卡片被挤扁。
@@ -89,7 +91,7 @@ class OverviewPage extends StatelessWidget {
         ),
       SectionHeader(title: activeName),
       if (metrics.isEmpty)
-        EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository))
+        EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository, strings))
       else
         GridView.count(
           crossAxisCount: mainColumns,
@@ -110,9 +112,9 @@ class OverviewPage extends StatelessWidget {
                   ))
               .toList(),
         ),
-      const SectionHeader(title: AppStrings.sectionTrend),
+      SectionHeader(title: strings.sectionTrend),
       _TrendSection(repository: repository, peerId: peerId),
-      const SectionHeader(title: AppStrings.sectionMedia),
+      SectionHeader(title: strings.sectionMedia),
       MediaControlBar(
         state: media,
         busy: busy,
@@ -135,9 +137,9 @@ class OverviewPage extends StatelessWidget {
       ),
       ..._peripheralSection(context, repository, peerId),
       SectionHeader(
-        title: AppStrings.quickActionSection,
+        title: strings.quickActionSection,
         trailing: IconButton(
-          tooltip: AppStrings.quickActionSectionTooltip,
+          tooltip: strings.quickActionSectionTooltip,
           onPressed: () => showDialog<void>(
             context: context,
             builder: (_) => QuickActionEditorDialog(repository: repository),
@@ -160,7 +162,7 @@ class OverviewPage extends StatelessWidget {
             const Icon(Icons.touch_app_outlined, color: DSTheme.primary),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(AppStrings.touchpadMode,
+              child: Text(strings.touchpadMode,
                   style: Theme.of(context).textTheme.titleMedium),
             ),
             const Icon(Icons.chevron_right, color: DSTheme.textSecondary),
@@ -186,9 +188,9 @@ class OverviewPage extends StatelessWidget {
     ];
 
     final sideChildren = <Widget>[
-      const SectionHeader(title: AppStrings.sectionProcess),
+      SectionHeader(title: strings.sectionProcess),
       if (processes.isEmpty)
-        const EmptyHint(text: AppStrings.emptyProcess)
+        EmptyHint(text: strings.emptyProcess)
       else
         ...processes.map((p) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -201,17 +203,17 @@ class OverviewPage extends StatelessWidget {
                 packageName: p.packageName,
               ),
             )),
-      const SectionHeader(title: AppStrings.sectionBluetooth),
+      SectionHeader(title: strings.sectionBluetooth),
       if (bluetooth.isEmpty)
-        const EmptyHint(text: AppStrings.emptyBluetooth)
+        EmptyHint(text: strings.emptyBluetooth)
       else
         ...bluetooth.map((b) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _BluetoothRow(device: b),
             )),
-      const SectionHeader(title: AppStrings.sectionDisplay),
+      SectionHeader(title: strings.sectionDisplay),
       if (displays.isEmpty)
-        const EmptyHint(text: AppStrings.emptyDisplay)
+        EmptyHint(text: strings.emptyDisplay)
       else
         ...displays.map((d) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -277,6 +279,7 @@ class OverviewPage extends StatelessWidget {
 /// 未接入角色的开关禁用，不展示假成功。
 List<Widget> _peripheralSection(
     BuildContext context, MeshRepository repository, String? peerId) {
+  final strings = AppLocalizations.of(context).strings;
   Widget cardFor(PeripheralRole role) {
     final declared =
         repository.localCapability?.peripheralRoles.contains(role) ?? false;
@@ -284,8 +287,8 @@ List<Widget> _peripheralSection(
     // 区分禁用原因：未选对端 → 先选设备；已连但角色管线未接通 → 如实标注，
     // 避免误读为连接问题。
     final disabledHint = peerId == null
-        ? AppStrings.peripheralSelectHint
-        : (declared ? null : AppStrings.peripheralNotReady);
+        ? strings.peripheralSelectHint
+        : (declared ? null : strings.peripheralNotReady);
     final session =
         peerId == null ? null : repository.peripheralSessionOf(peerId, role);
     final active = session?.isActive ?? false;
@@ -327,7 +330,7 @@ List<Widget> _peripheralSection(
   }
 
   return [
-    const SectionHeader(title: AppStrings.sectionPeripheral),
+    SectionHeader(title: strings.sectionPeripheral),
     for (final role in PeripheralRole.values)
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -356,6 +359,7 @@ class _TrendSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     // 选中对端时展示对端趋势；未选中则回退到本机历史，避免本机采集
     // 的指标曲线在概览完全不可见。
     final pid = peerId ?? repository.localDeviceId;
@@ -364,7 +368,7 @@ class _TrendSection extends StatelessWidget {
         .where((s) => s.points.isNotEmpty)
         .toList();
     if (series.isEmpty) {
-      return const EmptyHint(text: AppStrings.emptyTrend);
+      return EmptyHint(text: strings.emptyTrend);
     }
     return Column(
       children: [
@@ -419,6 +423,7 @@ class _BluetoothRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final theme = Theme.of(context);
     return GlassPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -440,8 +445,8 @@ class _BluetoothRow extends StatelessWidget {
           ),
           Text(
               device.connected
-                  ? AppStrings.deviceConnected
-                  : AppStrings.deviceDisconnected,
+                  ? strings.deviceConnected
+                  : strings.deviceDisconnected,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color:
                     device.connected ? DSTheme.success : DSTheme.textSecondary,
@@ -511,6 +516,7 @@ class _LinkBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     var status = repository.linkStatus;
     if (status == MeshLinkStatus.disconnected) return const SizedBox.shrink();
 
@@ -531,28 +537,28 @@ class _LinkBanner extends StatelessWidget {
           DSTheme.primary,
           Icons.cloud_sync_outlined,
           localPendingText
-              ? AppStrings.linkCollectingLocal
-              : AppStrings.linkEstablishing
+              ? strings.linkCollectingLocal
+              : strings.linkEstablishing
         ),
       MeshLinkStatus.online => (
           DSTheme.success,
           Icons.cloud_done_outlined,
-          AppStrings.linkOnline
+          strings.linkOnline
         ),
       MeshLinkStatus.offline => (
           DSTheme.peach,
           Icons.cloud_off_outlined,
-          AppStrings.linkOffline
+          strings.linkOffline
         ),
       MeshLinkStatus.error => (
           DSTheme.danger,
           Icons.error_outline,
-          repository.linkError ?? AppStrings.linkFail
+          repository.linkError ?? strings.linkFail
         ),
       MeshLinkStatus.disconnected => (
           DSTheme.textSecondary,
           Icons.cloud_outlined,
-          AppStrings.linkIdle
+          strings.linkIdle
         ),
     };
     final isBusy = status == MeshLinkStatus.connecting;
@@ -584,7 +590,7 @@ class _LinkBanner extends StatelessWidget {
             if (isError)
               TextButton(
                 onPressed: () => repository.startRelayDiscovery(),
-                child: const Text(AppStrings.retry),
+                child: Text(strings.retry),
               ),
           ],
         ),
@@ -594,11 +600,11 @@ class _LinkBanner extends StatelessWidget {
 }
 
 /// 遥测空态文案：区分"尚未收到对端帧"、"收到过但对端无读数"、离线 / 本机空态。
-String _telemetryEmptyHint(
-    PeerSession? peer, String? peerId, MeshRepository repo) {
-  if (peer == null || peerId == null) return AppStrings.emptyTelemetry;
-  if (!peer.online) return AppStrings.emptyTelemetry;
+String _telemetryEmptyHint(PeerSession? peer, String? peerId,
+    MeshRepository repo, AppStringsDictionary strings) {
+  if (peer == null || peerId == null) return strings.emptyTelemetry;
+  if (!peer.online) return strings.emptyTelemetry;
   return repo.hasTelemetrySeen(peerId)
-      ? AppStrings.telemetryPeerNoMetric
-      : AppStrings.telemetryNotReceived;
+      ? strings.telemetryPeerNoMetric
+      : strings.telemetryNotReceived;
 }
