@@ -455,6 +455,10 @@
   - **ds_control**：补 `PeerSession` 会话聚合层在线判定——设备离线任何状态不在线；在线时 connected/relay 在线、connecting/disconnected 不在线；补序列化往返与脏 JSON 兜底。ds_control 108 → 112。
   - **ds_ui**：补 `ResponsiveInfo` 边界档位（medium 竖屏两列底部栏、compact 横屏回退底部栏）与 `cardPadding` 随紧高度切换（12/16）断言。ds_ui 26 → 28。
   - 复核：ds_sensor 缓冲/不可变边界已覆盖、ds_app 各子域 store 与 secret 兜底已覆盖，本轮不重复补测。验证：五包 analyze 0 issue；ds_protocol 67、ds_sensor 6、ds_control 112、ds_ui 28、ds_app 161、relay 24 全绿；format 0 changed。
+- **A4 兼容矩阵静态核对（本轮，纯文档）**：
+  - 校正 `docs/19` 与代码现状偏差：relay 单测数 15 → 24；工具链基线补 CI 版本分布（analyze/android 走 runner stable 3.50.3，desktop 锁定 3.50.2，本地 3.50.2/Dart 3.14.2）；响应式层由「规划中」更正为 `ResponsiveInfo` 已统一封装且有单测。
+  - 复核一致项：Android 9 项落地命令目录与 `mobileImplementedCommands` 一致；裸帧兜底编码目录音频 pcm16/视频 rawYuv 与代码一致；minSdk/targetSdk 跟随 Flutter 默认未写死；macOS/Linux/iOS/Web 无 runner 不支持。
+  - 仍待真机：拓扑/EPERM 根因/采集回包/Windows 读数/AP 隔离入站（G-01~G-06），云端不可闭环。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
