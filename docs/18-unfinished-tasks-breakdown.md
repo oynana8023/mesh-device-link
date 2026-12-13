@@ -199,6 +199,12 @@
 
 ## 6. E 组 · 系统能力缺口
 
+**Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：31 条命令枚举全量映射权限位；`CommandDispatcher` 统一走 权限校验 → 参数校验 → 执行 → 审计；入站命令未授权 / 参数非法不落外设会话；能力模型 `DeviceCapability` 序列化往返与脏数据过滤；回执口径区分 unsupported / denied / timeout / invalidArg / failed，不返回假成功；dispatcher 测试覆盖权限拒绝零调用、各类参数非法、异常兜底与审计分类。
+
+**Dart 待确认缺口（P3）**：
+- **E-gap-1（无参命令校验分支显式化）**：`systemSleep/Restart/Wake`、`ringPhone`、`capturePhoto`、媒体五连、`systemLock/Logoff` 在 `_validateArgs` 落到 default 未显式校验；这些命令多为无参 / 开关型，需先确认是否带参，再决定补显式分支或标注"无参跳过"，避免 default 静默。
+- **E-gap-2（特殊权限梳理）**：输入注入 / 设备管理员类命令的特殊权限要求清单待真机梳理（E-04），Dart 侧权限映射当前按既有 `Permission` 位落位。
+
 ### E-01 Windows 蓝牙枚举
 
 **现状**：`ReadBluetooth()` 返回空列表；WinRT 异步 API / WMI 未接入。
@@ -395,6 +401,7 @@
 - **C-gap-2 视频帧元数据贯通（本轮落地）**：`StreamFramePacket` 新增 `videoCodec`/`keyFrame`/`timestampMs` 可空字段；`BinaryStreamChannel` 视频入站映射把 `VideoFrame` 的编码/关键帧/时间戳带上；仓库 `_wireSinkBridge` 对 camera/extendedScreen 的 `renderVideoFrame` 参数补 `codec`（枚举 name）/`keyFrame`/`timestampMs`，音频帧与桩通道保持 null 不臆造。补 `video_stream_codec_test.dart` 通道入站元数据透传用例（seq/编码/关键帧/时间戳/载荷）与 `mesh_repository_test.dart` 副屏渲染桥接元数据断言。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106（+1）、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail。
   - **剩余（C-gap-1/3/4）**：视频 sink 停止释放方法映射待原生侧车对齐；触摸参数校验待坐标语义定协议；对应断言随缺口补齐。
 - **M-D 编码协商/重连 Dart 层盘点收口**：核对 `commonAudioEncoding`/`commonVideoEncoding`/`negotiateAudioSpec`/`negotiateVideoSpec`（交集优先级、无交集回落基线、规格保守下限、集合缺省与单边 null 回落）、状态机 reconnect/restore 守卫与采样窗口清理。落地两项：**D-gap-1** 补视频无交集回落 h264 直接断言；**D-gap-2** `_syncPeripheralLinkState` 离线/恢复翻转时移除会话采样器，避免上一段会话字节/帧串入重连后质量估算，补重连采样清理断言。**D-gap-3（回落编码降级标注）** 待与 D-04.4 一并决策。真实编解码器、自适应码率/抖动缓冲、续流真机联调仍阻塞原生/双端环境。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150（+1）全绿；relay 17 pass / 0 fail。
+- **M-E 系统能力缺口 Dart 层盘点收口（纯代码复核，无新增改动）**：核对命令枚举 31 条权限映射、`CommandDispatcher` 权限→参数→执行→审计链路、`DeviceCapability` 序列化往返、回执口径与 dispatcher 测试。结论：**Dart 命令分发 / 权限 / 审计闭环**；E-gap-1（部分无参命令校验分支显式化）、E-gap-2（特殊权限梳理）待确认语义后落地。Windows 蓝牙枚举 / Win32 命令执行 / Android 通知剪贴板媒体真机读数 / 辅助功能验收 / 加密存储后端均阻塞原生或真机环境。基线维持：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150、relay 17，analyze 0 issue。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
