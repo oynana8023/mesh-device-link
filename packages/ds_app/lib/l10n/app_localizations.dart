@@ -82,6 +82,165 @@ class AppStringsDictionary {
   String get langSystem => _isEn ? 'System' : AppStrings.langSystem;
   String get langZh => AppStrings.langZh;
   String get langEn => AppStrings.langEn;
+  String get sectionAudit => _isEn ? 'Activity log' : AppStrings.sectionAudit;
+
+  // ---- 设置开关 ----
+
+  String get settingAutoStart =>
+      _isEn ? 'Auto-start on boot' : AppStrings.settingAutoStart;
+  String get settingAutoStartSub =>
+      _isEn ? 'Not wired up yet' : AppStrings.settingAutoStartSub;
+  String get settingTelemetryShare =>
+      _isEn ? 'Telemetry sharing' : AppStrings.settingTelemetryShare;
+  String get settingDiscoverable =>
+      _isEn ? 'Discoverable on LAN' : AppStrings.settingDiscoverable;
+  String get settingClipboardSync =>
+      _isEn ? 'Clipboard sync' : AppStrings.settingClipboardSync;
+  String get settingNotifySync =>
+      _isEn ? 'Notification relay' : AppStrings.settingNotifySync;
+
+  // ---- 卸载 ----
+
+  String get uninstallTitle =>
+      _isEn ? 'Uninstall app' : AppStrings.uninstallTitle;
+  String get uninstallSubtitleUnavailable =>
+      _isEn ? 'Currently unavailable' : AppStrings.uninstallSubtitleUnavailable;
+  String get uninstallSubtitleDesc => _isEn
+      ? 'Remove app, config and pairing records'
+      : AppStrings.uninstallSubtitleDesc;
+  String get uninstallButton =>
+      _isEn ? 'Uninstall' : AppStrings.uninstallButton;
+  String get uninstallConfirmTitle =>
+      _isEn ? 'Uninstall DeviceMesh?' : AppStrings.uninstallConfirmTitle;
+  String get uninstallConfirmDesc => _isEn
+      ? 'This removes the app, local config and saved pairing records, then opens the system uninstall flow.'
+      : AppStrings.uninstallConfirmDesc;
+  String get uninstallUnavailable =>
+      _isEn ? 'Uninstall unavailable' : AppStrings.uninstallUnavailable;
+  String get uninstallConfirmButton =>
+      _isEn ? 'Confirm uninstall' : AppStrings.uninstallConfirmButton;
+
+  // ---- 审计回落 / 空态 ----
+
+  String get unknownDevice =>
+      _isEn ? 'Unknown device' : AppStrings.unknownDevice;
+  String get selfLabel => _isEn ? 'This device' : AppStrings.selfLabel;
+  String get emptyAudit =>
+      _isEn ? 'No cross-device actions recorded' : AppStrings.emptyAudit;
+
+  // ---- 告警 / 通知 ----
+
+  String get emptyRemind => _isEn ? 'No reminders' : AppStrings.emptyRemind;
+  String get sectionNotify =>
+      _isEn ? 'Device notifications' : AppStrings.sectionNotify;
+  String get sectionAlert => _isEn ? 'Alerts' : AppStrings.sectionAlert;
+  String get emptyAlerts => _isEn ? 'No alert events' : AppStrings.emptyAlerts;
+
+  // ---- 文件 / 传输 / 剪贴板 ----
+
+  String get sectionDir =>
+      _isEn ? 'Shared directory (read-only)' : AppStrings.sectionDir;
+  String get emptyDir => _isEn ? 'No directory content' : AppStrings.emptyDir;
+  String get sectionTransfer =>
+      _isEn ? 'Transfers' : AppStrings.sectionTransfer;
+  String get emptyTransfer =>
+      _isEn ? 'No file transfers' : AppStrings.emptyTransfer;
+  String get sectionClipboard =>
+      _isEn ? 'Clipboard' : AppStrings.sectionClipboard;
+  String get emptyClipboard =>
+      _isEn ? 'No clipboard content' : AppStrings.emptyClipboard;
+
+  // ---- 中继 / 信令配置 ----
+
+  String get relayTitle =>
+      _isEn ? 'Relay / signaling service' : AppStrings.relayTitle;
+  String get relayHint =>
+      _isEn ? 'Leave blank to use LAN discovery only' : AppStrings.relayHint;
+  String get relayTokenLabel =>
+      _isEn ? 'Relay auth token (optional)' : AppStrings.relayTokenLabel;
+  String get relayTokenHint => _isEn
+      ? 'Fill in when the server requires a key'
+      : AppStrings.relayTokenHint;
+
+  // ---- 触摸板 ----
+
+  String get touchpadMode => _isEn ? 'Touchpad mode' : AppStrings.touchpadMode;
+  String get touchpadAreaHint => _isEn
+      ? 'Swipe to control pointer · tap left button\nRight tap · scroll wheel'
+      : AppStrings.touchpadAreaHint;
+  String get portraitHint => _isEn
+      ? 'Touchpad mode works best in landscape; controls spread out horizontally when rotated.'
+      : AppStrings.portraitHint;
+
+  // ---- 配对横幅（模板）----
+
+  String pendingPairingBanner(int count) => _isEn
+      ? '$count device(s) requesting pairing; tap to review'
+      : AppStrings.pendingPairingBanner(count);
+
+  // ---- 配对对话框 ----
+
+  String get pairNoChannelSnack => _isEn
+      ? 'No control channel: LAN discovery only. Connect relay or direct link before pairing.'
+      : AppStrings.pairNoChannelSnack;
+  String get manualConnectOk => _isEn
+      ? 'Direct link initiated, waiting for peer…'
+      : AppStrings.manualConnectOk;
+  String get manualConnectError => _isEn
+      ? 'Address format should be IP:port, e.g. 192.168.1.20:37022'
+      : AppStrings.manualConnectError;
+  String get pairDialogTitle =>
+      _isEn ? 'Pair device' : AppStrings.pairDialogTitle;
+  String get pairDialogPrompt => _isEn
+      ? 'Select an online device to invite:'
+      : AppStrings.pairDialogPrompt;
+  String get pairDialogNoChannel => _isEn
+      ? 'LAN discovery only; no relay or direct link connected, cannot initiate pairing yet.'
+      : AppStrings.pairDialogNoChannel;
+  String get pairDialogEmpty => _isEn
+      ? 'No online devices yet, waiting for LAN / relay discovery…'
+      : AppStrings.pairDialogEmpty;
+  String get inviteAction => _isEn ? 'Invite' : AppStrings.inviteAction;
+  String get unavailable => _isEn ? 'Unavailable' : AppStrings.unavailable;
+  String get noLanAdapter => _isEn
+      ? 'No LAN adapter detected: possibly mobile data only or not on Wi-Fi, cannot broadcast discovery. Use manual direct link below.'
+      : AppStrings.noLanAdapter;
+  String get manualConnectTitle => _isEn
+      ? 'Manual direct link (when auto-discovery fails)'
+      : AppStrings.manualConnectTitle;
+  String get actionConnect => _isEn ? 'Connect' : AppStrings.actionConnect;
+  String get actionClose => _isEn ? 'Close' : AppStrings.actionClose;
+
+  String localAddresses(String addresses) => _isEn
+      ? 'Local addresses: $addresses'
+      : AppStrings.localAddresses(addresses);
+  String broadcastLimited(String errors) => _isEn
+      ? 'Discovery send limited: $errors; ensure both are on the same subnet, or use manual direct link below.'
+      : AppStrings.broadcastLimited(errors);
+
+  // ---- 快捷动作 ----
+
+  String get quickActionTitle =>
+      _isEn ? 'Manage quick actions' : AppStrings.quickActionTitle;
+  String get quickActionEmpty => _isEn
+      ? 'No custom actions yet, add one below'
+      : AppStrings.quickActionEmpty;
+  String get quickActionDelete =>
+      _isEn ? 'Delete' : AppStrings.quickActionDelete;
+  String get quickNameLabel => _isEn ? 'Name' : AppStrings.quickNameLabel;
+  String get quickNameHint =>
+      _isEn ? 'e.g. Open music app' : AppStrings.quickNameHint;
+  String get quickKindLabel => _isEn ? 'Type' : AppStrings.quickKindLabel;
+  String get quickKeyLabel => _isEn ? 'Key' : AppStrings.quickKeyLabel;
+  String get quickKeyHint =>
+      _isEn ? 'e.g. c, tab, d, enter' : AppStrings.quickKeyHint;
+  String get quickTargetApp => _isEn ? 'App / path' : AppStrings.quickTargetApp;
+  String get quickTargetUrl => _isEn ? 'URL' : AppStrings.quickTargetUrl;
+  String get quickTargetCommand =>
+      _isEn ? 'Command / script' : AppStrings.quickTargetCommand;
+  String get quickTargetShortcut =>
+      _isEn ? 'Target' : AppStrings.quickTargetShortcut;
+  String get actionAdd => _isEn ? 'Add' : AppStrings.actionAdd;
 }
 
 /// 绑定到当前 `Locale` 的多语言入口。

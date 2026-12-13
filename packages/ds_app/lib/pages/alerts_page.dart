@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import '../l10n/app_strings.dart';
+import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
 
@@ -15,11 +15,12 @@ class AlertsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final alerts = repository.alerts;
     final notifications = repository.notifications;
+    final strings = AppLocalizations.of(context).strings;
 
     if (alerts.isEmpty && notifications.isEmpty) {
-      return const _CenterEmpty(
+      return _CenterEmpty(
         icon: Icons.notifications_none,
-        title: AppStrings.emptyRemind,
+        title: strings.emptyRemind,
       );
     }
 
@@ -29,7 +30,7 @@ class AlertsPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (notifications.isNotEmpty) ...[
-            const SectionHeader(title: AppStrings.sectionNotify),
+            SectionHeader(title: strings.sectionNotify),
             ...notifications.map((n) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: NotificationTile(
@@ -38,9 +39,9 @@ class AlertsPage extends StatelessWidget {
                   ),
                 )),
           ],
-          const SectionHeader(title: AppStrings.sectionAlert),
+          SectionHeader(title: strings.sectionAlert),
           if (alerts.isEmpty)
-            const EmptyHint(text: AppStrings.emptyAlerts)
+            EmptyHint(text: strings.emptyAlerts)
           else
             ...alerts.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),

@@ -4,7 +4,7 @@ import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import 'l10n/app_strings.dart';
+import 'l10n/app_localizations.dart';
 import 'mesh_repository.dart';
 
 /// 手机横屏触摸板模式：左侧触控区，右侧媒体 / 快捷键控制列。
@@ -70,11 +70,12 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
     final media = _peerId == null ? null : _repo.mediaOf(_peerId!);
     final canControl = canRun(DeviceCommand.pointerMove);
     final busy = _peerId != null && _repo.hasInFlight(_peerId!);
+    final strings = AppLocalizations.of(context).strings;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        title: const Text(AppStrings.touchpadMode),
+        title: Text(strings.touchpadMode),
         actions: [
           if (peer != null)
             Padding(
@@ -183,10 +184,10 @@ class _TouchpadArea extends StatelessWidget {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    const Text(
-                      AppStrings.touchpadAreaHint,
+                    Text(
+                      AppLocalizations.of(context).strings.touchpadAreaHint,
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: DSTheme.textSecondary),
+                      style: const TextStyle(color: DSTheme.textSecondary),
                     ),
                     Positioned(
                       left: pointer.dx * (constraints.maxWidth - 24),
@@ -301,7 +302,7 @@ class _PortraitHint extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              AppStrings.portraitHint,
+              AppLocalizations.of(context).strings.portraitHint,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),

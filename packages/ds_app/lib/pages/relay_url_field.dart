@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../l10n/app_localizations.dart';
 import '../l10n/app_strings.dart';
 
 /// 中继 / 信令服务配置区：服务地址 + 可选鉴权 Token。
@@ -43,14 +44,15 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = AppLocalizations.of(context).strings;
     return GlassPanel(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(AppStrings.relayTitle, style: theme.textTheme.titleMedium),
+          Text(strings.relayTitle, style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text(AppStrings.relayHint, style: theme.textTheme.labelSmall),
+          Text(strings.relayHint, style: theme.textTheme.labelSmall),
           const SizedBox(height: 12),
           TextField(
             controller: _controller,
@@ -68,9 +70,9 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
             obscureText: true,
             keyboardType: TextInputType.visiblePassword,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: AppStrings.relayTokenLabel,
-              hintText: AppStrings.relayTokenHint,
+            decoration: InputDecoration(
+              labelText: strings.relayTokenLabel,
+              hintText: strings.relayTokenHint,
               isDense: true,
             ),
             onSubmitted: widget.onTokenChanged,

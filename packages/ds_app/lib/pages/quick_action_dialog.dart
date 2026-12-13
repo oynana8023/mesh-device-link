@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../l10n/app_localizations.dart';
 import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
@@ -84,9 +85,10 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final actions = widget.repository.quickActions;
+    final strings = AppLocalizations.of(context).strings;
 
     return AlertDialog(
-      title: const Text(AppStrings.quickActionTitle),
+      title: Text(strings.quickActionTitle),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
         child: SingleChildScrollView(
@@ -95,7 +97,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (actions.isEmpty)
-                const EmptyHint(text: AppStrings.quickActionEmpty)
+                EmptyHint(text: strings.quickActionEmpty)
               else
                 ...actions.map((a) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -125,7 +127,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                                 style: theme.textTheme.labelSmall),
                             const SizedBox(width: 8),
                             IconButton(
-                              tooltip: AppStrings.quickActionDelete,
+                              tooltip: strings.quickActionDelete,
                               onPressed: () {
                                 widget.repository.removeQuickAction(a.id);
                                 setState(() {});
@@ -140,17 +142,17 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _label,
-                decoration: const InputDecoration(
-                  labelText: AppStrings.quickNameLabel,
-                  hintText: AppStrings.quickNameHint,
+                decoration: InputDecoration(
+                  labelText: strings.quickNameLabel,
+                  hintText: strings.quickNameHint,
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<QuickActionKind>(
                 initialValue: _kind,
-                decoration: const InputDecoration(
-                  labelText: AppStrings.quickKindLabel,
+                decoration: InputDecoration(
+                  labelText: strings.quickKindLabel,
                   isDense: true,
                 ),
                 items: [
@@ -166,9 +168,9 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _key,
-                  decoration: const InputDecoration(
-                    labelText: AppStrings.quickKeyLabel,
-                    hintText: AppStrings.quickKeyHint,
+                  decoration: InputDecoration(
+                    labelText: strings.quickKeyLabel,
+                    hintText: strings.quickKeyHint,
                     isDense: true,
                   ),
                 ),
@@ -203,12 +205,10 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                   controller: _target,
                   decoration: InputDecoration(
                     labelText: switch (_kind) {
-                      QuickActionKind.launchApp => AppStrings.quickTargetApp,
-                      QuickActionKind.openUrl => AppStrings.quickTargetUrl,
-                      QuickActionKind.runCommand =>
-                        AppStrings.quickTargetCommand,
-                      QuickActionKind.shortcut =>
-                        AppStrings.quickTargetShortcut,
+                      QuickActionKind.launchApp => strings.quickTargetApp,
+                      QuickActionKind.openUrl => strings.quickTargetUrl,
+                      QuickActionKind.runCommand => strings.quickTargetCommand,
+                      QuickActionKind.shortcut => strings.quickTargetShortcut,
                     },
                     isDense: true,
                   ),
@@ -221,11 +221,11 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text(AppStrings.actionClose),
+          child: Text(strings.actionClose),
         ),
         ElevatedButton(
           onPressed: _canSave() ? _save : null,
-          child: const Text(AppStrings.actionAdd),
+          child: Text(strings.actionAdd),
         ),
       ],
     );

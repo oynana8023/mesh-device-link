@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import 'l10n/app_strings.dart';
+import 'l10n/app_localizations.dart';
 import 'mesh_repository.dart';
 import 'pages/files_page.dart';
 import 'pages/alerts_page.dart';
@@ -32,19 +32,20 @@ class MeshHomeScaffold extends StatefulWidget {
 class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
   int _index = 0;
 
-  static const _destinations = [
-    _NavItem(Icons.dashboard_outlined, Icons.dashboard, AppStrings.navOverview),
-    _NavItem(Icons.devices_outlined, Icons.devices, AppStrings.navDevices),
-    _NavItem(Icons.folder_outlined, Icons.folder, AppStrings.navFiles),
-    _NavItem(Icons.notifications_outlined, Icons.notifications,
-        AppStrings.navAlerts),
-    _NavItem(Icons.settings_outlined, Icons.settings, AppStrings.navSettings),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final repo = widget.repository;
+    final strings = AppLocalizations.of(context).strings;
     final info = context.responsive(repo.platform);
+
+    final destinations = [
+      _NavItem(Icons.dashboard_outlined, Icons.dashboard, strings.navOverview),
+      _NavItem(Icons.devices_outlined, Icons.devices, strings.navDevices),
+      _NavItem(Icons.folder_outlined, Icons.folder, strings.navFiles),
+      _NavItem(
+          Icons.notifications_outlined, Icons.notifications, strings.navAlerts),
+      _NavItem(Icons.settings_outlined, Icons.settings, strings.navSettings),
+    ];
 
     // 订阅仓库：对端上线 / 遥测 / 回执 / 告警等变更驱动骨架重建，避免界面停留在
     // 首次快照。仓库未注入监听者时，上层通知不会刷新任何视图（卡屏观感）。
@@ -85,13 +86,13 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
           ],
         );
 
-        return _navigationBody(context, info, hostedBody);
+        return _navigationBody(context, info, hostedBody, destinations);
       },
     );
   }
 
-  Widget _navigationBody(
-      BuildContext context, ResponsiveInfo info, Widget body) {
+  Widget _navigationBody(BuildContext context, ResponsiveInfo info, Widget body,
+      List<_NavItem> destinations) {
     switch (info.navigation) {
       case NavigationKind.bottomBar:
         return Scaffold(
@@ -101,11 +102,11 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
             selectedIndex: _index,
             onDestinationSelected: (i) => setState(() => _index = i),
             destinations: [
-              for (var i = 0; i < _destinations.length; i++)
+              for (var i = 0; i < destinations.length; i++)
                 NavigationDestination(
-                  icon: _navIcon(i, _destinations[i]),
-                  selectedIcon: _navIcon(i, _destinations[i], selected: true),
-                  label: _destinations[i].label,
+                  icon: _navIcon(i, destinations[i]),
+                  selectedIcon: _navIcon(i, destinations[i], selected: true),
+                  label: destinations[i].label,
                 ),
             ],
           ),
@@ -125,12 +126,12 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
                   selectedIndex: _index,
                   onDestinationSelected: (i) => setState(() => _index = i),
                   destinations: [
-                    for (var i = 0; i < _destinations.length; i++)
+                    for (var i = 0; i < destinations.length; i++)
                       NavigationRailDestination(
-                        icon: _navIcon(i, _destinations[i]),
+                        icon: _navIcon(i, destinations[i]),
                         selectedIcon:
-                            _navIcon(i, _destinations[i], selected: true),
-                        label: Text(_destinations[i].label),
+                            _navIcon(i, destinations[i], selected: true),
+                        label: Text(destinations[i].label),
                       ),
                   ],
                 ),
@@ -162,7 +163,8 @@ class _MeshHomeScaffoldState extends State<MeshHomeScaffold> {
       LogicalKeyboardKey.digit5 => 4,
       _ => -1,
     };
-    if (index < 0 || index >= _destinations.length) {
+    // 导航固定五项（与 build 内 destinations 一一对应）。
+    if (index < 0 || index >= 5) {
       return KeyEventResult.ignored;
     }
     setState(() => _index = index);
@@ -196,6 +198,7 @@ class _PendingPairingBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = AppLocalizations.of(context).strings;
     return Material(
       color: DSTheme.warning.withValues(alpha: 0.12),
       child: InkWell(
@@ -208,7 +211,7 @@ class _PendingPairingBanner extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  AppStrings.pendingPairingBanner(count),
+                  strings.pendingPairingBanner(count),
                   style: theme.textTheme.labelMedium
                       ?.copyWith(color: DSTheme.warning),
                 ),

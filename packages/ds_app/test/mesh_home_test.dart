@@ -17,6 +17,15 @@ PeerDevice _peer(String id) => PeerDevice(
       channel: ChannelMode.lan,
     );
 
+/// 测试宿主：挂业务本地化 delegate 与支持语言，并固定中文，使文案断言与
+/// 双端 `MaterialApp` 装配一致。
+Widget buildTestApp(Widget home) => MaterialApp(
+      localizationsDelegates: appLocalizationDelegates,
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      locale: const Locale('zh'),
+      home: home,
+    );
+
 void main() {
   MeshRepository buildRepo() => MeshRepository(
         localDeviceId: 'local',
@@ -27,8 +36,8 @@ void main() {
   /// 监听仓库变更以驱动重建（与骨架内订阅一致）。
   Future<void> pumpPage(
       WidgetTester tester, MeshRepository repo, Widget page) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
+    await tester.pumpWidget(buildTestApp(
+      Scaffold(
         body: ListenableBuilder(listenable: repo, builder: (_, __) => page),
       ),
     ));
@@ -71,9 +80,8 @@ void main() {
     final repo = buildRepo();
     repo.upsertPeer(
         PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
-    await tester.pumpWidget(MaterialApp(
-      home: MeshHomeScaffold(repository: repo, appTitle: '测试'),
-    ));
+    await tester.pumpWidget(
+        buildTestApp(MeshHomeScaffold(repository: repo, appTitle: '测试')));
 
     expect(find.byType(ChoiceChip), findsNWidgets(2));
     expect(find.text('本机'), findsWidgets);
@@ -82,9 +90,8 @@ void main() {
 
   testWidgets('设置开关翻转后即时同步仓库与界面，无需切页', (tester) async {
     final repo = buildRepo();
-    await tester.pumpWidget(MaterialApp(
-      home: MeshHomeScaffold(repository: repo, appTitle: '测试'),
-    ));
+    await tester.pumpWidget(
+        buildTestApp(MeshHomeScaffold(repository: repo, appTitle: '测试')));
 
     await tester.tap(find.text('设置'));
     await tester.pump();
@@ -106,9 +113,8 @@ void main() {
 
   testWidgets('入站配对邀请在提示条与设备页卡片即时可见', (tester) async {
     final repo = buildRepo();
-    await tester.pumpWidget(MaterialApp(
-      home: MeshHomeScaffold(repository: repo, appTitle: '测试'),
-    ));
+    await tester.pumpWidget(
+        buildTestApp(MeshHomeScaffold(repository: repo, appTitle: '测试')));
 
     expect(find.textContaining('请求配对'), findsNothing);
     repo.submitPairingInvite(PairingRequest(

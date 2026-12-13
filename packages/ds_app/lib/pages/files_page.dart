@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../l10n/app_localizations.dart';
 import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
@@ -16,23 +17,24 @@ class FilesPage extends StatelessWidget {
     final peer = repository.selectedPeer;
     final dir = peer == null ? null : repository.dirOf(peer.device.deviceId);
     final transfers = repository.transfers;
+    final strings = AppLocalizations.of(context).strings;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(title: AppStrings.sectionDir),
+          SectionHeader(title: strings.sectionDir),
           if (dir == null || dir.entries.isEmpty)
-            const EmptyHint(text: AppStrings.emptyDir)
+            EmptyHint(text: strings.emptyDir)
           else
             ...dir.entries.map((e) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: FileBrowseTile(entry: e),
                 )),
-          const SectionHeader(title: AppStrings.sectionTransfer),
+          SectionHeader(title: strings.sectionTransfer),
           if (transfers.isEmpty)
-            const EmptyHint(text: AppStrings.emptyTransfer)
+            EmptyHint(text: strings.emptyTransfer)
           else
             ...transfers.map((t) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -64,9 +66,9 @@ class FilesPage extends StatelessWidget {
                     ),
                   ),
                 )),
-          const SectionHeader(title: AppStrings.sectionClipboard),
+          SectionHeader(title: strings.sectionClipboard),
           if (repository.clipboard.isEmpty)
-            const EmptyHint(text: AppStrings.emptyClipboard)
+            EmptyHint(text: strings.emptyClipboard)
           else
             ...repository.clipboard.map((c) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),

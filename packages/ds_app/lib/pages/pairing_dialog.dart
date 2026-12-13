@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../l10n/app_localizations.dart';
 import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 
@@ -30,8 +31,9 @@ class _PairingDialogState extends State<PairingDialog> {
     if (delivered) {
       setState(() {});
     } else {
+      final strings = AppLocalizations.of(context).strings;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.pairNoChannelSnack)),
+        SnackBar(content: Text(strings.pairNoChannelSnack)),
       );
     }
   }
@@ -39,10 +41,11 @@ class _PairingDialogState extends State<PairingDialog> {
   void _connectManual() {
     final ok = widget.repository.connectToHost(_manualController.text);
     final messenger = ScaffoldMessenger.of(context);
+    final strings = AppLocalizations.of(context).strings;
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-            ok ? AppStrings.manualConnectOk : AppStrings.manualConnectError),
+        content:
+            Text(ok ? strings.manualConnectOk : strings.manualConnectError),
       ),
     );
   }
@@ -55,25 +58,26 @@ class _PairingDialogState extends State<PairingDialog> {
       builder: (context, _) {
         final peers = widget.repository.peers;
         final channelAvailable = widget.repository.hasControlChannel;
+        final strings = AppLocalizations.of(context).strings;
         return AlertDialog(
-          title: const Text(AppStrings.pairDialogTitle),
+          title: Text(strings.pairDialogTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(AppStrings.pairDialogPrompt),
+              Text(strings.pairDialogPrompt),
               const SizedBox(height: 8),
               if (!channelAvailable)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    AppStrings.pairDialogNoChannel,
-                    style: TextStyle(color: DSTheme.textSecondary),
+                    strings.pairDialogNoChannel,
+                    style: const TextStyle(color: DSTheme.textSecondary),
                   ),
                 ),
               if (peers.isEmpty)
-                const Text(AppStrings.pairDialogEmpty,
-                    style: TextStyle(color: DSTheme.textSecondary))
+                Text(strings.pairDialogEmpty,
+                    style: const TextStyle(color: DSTheme.textSecondary))
               else
                 ...peers.map((session) {
                   final peer = session.device;
@@ -100,11 +104,7 @@ class _PairingDialogState extends State<PairingDialog> {
                         DSTheme.textSecondary,
                         false,
                       ),
-                    null => (
-                        AppStrings.inviteAction,
-                        DSTheme.textPrimary,
-                        true
-                      ),
+                    null => (strings.inviteAction, DSTheme.textPrimary, true),
                   };
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -132,7 +132,7 @@ class _PairingDialogState extends State<PairingDialog> {
                               ? null
                               : () => _invite(peer.deviceId),
                           child: Text(
-                            channelAvailable ? label : AppStrings.unavailable,
+                            channelAvailable ? label : strings.unavailable,
                             style: TextStyle(color: color),
                           ),
                         ),
@@ -163,7 +163,7 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    AppStrings.localAddresses(
+                    strings.localAddresses(
                         widget.repository.localLanAddresses.join('、')),
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.textSecondary),
@@ -173,7 +173,7 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    AppStrings.noLanAdapter,
+                    strings.noLanAdapter,
                     style: theme.textTheme.labelSmall
                         ?.copyWith(color: DSTheme.peach),
                   ),
@@ -183,7 +183,7 @@ class _PairingDialogState extends State<PairingDialog> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    AppStrings.broadcastLimited([
+                    strings.broadcastLimited([
                       widget.repository.lanBroadcastError,
                       widget.repository.lanMulticastError,
                     ].where((e) => e != null).join('；')),
@@ -191,7 +191,7 @@ class _PairingDialogState extends State<PairingDialog> {
                         ?.copyWith(color: DSTheme.danger),
                   ),
                 ),
-              Text(AppStrings.manualConnectTitle,
+              Text(strings.manualConnectTitle,
                   style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
               Row(
@@ -211,7 +211,7 @@ class _PairingDialogState extends State<PairingDialog> {
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _connectManual,
-                    child: const Text(AppStrings.actionConnect),
+                    child: Text(strings.actionConnect),
                   ),
                 ],
               ),
@@ -220,7 +220,7 @@ class _PairingDialogState extends State<PairingDialog> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text(AppStrings.actionClose),
+              child: Text(strings.actionClose),
             ),
           ],
         );

@@ -1,15 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../l10n/app_localizations.dart';
 import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
 import 'relay_url_field.dart';
 
 /// 审计条目设备 ID → 展示名：本机回落「本机」，对端取在册名，否则截断 ID。
-String _auditDeviceLabel(MeshRepository repo, String deviceId) {
-  if (deviceId.isEmpty) return AppStrings.unknownDevice;
-  if (deviceId == repo.localDeviceId) return AppStrings.selfLabel;
+String _auditDeviceLabel(
+    BuildContext context, MeshRepository repo, String deviceId) {
+  final strings = AppLocalizations.of(context).strings;
+  if (deviceId.isEmpty) return strings.unknownDevice;
+  if (deviceId == repo.localDeviceId) return strings.selfLabel;
   final name = repo.displayNameOf(deviceId);
   if (name != null && name.isNotEmpty) return name;
   return deviceId.length <= 8 ? deviceId : AppStrings.idEllipsis(deviceId);
@@ -25,40 +28,41 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = repository.settings;
     final audits = repository.audits;
+    final strings = AppLocalizations.of(context).strings;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SectionHeader(title: AppStrings.sectionGeneral),
+        SectionHeader(title: strings.sectionGeneral),
         SettingsTile(
-          title: AppStrings.settingAutoStart,
-          subtitle: AppStrings.settingAutoStartSub,
+          title: strings.settingAutoStart,
+          subtitle: strings.settingAutoStartSub,
           value: settings.autoStart,
           onChanged: null,
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: AppStrings.settingTelemetryShare,
+          title: strings.settingTelemetryShare,
           value: settings.telemetryShare,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(telemetryShare: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: AppStrings.settingDiscoverable,
+          title: strings.settingDiscoverable,
           value: settings.discoverable,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(discoverable: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: AppStrings.settingClipboardSync,
+          title: strings.settingClipboardSync,
           value: settings.clipboardSync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(clipboardSync: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(
-          title: AppStrings.settingNotifySync,
+          title: strings.settingNotifySync,
           value: settings.notifySync,
           onChanged: (v) =>
               repository.updateSettings(settings.copyWith(notifySync: v)),
@@ -75,20 +79,20 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        SectionHeader(title: AppStrings.sectionLanguage),
+        SectionHeader(title: strings.sectionLanguage),
         DropdownButtonFormField<String>(
           initialValue: settings.language,
           decoration: const InputDecoration(isDense: true),
           items: [
-            DropdownMenuItem(value: '', child: Text(AppStrings.langSystem)),
-            DropdownMenuItem(value: 'zh', child: Text(AppStrings.langZh)),
-            DropdownMenuItem(value: 'en', child: Text(AppStrings.langEn)),
+            DropdownMenuItem(value: '', child: Text(strings.langSystem)),
+            DropdownMenuItem(value: 'zh', child: Text(strings.langZh)),
+            DropdownMenuItem(value: 'en', child: Text(strings.langEn)),
           ],
           onChanged: (value) => repository.updateSettings(
             settings.copyWith(language: value ?? ''),
           ),
         ),
-        const SectionHeader(title: AppStrings.sectionMaintain),
+        SectionHeader(title: strings.sectionMaintain),
         GlassPanel(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -100,12 +104,12 @@ class SettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(AppStrings.uninstallTitle,
+                    Text(strings.uninstallTitle,
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
                       repository.platform == AppPlatformKind.desktop
-                          ? AppStrings.uninstallSubtitleUnavailable
-                          : AppStrings.uninstallSubtitleDesc,
+                          ? strings.uninstallSubtitleUnavailable
+                          : strings.uninstallSubtitleDesc,
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                   ],
@@ -115,22 +119,24 @@ class SettingsPage extends StatelessWidget {
                 onPressed: repository.platform == AppPlatformKind.desktop
                     ? null
                     : () => _confirmUninstall(context),
-                child: const Text(AppStrings.uninstallButton),
+                child: Text(strings.uninstallButton),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        const SectionHeader(title: AppStrings.sectionAudit),
+        SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
-          const EmptyHint(text: AppStrings.emptyAudit)
+          EmptyHint(text: strings.emptyAudit)
         else
           ...audits.map((e) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: AuditTile(
                   entry: e,
-                  actorLabel: _auditDeviceLabel(repository, e.actorDeviceId),
-                  targetLabel: _auditDeviceLabel(repository, e.targetDeviceId),
+                  actorLabel:
+                      _auditDeviceLabel(context, repository, e.actorDeviceId),
+                  targetLabel:
+                      _auditDeviceLabel(context, repository, e.targetDeviceId),
                 ),
               )),
       ],
@@ -138,15 +144,16 @@ class SettingsPage extends StatelessWidget {
   }
 
   void _confirmUninstall(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text(AppStrings.uninstallConfirmTitle),
-        content: const Text(AppStrings.uninstallConfirmDesc),
+        title: Text(strings.uninstallConfirmTitle),
+        content: Text(strings.uninstallConfirmDesc),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text(AppStrings.cancel),
+            child: Text(strings.cancel),
           ),
           TextButton(
             onPressed: () async {
@@ -156,13 +163,13 @@ class SettingsPage extends StatelessWidget {
               if (!receipt.success) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(
-                        receipt.message ?? AppStrings.uninstallUnavailable),
+                    content:
+                        Text(receipt.message ?? strings.uninstallUnavailable),
                   ),
                 );
               }
             },
-            child: const Text(AppStrings.uninstallConfirmButton),
+            child: Text(strings.uninstallConfirmButton),
           ),
         ],
       ),
