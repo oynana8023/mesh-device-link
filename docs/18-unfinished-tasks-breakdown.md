@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 145、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 25、ds_app 149、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -79,7 +79,9 @@
 
 ### B-01 Android 音频采集与回放链路
 
-**现状**：`AudioRecord` 采集循环、`AudioTrack` 回放骨架在；编码器、抖动缓冲、通道对齐、重复启停资源释放未通。
+**Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：`AudioFrame`/`encodeAudioFrame`/`AudioFrameDecoder`（魔数校验、半包粘包、脏帧/超长丢弃、序号大端）闭环；`BinaryStreamChannel` 按 audio/video 分信封封拆帧；仓库 `handleNativeAudioFrame`（source 采集帧 → 通道 send）与 `_wireSinkBridge`（sink 入站帧 → `playAudioFrame` 桥接）接线；会话挂载/重挂/解绑释放、通道关闭、质量统计（丢包/乱序）、断线重连恢复、规格协商（`AudioStreamSpec` 落参）均有单测。
+
+**原生侧未通（阻塞待真机）**：`AudioRecord` 真实采集循环、`AudioTrack` 真实回放未接通；编码器当前仅 PCM16，Opus/AAC 编码未落地；抖动缓冲与乱序重排由原生回放轨道负责；重复启停/解绑/退出的原生资源（麦克风、回放轨道）释放待真机核对。
 
 | 子步骤 | 动作 | 前置依赖 | 环境 | 验收标准 |
 |---|---|---|---|---|
@@ -88,7 +90,7 @@
 | B-01.3 | 重复启停/解绑/退出资源释放核对：麦克风、回放轨道无泄漏 | B-01.1 | Android 真机 | 停止/解绑/dispose 后原生资源释放干净 |
 | B-01.4 | 音频双端联调：延迟、断续、单声道/立体声、断线恢复后出声 | B-01.2 | 双端联调 | 通话级可用；断网恢复自动重连出声 |
 
-**回归点**：音频帧信封/拆帧器、`BinaryStreamChannel` 双信封、会话挂载释放、sink 回放仅触发一次。
+**回归点（Dart 层已覆盖）**：音频帧信封/拆帧器、`BinaryStreamChannel` 双信封、source 帧只投 source 会话、sink 回放仅触发一次且 source 不挂回放、通道先挂载会话后激活重挂桥接、会话移除后通道与质量统计归零。
 
 ### B-02 Windows WASAPI 采集与回放
 
@@ -362,6 +364,8 @@
   - **未落地/待跟进（F-03.11 剩余）**：`BluetoothData.kind` 模型默认值重构转入 F-03.12；英文为人工确定翻译，后续新增文案需同步补字典；真机切英文后基础组件全链路表现云端无法复现，待 G 组核对。
 - **F-03.12（BluetoothData.kind 默认值重构）**：`BluetoothData.kind` 由 `String` + 静态中文 const 默认值改为可空 `String?`、默认 null，模型层不再依赖 `app_strings`；类型标签兜底上移到上层——概览页展示 `device.kind ?? strings.kindOther`，ds_app 字典补 `kindOther` getter（en `Other` / zh `其他`，与蓝牙 other 文案一致）。`repository_l10n_test.dart` 补 `kindOther` zh/en 断言。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail；format 0 changed。
   - **未落地/待跟进（F-03.12 剩余）**：① 英文为人工确定翻译，后续新增文案需同步补字典；② 真机切英文后基础组件全链路表现云端无法复现，待 G 组核对。
+- **M-B 音频 Dart 层盘点收口（纯代码复核，无新增改动）**：核对 `audio_stream_codec.dart`（封帧/拆帧/脏帧/半包粘包/超长丢弃）、`binary_stream_channel.dart`（audio/video 双信封、`inboundPackets` 序号）、仓库 `handleNativeAudioFrame`（source 上行）/`_wireSinkBridge`（sink 回放桥接）/`_sinkBridgeSubs` 释放路径，并对照 `audio_stream_codec_test.dart` 与 `mesh_repository_test.dart` 现有断言。结论：**Dart 层音频链路闭环，测试覆盖完整**——source 帧只投 source 会话、sink 回放仅触发一次、通道先挂载后激活可重挂桥接、解绑后通道与质量统计归零、规格协商落参。B 组剩余未通项全部落在原生侧车（Android `AudioRecord`/`AudioTrack` 真实采集回放、Opus/AAC 编码、抖动缓冲/乱序重排、原生资源释放；Windows WASAPI 采集/渲染），云端 Linux 不可落地，维持阻塞待真机/Windows 工具链。验证基线：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 105、ds_ui 25、ds_app 149 全绿；relay 17 pass / 0 fail。
+  - **需人工确认（Dart 层未覆盖）**：① 乱序帧在 Dart 层不做重排，回放顺序依赖原生抖动缓冲；② 多对端 source 会话时同一本机采集帧会广播到各对端麦克风会话（当前模型单会话，多对端语义待真机联调确认）。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
@@ -373,6 +377,7 @@
 | G-04 | 原生采集真机回包是否非空 | 取决于桥接是否生效，云端无法交叉编译运行 | 双端概览指标/进程截图 |
 | G-05 | Windows 工具链真机读数 | Linux 不能编译 Windows exe | Windows 真机运行读数 |
 | G-06 | NAT/AP 隔离网络下的入站可达性 | 模拟器/隔离网络常拦入站 | 真机网络实测 |
+| G-07 | 音频双向真机出声/延迟/断续/原生资源释放 | 云端不能跑 `AudioRecord`/`AudioTrack`/WASAPI，编码仅 PCM16、抖动缓冲在原生侧 | 双端真机音频联调记录与内存/句柄读数 |
 
 ## 9. 与优化流程阶段映射
 
