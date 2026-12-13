@@ -36,6 +36,10 @@ const MAX_INBOX = 200;
 const MAX_ID_LENGTH = 128;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
 const MAX_PEERS = Number(process.env.RELAY_MAX_PEERS || 256);
+/** 速率限流：固定窗口内每来源最大请求数；可由 RELAY_RATE_LIMIT 覆盖。 */
+const RATE_LIMIT_MAX = Number(process.env.RELAY_RATE_LIMIT || 300);
+/** 限流窗口（毫秒）；可由 RELAY_RATE_WINDOW_MS 覆盖。 */
+const RATE_LIMIT_WINDOW_MS = Number(process.env.RELAY_RATE_WINDOW_MS || 60 * 1000);
 
 /** 环境变量真值解析：1/true/yes/on（忽略大小写与空白）视为开启。 */
 function isTruthy(value) {
@@ -57,6 +61,34 @@ function validateTokenConfig({ token, requireToken }) {
     };
   }
   return { ok: true };
+}
+
+/**
+ * 固定窗口限流器工厂（纯函数 + 可注入时钟）。
+ * `allow(key)` 在当前窗口内未超阈值返回 true，超限返回 false；窗口到期自动重置。
+ * `sweep()` 清理过期桶，防止不同来源 key 导致 Map 无限增长。
+ */
+function createRateLimiter({ maxPerWindow, windowMs, now = Date.now }) {
+  const buckets = new Map();
+  function sweep() {
+    const t = now();
+    for (const [key, bucket] of buckets) {
+      if (t - bucket.windowStart >= windowMs) buckets.delete(key);
+    }
+  }
+  return {
+    allow(key) {
+      const t = now();
+      let bucket = buckets.get(key);
+      if (!bucket || t - bucket.windowStart >= windowMs) {
+        bucket = { windowStart: t, count: 0 };
+        buckets.set(key, bucket);
+      }
+      bucket.count += 1;
+      return bucket.count <= maxPerWindow;
+    },
+    sweep,
+  };
 }
 
 /**
@@ -195,6 +227,13 @@ function createServer(options = {}) {
   const remoteOverride = options.remoteAddress || null;
   /** 在线设备数上限，可由 options.maxPeers 覆盖，缺省走 MAX_PEERS。 */
   const maxPeers = options.maxPeers || MAX_PEERS;
+  /** 速率限流阈值/窗口，可由 options 注入便于测试，缺省走环境变量与默认值。 */
+  const rateLimitMax = options.rateLimitPerWindow || RATE_LIMIT_MAX;
+  const rateLimitWindow = options.rateLimitWindowMs || RATE_LIMIT_WINDOW_MS;
+  const limiter = createRateLimiter({
+    maxPerWindow: rateLimitMax,
+    windowMs: rateLimitWindow,
+  });
   /** deviceId -> { info, lastSeen, inbox: [], waiters: Set<Function> } */
   const peers = new Map();
   /** 当前挂起的长轮询定时器，关闭实例时统一清理，避免句柄泄漏。 */
@@ -223,6 +262,8 @@ function createServer(options = {}) {
         peers.delete(id);
       }
     }
+    // 顺带清理过期限流桶，避免不同来源 key 导致 Map 膨胀。
+    limiter.sweep();
   }
 
   /** 把消息投入目标设备收件箱，并唤醒挂起的长轮询。 */
@@ -272,6 +313,12 @@ function createServer(options = {}) {
 
     if (!isAuthorized(req, relayToken, remoteOverride)) {
       return sendJson(res, 401, { error: 'unauthorized' });
+    }
+
+    const remote =
+      remoteOverride || (req.socket && req.socket.remoteAddress) || 'unknown';
+    if (!limiter.allow(remote)) {
+      return sendJson(res, 429, { error: 'rate limit exceeded' });
     }
 
     try {
@@ -402,3 +449,4 @@ module.exports.isTrustedLocalAddress = isTrustedLocalAddress;
 module.exports.validateTokenConfig = validateTokenConfig;
 module.exports.redactAuthorization = redactAuthorization;
 module.exports.isPeerCapacityReached = isPeerCapacityReached;
+module.exports.createRateLimiter = createRateLimiter;

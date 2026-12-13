@@ -18,6 +18,7 @@ const {
   validateTokenConfig,
   redactAuthorization,
   isPeerCapacityReached,
+  createRateLimiter,
 } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
@@ -408,4 +409,46 @@ test('在线设备达上限后，新注册返回 503；已存在设备续约仍�
     const renew = await post(base, '/register', { deviceId: 'dev-a' });
     assert.equal(renew.status, 200);
   }, { maxPeers: 1 });
+});
+
+test('限流纯函数：窗口内超限拒绝，窗口重置后放行，不同 key 独立计数', () => {
+  let now = 1000;
+  const limiter = createRateLimiter({
+    maxPerWindow: 2,
+    windowMs: 1000,
+    now: () => now,
+  });
+  assert.equal(limiter.allow('a'), true);
+  assert.equal(limiter.allow('a'), true);
+  assert.equal(limiter.allow('a'), false); // 窗口内超限
+  // 不同来源 key 不受同一桶计数影响
+  assert.equal(limiter.allow('b'), true);
+  // 时钟推进到新窗口后重置，再放行
+  now += 1000;
+  assert.equal(limiter.allow('a'), true);
+});
+
+test('限流 sweep 清理过期桶，过期后 allow 按新窗口重置', () => {
+  let now = 0;
+  const limiter = createRateLimiter({
+    maxPerWindow: 1,
+    windowMs: 1000,
+    now: () => now,
+  });
+  limiter.allow('a');
+  now = 1001;
+  limiter.sweep();
+  assert.equal(limiter.allow('a'), true);
+});
+
+test('速率限流：超阈值请求返回 429，已放行请求不受影响', async () => {
+  await withServer(async (base) => {
+    const first = await get(base, '/health');
+    assert.equal(first.status, 200);
+    const second = await get(base, '/health');
+    assert.equal(second.status, 200);
+    const third = await get(base, '/health');
+    assert.equal(third.status, 429);
+    assert.match(third.json.error, /rate limit/);
+  }, { rateLimitPerWindow: 2, rateLimitWindowMs: 60_000 });
 });

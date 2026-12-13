@@ -860,46 +860,89 @@ class MeshRepository extends ChangeNotifier {
     _notify();
   }
 
-  /// 把本机剪贴板条目推送给指定对端。
-  Future<void> sendClipboard(String peerId, ClipboardEntry entry) async {
+  /// 出站消息统一兜底：通道 / 会话不可达静默返回；发送异常记审计，
+  /// 不向上抛未捕获错误，避免 Future 异常无声冒泡。
+  Future<void> _sendOutbound(
+    String peerId,
+    String kind,
+    Object? payload,
+    String action,
+  ) async {
     final channel = _channel;
     if (channel == null || _sessionOf(peerId) == null) return;
+    try {
+      await channel.sendTo(peerId, kind, payload);
+    } catch (e) {
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: peerId,
+        action: action,
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'send-failed',
+        channel: kind,
+        summary: _dict.commandExecException(e),
+        requestId: '$action-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      _notify();
+    }
+  }
+
+  /// 把本机剪贴板条目推送给指定对端。
+  Future<void> sendClipboard(String peerId, ClipboardEntry entry) async {
     if (!_settings.clipboardSync) return;
     final outgoing = entry.copyWith(deviceId: localDeviceId);
-    await channel.sendTo(peerId, MeshMessageKind.clipboard, outgoing.toJson());
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.clipboard,
+      outgoing.toJson(),
+      'clipboard.push',
+    );
   }
 
   /// 把本机通知推送给指定对端（只读流转）。
   Future<void> sendNotification(
       String peerId, DeviceNotification notification) async {
-    final channel = _channel;
-    if (channel == null || _sessionOf(peerId) == null) return;
     if (!_settings.notifySync) return;
     final outgoing = notification.copyWith(deviceId: localDeviceId);
-    await channel.sendTo(
-        peerId, MeshMessageKind.notification, outgoing.toJson());
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.notification,
+      outgoing.toJson(),
+      'notification.push',
+    );
   }
 
   /// 把本机媒体状态推送给指定对端。
   Future<void> sendMedia(String peerId, MediaState state) async {
-    final channel = _channel;
-    if (channel == null || _sessionOf(peerId) == null) return;
-    await channel.sendTo(peerId, MeshMessageKind.media, state.toJson());
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.media,
+      state.toJson(),
+      'media.push',
+    );
   }
 
   /// 把本机显示器清单推送给指定对端。
   Future<void> sendDisplays(String peerId, List<DisplayInfo> displays) async {
-    final channel = _channel;
-    if (channel == null || _sessionOf(peerId) == null) return;
     final payload = {'displays': displays.map((d) => d.toJson()).toList()};
-    await channel.sendTo(peerId, MeshMessageKind.displays, payload);
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.displays,
+      payload,
+      'displays.push',
+    );
   }
 
   /// 把本机系统摘要推送给指定对端。
   Future<void> sendSummary(String peerId, SystemSummary summary) async {
-    final channel = _channel;
-    if (channel == null || _sessionOf(peerId) == null) return;
-    await channel.sendTo(peerId, MeshMessageKind.summary, summary.toJson());
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.summary,
+      summary.toJson(),
+      'summary.push',
+    );
   }
 
   /// 替换本机自定义快捷动作。

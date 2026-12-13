@@ -876,6 +876,26 @@ void main() {
       expect(calls.first.$3['uptimeMs'], 3600000);
     });
 
+    test('发送异常记审计且不向上抛未捕获错误', () async {
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        settings: const AppSettings(),
+        channel: RelayChannel(
+          deviceId: 'local',
+          sender: (peerId, kind, payload) async => throw StateError('boom'),
+        ),
+      );
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+      // 发送失败不应成为未捕获 Future 错误向外抛出。
+      await repo.sendSummary('p1', const SystemSummary(uptimeMs: 1));
+
+      final audit = repo.audits.lastWhere((a) => a.action == 'summary.push');
+      expect(audit.result, AuditResult.failed);
+      expect(audit.errorCode, 'send-failed');
+    });
+
     test('无会话时外发消息一律不投递', () async {
       final calls = <(String, String, Map<String, dynamic>)>[];
       final repo = buildRepo(const AppSettings(notifySync: true), calls);

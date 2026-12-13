@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 155、relay 21；analyze 0 issue。
+> 基线（已运行）：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 156、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -423,6 +423,11 @@
   - **邀请弹窗**：最优口径不做强模态，保留横幅 + 角标 + 待配对卡片，后续仅强化卡片视觉层级。
   - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 25、ds_app 155、relay 21 全绿；format 0 changed。
 - **D-gap-3 视图接线落地（本轮）**：会话 `spec`/`videoSpec.isFallback` 传入 PeripheralCard，降级会话展示"已降级"；字典 `statusFallback`（zh/en）与 widget 断言补齐；未降级不展示。验证：五包 analyze 0 issue；ds_ui 26、ds_app 155、relay 21 全绿；format 0 changed。
+- **Cloud 云端可选加固（本轮）**：
+  - **relay 速率限流**：新增固定窗口限流器 `createRateLimiter`（阈值/窗口可注入，`sweep` 清理过期桶），按远端地址计数，超阈值 429；环境变量 `RELAY_RATE_LIMIT`/`RELAY_RATE_WINDOW_MS` 可配；补纯函数（窗口超限/重置/分 key 独立/sweep）与 HTTP 429 共 3 条用例。
+  - **出站消息兜底**：抽 `_sendOutbound` 统一兜底，剪贴板/通知/媒体/显示器/摘要 5 个上行方法发送失败记审计（`send-failed`）、不抛未捕获 Future 错误；补发送异常审计回归用例。
+  - **启动期错误覆盖（评估结论，未落地）**：全局错误处理器当前在 `HomePage.initState` 挂载，runApp 前/首个 initState 前的早期异常无缓冲回写；早期错误收集→仓库就绪后回写链路改动面大、早期阶段原生 IO 少，列入阶段6 监控接入，本轮不强行加缓冲。
+  - 验证：五包 analyze 0 issue；ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 156、relay 24 全绿；format 0 changed。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
