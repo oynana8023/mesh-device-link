@@ -334,6 +334,7 @@
   2. **逐页抽离**：按依赖从简到繁——FilesPage（无对话框）→ AlertsPage → DevicesPage → OverviewPage（含外设分区/触摸板/快捷动作）→ SettingsPage；对话框各自独立成文件。页面文件只 import 归集层，避免反向循环引用。
   3. **验收**：每批 `flutter analyze` 0 issue、`flutter test` 全绿；拆分不改变任何可见文案与交互；跨页面复用件归属以引用次数为准，不臆测。
   - **前置/风险**：当前无真机与构建产物兜底，高耦合页（Overview/Settings）抽离须在归集层稳定、且 widget 测试覆盖页面空态/选中态后再下沉；若发现页面状态与仓库订阅强交织，先补状态边界再拆组件，不强拆。
+- **ARC-02 第一批（归集层，本轮落地）**：新增 `pages/page_common.dart`，移入指标图标/配色/数值格式化/运行时长/设备类型图标等纯本地实现（`metricIcon`/`metricAccent`/`formatValue`/`formatUptime`/`typeIcon`）；删除 5 个仅转调顶层函数的冗余 label 包装（蓝牙类型/设备类型/传输状态/特性/快捷动作类型），调用点改调顶层 `bluetoothKindLabel`/`deviceTypeLabel`/`transferStatusLabel`/`featureLabel`/`quickActionKindLabel`。`mesh_pages.dart` 1970 → 1918 行；analyze 0 issue、ds_app 145 全绿、relay 17。仓库依赖函数（审计展示名/遥测映射/外设分区/空态提示）与跨页面小组件留待后续批次随所属页面归位。
 - **F-03.4（多语言 delegates 骨架，本轮落地）**：新增 `l10n/app_localizations.dart`：`AppLocale`（zh/en，`resolve` 未识别回落中文）、`AppStringsDictionary`（中文委托既有静态 `AppStrings`，英文仅覆盖导航/按钮/连接态/通用分组等确定可译项，未覆盖回落中文，不填占位）、`AppLocalizations.of/maybeOf`、自实现 `AppLocalizationsDelegate`；聚合常量 `appLocalizationDelegates` 复用 material_ui 的 `GlobalMaterialLocalizations.delegates`（Cupertino/Material/Widgets）。双端 `MaterialApp` 挂 `appLocalizationDelegates` + `supportedLocales`。补 5 条单测（resolve 映射、delegate 支持域、字典取值、语言切换文案随动 widget 测试），ds_app 140 → 145。
   - **未落地/待跟进**：既有视图仍调静态 `AppStrings.xxx`，逐屏迁移到 `AppLocalizations.of(context)` 取值留待后续；英文为最小可切换集，其余文案待补全；`AppSettings` 尚未存语言偏好，当前跟随系统 locale，设置项与手动切换留后续；Global 组件文案在真机/出包双语言下的加载表现需真机核对（G 组）。
 
