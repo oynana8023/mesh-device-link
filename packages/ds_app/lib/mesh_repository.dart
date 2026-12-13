@@ -734,11 +734,29 @@ class MeshRepository extends ChangeNotifier {
       status: PairingStatus.pending,
       channelHint: 'relay',
     );
-    await channel.sendTo(
-      peerId,
-      MeshMessageKind.pairing,
-      request.toJson(),
-    );
+    try {
+      await channel.sendTo(
+        peerId,
+        MeshMessageKind.pairing,
+        request.toJson(),
+      );
+    } catch (e) {
+      // 投递异常：不登记本机等待态、不记假成功，回执失败供 UI 呈现。
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: peerId,
+        action: 'pair.invite',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'send-failed',
+        channel: 'pairing',
+        summary: _dict.commandExecException(e),
+        requestId: request.requestId,
+      ));
+      _notify();
+      return false;
+    }
     // 登记本机发出邀请，供界面回显"等待确认 / 已接受 / 已拒绝"；
     // 同一对端重复发起按最新一条覆盖旧记录。
     _outgoingPairings.removeWhere((r) => r.peerId == peerId);

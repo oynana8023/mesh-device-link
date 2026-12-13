@@ -1005,6 +1005,39 @@ void main() {
     expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('peer-2')));
   });
 
+  test('邀请投递异常时返回失败，不登记等待态并记审计', () async {
+    final channel = RelayChannel(
+      deviceId: 'local',
+      sender: (_, __, ___) async => throw Exception('boom'),
+    );
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+
+    final ok = await repo.sendPairingInvite('peer-1');
+    expect(ok, false);
+    expect(repo.outgoingPairings, isEmpty);
+    final audit = repo.audits.last;
+    expect(audit.action, 'pair.invite');
+    expect(audit.result, AuditResult.failed);
+    expect(audit.errorCode, 'send-failed');
+  });
+
+  test('入站待确认邀请经收件箱进入待配对列表', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    await repo.handleInboxMessage({
+      'from': 'peer-1',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'inv-1',
+        peerId: 'peer-1',
+        displayName: '我的手机',
+        deviceType: DeviceType.android,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        status: PairingStatus.pending,
+      ).toJson(),
+    });
+    expect(repo.pendingPairings.single.requestId, 'inv-1');
+  });
+
   test('本机发出邀请回显等待确认/已接受/已拒绝，解绑后清理', () async {
     final channel =
         RelayChannel(deviceId: 'local', sender: (_, __, ___) async {});

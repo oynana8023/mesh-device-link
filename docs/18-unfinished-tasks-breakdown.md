@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -402,6 +402,13 @@
   - **剩余（C-gap-1/3/4）**：视频 sink 停止释放方法映射待原生侧车对齐；触摸参数校验待坐标语义定协议；对应断言随缺口补齐。
 - **M-D 编码协商/重连 Dart 层盘点收口**：核对 `commonAudioEncoding`/`commonVideoEncoding`/`negotiateAudioSpec`/`negotiateVideoSpec`（交集优先级、无交集回落基线、规格保守下限、集合缺省与单边 null 回落）、状态机 reconnect/restore 守卫与采样窗口清理。落地两项：**D-gap-1** 补视频无交集回落 h264 直接断言；**D-gap-2** `_syncPeripheralLinkState` 离线/恢复翻转时移除会话采样器，避免上一段会话字节/帧串入重连后质量估算，补重连采样清理断言。**D-gap-3（回落编码降级标注）** 待与 D-04.4 一并决策。真实编解码器、自适应码率/抖动缓冲、续流真机联调仍阻塞原生/双端环境。验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150（+1）全绿；relay 17 pass / 0 fail。
 - **M-E 系统能力缺口 Dart 层盘点收口（纯代码复核，无新增改动）**：核对命令枚举 31 条权限映射、`CommandDispatcher` 权限→参数→执行→审计链路、`DeviceCapability` 序列化往返、回执口径与 dispatcher 测试。结论：**Dart 命令分发 / 权限 / 审计闭环**；E-gap-1（部分无参命令校验分支显式化）、E-gap-2（特殊权限梳理）待确认语义后落地。Windows 蓝牙枚举 / Win32 命令执行 / Android 通知剪贴板媒体真机读数 / 辅助功能验收 / 加密存储后端均阻塞原生或真机环境。基线维持：ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 150、relay 17，analyze 0 issue。
+- **P9 三大交互现象 Dart 层复核与加固**：针对真机反馈的①开关点了不即时刷新、②链路一直转圈切页才连上、③发起邀请对方无接受提示，逐项静态走查（区分静态结论与已运行验证）：
+  - **现象①开关不即时（Dart 接线闭环，真机待复现）**：`updateSettings`→`_notify`→`ListenableBuilder` 在 builder 内重建 `IndexedStack` 与各页面；`SettingsTile`/`DSToggle` 均受控，对齐由 `widget.value` 驱动，未见本地状态缓存或漏 notify。**待确认**：IndexedStack Element 复用在真机/Widget 测试下是否仍漏刷新，需真机复现或补 Widget 用例，当前不臆改。
+  - **现象②链路转圈（Dart 闭环，回调到达属真机/网络阻塞）**：`_setLink` 写状态并 `_notify`；在线/连接中/离线翻转由直连链路与中继通道的 `onStatus` 回调驱动。回调未触发时 UI 停在 connecting，根因落在原生侧车/网络可达性（AP 隔离、入站可达、EPERM），云端不可替代。
+  - **现象③邀请无提示（收发闭环；呈现形式与身份校正待确认）**：发起侧 `sendPairingInvite` 经 `channel.sendTo(pairing)`；接纳侧 `_handlePairing` pending→`submitPairingInvite`→`_notify`，UI 呈现为**顶部横幅 + 设备导航角标 + 待配对卡片**，当前**无模态弹窗**（交互形式是否改为弹窗需产品拍板）。
+  - **本轮落地加固（纯 Dart、可测）**：`sendPairingInvite` 的 `sendTo` 包 try/catch——投递异常记 `send-failed` 审计、返回 false，不登记本机等待态（避免假等待）；补两条单测：投递异常兜底断言、入站待确认邀请经收件箱进入待配对列表（锁定跨端入站基线）。
+  - **待确认缺口（P9-gap-1，不擅自改）**：入站 pending 邀请的身份字段语义未定型——`PairingRequest.peerId` 在发起侧填的是目标对端，接纳侧回送回执需回邀请方；当前以 `from` 与 payload.peerId 相等的自洽用例覆盖。是否改为"以通道鉴权 from 覆盖 peerId"、字段命名（targetId/peerId）如何消歧，需先拍板再改。
+  - 验证：五包 analyze 0 issue；ds_protocol 59、ds_sensor 6、ds_control 106、ds_ui 25、ds_app 152（+2）、relay 17 pass / 0 fail。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
