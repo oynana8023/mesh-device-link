@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 140、relay 17；analyze 0 issue。
+> 基线（已运行）：ds_protocol 58、ds_sensor 6、ds_control 105、ds_ui 18、ds_app 145、relay 17；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -329,7 +329,8 @@
   3. **外设桥接**（`_peripheralControllers`/`_streamChannels`/`_sinkBridgeSubs`/`_streamSamples`）：与会话生命周期、流帧采样与订阅释放（RES-01）耦合；
   4. **快捷动作**（`_quickActions`）：与 SettingsStore 持久化双向耦合（启动加载、变更保存）。
   抽离前置：先稳定通道/会话抽象，并在真机核对会话增删、命令在途、外设串流释放行为后再下沉。
-- **仍待跟进**：F-03.4 多语言字典（`flutter_localizations`/ARB）与 delegates 挂载、语言切换随动校验。
+- **F-03.4（多语言 delegates 骨架，本轮落地）**：新增 `l10n/app_localizations.dart`：`AppLocale`（zh/en，`resolve` 未识别回落中文）、`AppStringsDictionary`（中文委托既有静态 `AppStrings`，英文仅覆盖导航/按钮/连接态/通用分组等确定可译项，未覆盖回落中文，不填占位）、`AppLocalizations.of/maybeOf`、自实现 `AppLocalizationsDelegate`；聚合常量 `appLocalizationDelegates` 复用 material_ui 的 `GlobalMaterialLocalizations.delegates`（Cupertino/Material/Widgets）。双端 `MaterialApp` 挂 `appLocalizationDelegates` + `supportedLocales`。补 5 条单测（resolve 映射、delegate 支持域、字典取值、语言切换文案随动 widget 测试），ds_app 140 → 145。
+  - **未落地/待跟进**：既有视图仍调静态 `AppStrings.xxx`，逐屏迁移到 `AppLocalizations.of(context)` 取值留待后续；英文为最小可切换集，其余文案待补全；`AppSettings` 尚未存语言偏好，当前跟随系统 locale，设置项与手动切换留后续；Global 组件文案在真机/出包双语言下的加载表现需真机核对（G 组）。
 
 ## 8. G 组 · 阻塞/待真机确认清单（云端无法判定）
 
