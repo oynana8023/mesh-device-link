@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
+import 'package:ds_protocol/ds_protocol.dart';
 
 import 'app_strings.dart';
 
@@ -451,6 +452,58 @@ class AppStringsDictionary {
   String commandExecException(Object error) => _isEn
       ? 'Execution exception: $error'
       : AppStrings.commandExecException(error);
+
+  // ---- 枚举 / 类型 / 状态标签 ----
+
+  String deviceTypeLabel(DeviceType type) => switch (type) {
+        DeviceType.windows => _isEn ? 'Windows PC' : 'Windows 电脑',
+        DeviceType.android => _isEn ? 'Android phone' : 'Android 手机',
+        DeviceType.unknown => _isEn ? 'Unknown device' : '未知设备',
+      };
+
+  String bluetoothKindLabel(BluetoothKind kind) => switch (kind) {
+        BluetoothKind.headset => _isEn ? 'Headset' : '耳机',
+        BluetoothKind.speaker => _isEn ? 'Speaker' : '音箱',
+        BluetoothKind.input => _isEn ? 'Input device' : '输入设备',
+        BluetoothKind.other => _isEn ? 'Other' : '其他',
+        BluetoothKind.unknown => _isEn ? 'Unknown' : '未知',
+      };
+
+  String transferStatusLabel(TransferStatus status) => switch (status) {
+        TransferStatus.queued => _isEn ? 'Queued' : '排队中',
+        TransferStatus.transferring => _isEn ? 'Transferring' : '传输中',
+        TransferStatus.paused => _isEn ? 'Paused' : '已暂停',
+        TransferStatus.done => _isEn ? 'Completed' : '已完成',
+        TransferStatus.failed => _isEn ? 'Failed' : '失败',
+        TransferStatus.canceled => _isEn ? 'Canceled' : '已取消',
+      };
+
+  String quickActionKindLabel(QuickActionKind kind) => switch (kind) {
+        QuickActionKind.shortcut => _isEn ? 'Shortcut' : '组合快捷键',
+        QuickActionKind.launchApp => _isEn ? 'Launch app' : '启动应用',
+        QuickActionKind.openUrl => _isEn ? 'Open URL' : '打开网址',
+        QuickActionKind.runCommand => _isEn ? 'Run command' : '运行命令',
+      };
+
+  String pairingStatusLabel(PairingStatus status) => switch (status) {
+        PairingStatus.pending => _isEn ? 'Pending' : '等待确认',
+        PairingStatus.accepted => _isEn ? 'Accepted' : '已接受',
+        PairingStatus.declined => _isEn ? 'Declined' : '已拒绝',
+        PairingStatus.expired => _isEn ? 'Expired' : '已过期',
+      };
+
+  /// 特性标识 → 可读标签；未覆盖原样返回（标识本身不翻译）。
+  String featureLabel(String feature) => switch (feature) {
+        'telemetry' => _isEn ? 'Telemetry' : '遥测',
+        'processes' => _isEn ? 'Processes' : '进程',
+        'bluetooth' => _isEn ? 'Bluetooth' : '蓝牙',
+        'clipboard' => _isEn ? 'Clipboard' : '剪贴板',
+        'notify' => _isEn ? 'Notifications' : '通知',
+        'media' => _isEn ? 'Media' : '媒体',
+        'displays' => _isEn ? 'Displays' : '显示器',
+        'fileBrowse' => _isEn ? 'File browser' : '文件浏览',
+        _ => feature,
+      };
 }
 
 /// 绑定到当前 `Locale` 的多语言入口。

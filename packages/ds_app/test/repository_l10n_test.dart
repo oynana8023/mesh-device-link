@@ -37,4 +37,23 @@ void main() {
       'Device offline, waiting for auto-reconnect; check the network and retry if it does not recover.',
     );
   });
+
+  test('字典枚举标签：zh/en 标签映射正确', () {
+    final zh = AppStringsDictionary(AppLocale.zh);
+    final en = AppStringsDictionary(AppLocale.en);
+
+    expect(zh.deviceTypeLabel(DeviceType.windows), 'Windows 电脑');
+    expect(en.deviceTypeLabel(DeviceType.windows), 'Windows PC');
+    expect(zh.bluetoothKindLabel(BluetoothKind.headset), '耳机');
+    expect(en.bluetoothKindLabel(BluetoothKind.headset), 'Headset');
+    expect(zh.transferStatusLabel(TransferStatus.done), '已完成');
+    expect(en.transferStatusLabel(TransferStatus.done), 'Completed');
+    expect(zh.quickActionKindLabel(QuickActionKind.launchApp), '启动应用');
+    expect(en.quickActionKindLabel(QuickActionKind.launchApp), 'Launch app');
+    expect(zh.pairingStatusLabel(PairingStatus.accepted), '已接受');
+    expect(en.pairingStatusLabel(PairingStatus.accepted), 'Accepted');
+    expect(zh.featureLabel('telemetry'), '遥测');
+    expect(en.featureLabel('telemetry'), 'Telemetry');
+    expect(en.featureLabel('unknownFeature'), 'unknownFeature');
+  });
 }

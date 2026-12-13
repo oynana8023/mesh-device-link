@@ -3,7 +3,6 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
-import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
 
@@ -123,7 +122,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                                 ],
                               ),
                             ),
-                            Text(quickActionKindLabel(a.kind),
+                            Text(strings.quickActionKindLabel(a.kind),
                                 style: theme.textTheme.labelSmall),
                             const SizedBox(width: 8),
                             IconButton(
@@ -159,7 +158,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                   for (final k in QuickActionKind.values)
                     DropdownMenuItem(
                       value: k,
-                      child: Text(quickActionKindLabel(k)),
+                      child: Text(strings.quickActionKindLabel(k)),
                     ),
                 ],
                 onChanged: (v) => setState(() => _kind = v ?? _kind),

@@ -3,7 +3,6 @@ import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import '../l10n/app_strings.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
@@ -50,7 +49,7 @@ class OverviewPage extends StatelessWidget {
         .bluetoothOf(activeId)
         .map((b) => BluetoothData(
               name: b.name,
-              kind: bluetoothKindLabel(b.kind),
+              kind: strings.bluetoothKindLabel(b.kind),
               connected: b.connected,
               batteryPercent: b.batteryPercent,
             ))

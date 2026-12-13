@@ -85,22 +85,22 @@ class _PairingDialogState extends State<PairingDialog> {
                       widget.repository.outgoingStatusOf(peer.deviceId);
                   final (label, color, canInvite) = switch (outgoing) {
                     PairingStatus.pending => (
-                        pairingStatusLabel(PairingStatus.pending),
+                        strings.pairingStatusLabel(PairingStatus.pending),
                         DSTheme.warning,
                         false,
                       ),
                     PairingStatus.accepted => (
-                        pairingStatusLabel(PairingStatus.accepted),
+                        strings.pairingStatusLabel(PairingStatus.accepted),
                         DSTheme.success,
                         false,
                       ),
                     PairingStatus.declined => (
-                        pairingStatusLabel(PairingStatus.declined),
+                        strings.pairingStatusLabel(PairingStatus.declined),
                         DSTheme.danger,
                         false,
                       ),
                     PairingStatus.expired => (
-                        pairingStatusLabel(PairingStatus.expired),
+                        strings.pairingStatusLabel(PairingStatus.expired),
                         DSTheme.textSecondary,
                         false,
                       ),
@@ -122,7 +122,7 @@ class _PairingDialogState extends State<PairingDialog> {
                             children: [
                               Text(peer.info.displayName,
                                   style: theme.textTheme.titleMedium),
-                              Text(deviceTypeLabel(peer.info.type),
+                              Text(strings.deviceTypeLabel(peer.info.type),
                                   style: theme.textTheme.labelSmall),
                             ],
                           ),

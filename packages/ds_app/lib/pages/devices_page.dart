@@ -3,7 +3,6 @@ import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
-import '../l10n/app_strings.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
@@ -154,7 +153,7 @@ class _LocalDeviceCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Text(deviceTypeLabel(repository.localType),
+                    Text(strings.deviceTypeLabel(repository.localType),
                         style: theme.textTheme.labelSmall),
                   ],
                 ),
@@ -247,8 +246,8 @@ class _PeerDeviceCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
                         peer.info.systemVersion.isEmpty
-                            ? deviceTypeLabel(peer.info.type)
-                            : '${deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
+                            ? strings.deviceTypeLabel(peer.info.type)
+                            : '${strings.deviceTypeLabel(peer.info.type)} · ${peer.info.systemVersion}',
                         style: Theme.of(context).textTheme.labelSmall),
                   ],
                 ),
@@ -335,6 +334,7 @@ class _CapabilityChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
     final theme = Theme.of(context);
     final roles = capability?.peripheralRoles ?? const [];
     final features = capability?.features ?? const [];
@@ -344,7 +344,7 @@ class _CapabilityChips extends StatelessWidget {
 
     final chips = <String>[
       for (final role in roles) peripheralRoleLabel(role),
-      for (final feature in features) featureLabel(feature),
+      for (final feature in features) strings.featureLabel(feature),
     ];
 
     return Wrap(

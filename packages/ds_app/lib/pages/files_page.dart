@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
-import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
 
@@ -53,7 +52,7 @@ class FilesPage extends StatelessWidget {
                               Text(t.name,
                                   style:
                                       Theme.of(context).textTheme.titleMedium),
-                              Text(transferStatusLabel(t.status),
+                              Text(strings.transferStatusLabel(t.status),
                                   style:
                                       Theme.of(context).textTheme.labelSmall),
                             ],
