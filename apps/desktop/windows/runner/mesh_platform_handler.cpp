@@ -83,6 +83,36 @@ flutter::EncodableMap StorageStatus() {
   return out;
 }
 
+// 媒体控制 APPCOMMAND 命令码（winuser.h 不导出 APPCOMMAND_* 常量，按系统值定义）。
+// 经 WM_APPCOMMAND 广播到前台媒体会话，等价于系统媒体按键。
+constexpr int kAppCommandMediaNextTrack = 11;
+constexpr int kAppCommandMediaPreviousTrack = 12;
+constexpr int kAppCommandMediaPlayPause = 13;
+constexpr int kAppCommandMediaStop = 14;
+constexpr int kAppCommandVolumeMute = 8;
+
+// 将命令名映射为系统媒体 APPCOMMAND；未识别写入说明并返回 false。
+bool DispatchMediaAppCommand(const std::string& command, std::string& message) {
+  int appCommand;
+  if (command == "mediaPlayPause") {
+    appCommand = kAppCommandMediaPlayPause;
+  } else if (command == "mediaNext") {
+    appCommand = kAppCommandMediaNextTrack;
+  } else if (command == "mediaPrevious") {
+    appCommand = kAppCommandMediaPreviousTrack;
+  } else if (command == "mediaStop") {
+    appCommand = kAppCommandMediaStop;
+  } else if (command == "mediaMuteToggle") {
+    appCommand = kAppCommandVolumeMute;
+  } else {
+    message = "未识别的媒体命令：" + command;
+    return false;
+  }
+  SendMessage(HWND_BROADCAST, WM_APPCOMMAND, 0,
+              static_cast<LPARAM>(MAKELPARAM(appCommand, 0)));
+  return true;
+}
+
 }  // namespace
 
 MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
@@ -188,8 +218,16 @@ void MeshPlatformHandler::HandleMethodCall(
         }
       }
     }
-    // 分发骨架：后续按命令名在此 switch 映射到真实 Win32 API；当前 Windows
-    // 侧车未落地任何受控命令，未落地命令一律回 unsupported，不返回假成功。
+    // 首批落地：系统媒体键（播放/暂停、切歌、停止、静音切换）。
+    std::string mediaMessage;
+    if (DispatchMediaAppCommand(command, mediaMessage)) {
+      result->Success(flutter::EncodableMap{
+          {"success", true},
+          {"message", "媒体键已发送"},
+      });
+      return;
+    }
+    // 其余命令未在 Windows 落地，一律回 unsupported，不返回假成功。
     std::string message = command.empty()
         ? "命令名为空"
         : "该命令暂未在 Windows 落地：" + command;

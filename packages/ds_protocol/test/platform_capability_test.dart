@@ -34,8 +34,17 @@ void main() {
       );
     });
 
-    test('desktop 目录保持空：桌面侧车命令未落地前不暴露可用入口', () {
-      expect(desktopImplementedCommands, isEmpty);
+    test('desktop 目录仅含首批已落地的系统媒体键', () {
+      expect(
+        desktopImplementedCommands,
+        equals({
+          DeviceCommand.mediaPlayPause,
+          DeviceCommand.mediaNext,
+          DeviceCommand.mediaPrevious,
+          DeviceCommand.mediaStop,
+          DeviceCommand.mediaMuteToggle,
+        }),
+      );
     });
 
     test('兜底编码仅裸帧直传档，压缩编码待编码器落地后补', () {

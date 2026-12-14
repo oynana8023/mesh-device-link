@@ -18,9 +18,16 @@ const Set<DeviceCommand> mobileImplementedCommands = {
   DeviceCommand.mediaMuteToggle,
 };
 
-/// Windows（desktop）已落地命令。当前桌面侧车命令分发全回 `unsupported`，
-/// 保持空集合；真实 Win32 映射落地后再追加（见台账 E-02）。
-const Set<DeviceCommand> desktopImplementedCommands = {};
+/// Windows（desktop）已落地命令。
+/// 首批仅落地系统媒体键（播放/暂停、切歌、停止、静音切换），经 WM_APPCOMMAND
+/// 广播到前台媒体会话；音量、亮度、会话控制等涉 COM/WMI 的命令待后续侧车落地。
+const Set<DeviceCommand> desktopImplementedCommands = {
+  DeviceCommand.mediaPlayPause,
+  DeviceCommand.mediaNext,
+  DeviceCommand.mediaPrevious,
+  DeviceCommand.mediaStop,
+  DeviceCommand.mediaMuteToggle,
+};
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。
 /// 远程关机（shutdown）按协议红线不提供；此处覆盖其余高风险动作。

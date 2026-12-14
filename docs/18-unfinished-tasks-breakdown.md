@@ -584,3 +584,16 @@
 **仍待真机 / 原生（云端不可替代）**：
 - 热点下手动直连 `IP:37022` 是否建链；Windows Defender 是否放行 37021/37022；两端 IP 段是否一致。
 - 原生组播 `joinGroup` 侧车（收组播）；桌面防火墙规则打包；中继默认地址是否内置（待决策）。
+
+### 13.y Windows 被控命令首批落地（P13：媒体五键）
+
+**真机反馈**：链路已建立（局域网直连、控制通道已建立），诊断先报"尚未收到对端能力声明"，随后变为"对端暂未开放可受控命令（能力目录为空）"。核对结论：能力帧上行/到达/回填链路闭合（6 秒内从 missing 变为目录为空），卡点是 Windows 端命令目录原为空、原生侧车 `executeCommand` 全回 unsupported（E-02）。
+
+**本轮云端落地（✅ Dart 目录 + Windows C++ 侧车，CI windows-latest 编译校验）**：
+- `desktopImplementedCommands` 登记首批 5 项系统媒体键：`mediaPlayPause / mediaNext / mediaPrevious / mediaStop / mediaMuteToggle`。
+- Windows 侧车 `executeCommand` 经 `WM_APPCOMMAND` 广播到前台媒体会话落地五键（APPCOMMAND 码：播放暂停 13 / 下一曲 11 / 上一曲 12 / 停止 14 / 静音 8）；未识别命令仍回 unsupported，不伪造成功。
+- 目录校验：5 项均有 `controlMedia` 权限映射、不在高危集合；测试断言同步更新。
+
+**仍未落地（Windows 侧车，留待后续）**：
+- `volumeSet` 主音量（需 `IAudioEndpointVolume` COM 枚举渲染端点）；`displayBrightnessSet` 亮度（WMI `WmiMonitorBrightness`，台式机/外接显示器常不支持）；会话控制（锁屏/休眠等属高危，未审批不入目录）；进程/输入控制。
+- 媒体键对具体播放器的响应取决于应用是否注册系统媒体会话；云端无法真机验证，需双端实测回执与实际播放控制。
