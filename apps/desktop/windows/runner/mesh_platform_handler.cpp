@@ -226,13 +226,13 @@ bool SetScreenBrightness(int percent, std::string& message) {
   VariantInit(&var_timeout);
   var_timeout.vt = VT_I4;
   var_timeout.lVal = 1;
-  in_params->Put(_bstr_t(L"Timeout"), &var_timeout);
+  in_params->Put(_bstr_t(L"Timeout"), 0, &var_timeout, 0);
 
   VARIANT var_brightness;
   VariantInit(&var_brightness);
   var_brightness.vt = VT_UI1;
   var_brightness.bVal = static_cast<unsigned char>(percent);
-  in_params->Put(_bstr_t(L"Brightness"), &var_brightness);
+  in_params->Put(_bstr_t(L"Brightness"), 0, &var_brightness, 0);
 
   IWbemClassObject* out_params = nullptr;
   hr = services->ExecMethod(rel_path_str, _bstr_t(L"WmiSetBrightness"), 0,
