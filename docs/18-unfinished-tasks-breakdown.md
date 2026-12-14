@@ -643,3 +643,9 @@
 
 **待真机验证**：音量 int 参数修复后回执是否 success；亮度 0..1 口径在 Windows 机型表现；媒体键实际播放控制；触摸板未落地时禁用提示是否清晰。
 
+**P16 出包（commit aac3fea，CI 三绿）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/WlXv6SMNs6
+- armeabi-v7a：https://aka.doubaocdn.com/s/0h7QuqyaAZ
+- x86_64：https://aka.doubaocdn.com/s/EXZS2480Uv
+- Windows：https://aka.doubaocdn.com/s/TfIPtkUaUD
+
