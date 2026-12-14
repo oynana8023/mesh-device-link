@@ -263,11 +263,13 @@ class P2pTcpLink {
   /// 把链路发送出口适配为通道定向发送器。
   ///
   /// 单条 TCP 对应单个对端，[peerId] 仅作调用方记录；帧信封与中继对齐为
-  /// `{kind, payload}`，`from` 身份由上层通道在接入时补齐。
-  MessageSender tcpLinkSender() => (peerId, kind, payload) => sendFrame({
-        'kind': kind,
-        'payload': payload,
-      });
+  /// `{from, kind, payload}`，`from` 为本机设备 ID，供对端收件箱按身份鉴权。
+  MessageSender tcpLinkSender(String localDeviceId) =>
+      (peerId, kind, payload) => sendFrame({
+            'from': localDeviceId,
+            'kind': kind,
+            'payload': payload,
+          });
 
   /// 释放连接、监听与重连定时器。
   Future<void> dispose() async {

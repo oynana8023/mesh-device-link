@@ -1668,6 +1668,46 @@ void main() {
     expect(session.status, ConnectionStatus.connected);
   });
 
+  test('入站首帧为未知对端时惰性补建会话并置在线', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.handleInboxMessage({
+      'from': 'stranger',
+      'kind': MeshMessageKind.capability,
+      'payload': const DeviceCapability().toJson(),
+    });
+
+    expect(repo.peers.map((p) => p.device.deviceId), contains('stranger'));
+    expect(repo.peers.single.online, isTrue);
+  });
+
+  test('对端首帧到达后立即回发本机能力声明', () async {
+    final sent = <Map<String, dynamic>>[];
+    final channel = RelayChannel(
+      deviceId: 'local',
+      sender: (peerId, kind, payload) async =>
+          sent.add({'peer': peerId, 'kind': kind, 'payload': payload}),
+    );
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: channel,
+      capability: const DeviceCapability(features: ['clipboard']),
+    );
+
+    repo.handleInboxMessage({
+      'from': 'peer-x',
+      'kind': MeshMessageKind.capability,
+      'payload': const DeviceCapability().toJson(),
+    });
+    await Future.delayed(const Duration(milliseconds: 10));
+
+    final capOut =
+        sent.where((e) => e['kind'] == MeshMessageKind.capability).toList();
+    expect(capOut, hasLength(1));
+    expect(capOut.single['peer'], 'peer-x');
+    expect((capOut.single['payload'] as Map<String, dynamic>)['features'],
+        contains('clipboard'));
+  });
+
   test('入站回执唤醒在途命令并写入最近回执', () async {
     String? capturedRequestId;
     final channel = RelayChannel(

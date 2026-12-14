@@ -368,7 +368,7 @@ class MeshRepository extends ChangeNotifier {
     final directChannel = P2pDirectChannel(
       deviceId: localDeviceId,
       capability: capability ?? _localCapability ?? const DeviceCapability(),
-      sender: link.tcpLinkSender(),
+      sender: link.tcpLinkSender(localDeviceId),
     );
 
     _directLink?.dispose();
@@ -389,6 +389,7 @@ class MeshRepository extends ChangeNotifier {
           case ConnectionStatus.connected:
           case ConnectionStatus.relay:
             _setLink(MeshLinkStatus.online, null);
+            if (peerId != null) unawaited(_reportCapabilityTo(peerId));
           case ConnectionStatus.connecting:
             _setLink(MeshLinkStatus.connecting, null);
           case ConnectionStatus.disconnected:
@@ -416,7 +417,7 @@ class MeshRepository extends ChangeNotifier {
     final directChannel = P2pDirectChannel(
       deviceId: localDeviceId,
       capability: _localCapability ?? const DeviceCapability(),
-      sender: server.tcpLinkSender(),
+      sender: server.tcpLinkSender(localDeviceId),
     );
     _directServer = server;
     _directServerChannel = directChannel;
@@ -547,7 +548,7 @@ class MeshRepository extends ChangeNotifier {
           ConnectionStateMachine.transition(old.status, session.status);
       final mergedSession = PeerSession(
         device: merged,
-        capability: session.capability,
+        capability: session.capability ?? old.capability,
         status: mergedStatus,
         peripheral: session.peripheral,
         lastHeartbeatAt: session.lastHeartbeatAt,
@@ -1559,6 +1560,9 @@ class MeshRepository extends ChangeNotifier {
     final from = asStringOrNull(message['from']);
     final kind = asStringOrNull(message['kind']);
     if (from == null || kind == null) return;
+    // 配对邀请 / 回执走专属身份鉴权，不在此按陌生身份预建会话，避免伪造回执
+    // 把不可信设备纳入网格；其余帧到达时惰性补建 / 唤醒会话。
+    if (kind != MeshMessageKind.pairing) _ensurePeerOnline(from);
     final rawPayload = message['payload'];
     final payload =
         rawPayload is Map<String, dynamic> ? rawPayload : <String, dynamic>{};
@@ -1995,6 +1999,56 @@ class MeshRepository extends ChangeNotifier {
         (r) => r.requestId == req.requestId || r.peerId == req.peerId);
     if (idx < 0) return;
     _outgoingPairings[idx] = _outgoingPairings[idx].copyWith(status: status);
+  }
+
+  /// 入站首帧到达时按对端身份惰性补建 / 唤醒会话。
+  ///
+  /// 直连（尤其手动直连、被连服务端）在发现与配对阶段尚未登记对端；若不在
+  /// 此补建会话，后续能力 / 遥测因 `_sessionOf` 落空被丢弃。会话新建或由离线
+  /// 唤醒时，立即回发本机能力声明，缩短能力握手空窗（不等 5 秒采集周期）。
+  void _ensurePeerOnline(String peerId) {
+    final existing = _sessionOf(peerId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var needAnnounce = false;
+    if (existing != null) {
+      needAnnounce = !existing.online;
+      if (needAnnounce) {
+        upsertPeer(PeerSession(
+          device: existing.device.copyWith(online: true),
+          capability: existing.capability,
+          status: ConnectionStatus.connected,
+          lastHeartbeatAt: now,
+        ));
+      }
+    } else {
+      final device = PeerDevice(
+        deviceId: peerId,
+        info: DeviceInfo(
+          deviceId: peerId,
+          displayName: '',
+          type: DeviceType.unknown,
+          systemVersion: '',
+        ),
+        online: true,
+        permissions: PermissionSet.defaults(),
+        channel: ChannelMode.unknown,
+      );
+      upsertPeer(PeerSession(
+        device: device,
+        status: ConnectionStatus.connected,
+        lastHeartbeatAt: now,
+      ));
+      needAnnounce = true;
+    }
+    if (needAnnounce) unawaited(_reportCapabilityTo(peerId));
+  }
+
+  /// 立即向指定在线对端回发本机能力声明。
+  Future<void> _reportCapabilityTo(String peerId) async {
+    final capability = _localCapability;
+    if (capability == null) return;
+    await _sendOutbound(peerId, MeshMessageKind.capability, capability.toJson(),
+        'capability.push');
   }
 
   void _handleCapability(String from, Map<String, dynamic> payload) {

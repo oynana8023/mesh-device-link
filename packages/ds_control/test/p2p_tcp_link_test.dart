@@ -54,6 +54,34 @@ void main() {
       await server.dispose();
     });
 
+    test('tcpLinkSender 出站帧信封携带本机 from', () async {
+      final serverFrames = <Map<String, dynamic>>[];
+      final server = P2pTcpLink.server(port: 0, onFrame: serverFrames.add);
+      await server.start();
+
+      final client = P2pTcpLink.client(
+        host: InternetAddress.loopbackIPv4.host,
+        port: server.boundPort!,
+      );
+      await client.start();
+      await Future.delayed(const Duration(milliseconds: 120));
+
+      await client.tcpLinkSender('client-id')(
+          'peer', MeshMessageKind.capability, {
+        'features': ['x']
+      });
+      await Future.delayed(const Duration(milliseconds: 120));
+
+      expect(serverFrames.single['from'], 'client-id');
+      expect(serverFrames.single['kind'], MeshMessageKind.capability);
+      expect(serverFrames.single['payload'], {
+        'features': ['x']
+      });
+
+      await client.dispose();
+      await server.dispose();
+    });
+
     test('未连接时 sendFrame 返回 false，不抛异常', () async {
       final link = P2pTcpLink.client(host: '127.0.0.1', port: 1);
       final ok = await link.sendFrame({'kind': 'ping'});
