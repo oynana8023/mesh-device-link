@@ -28,7 +28,7 @@
 | F-01 | 崩溃/性能监控接入 | 全局错误捕获、可插拔上报通道抽象、性能基线模型已落地；fps/内存真机读数与后端上报待阶段6 | 双端 + 服务端 | 阶段1/阶段6 | 部分落地 | P2 |
 | F-02 | 兼容性矩阵（版本/机型/网络拓扑） | 已成册 `docs/19`（平台/显示/能力对照）；机型/ROM/真机可达性待补 | 测试 | 阶段6 | 部分落地 | P3 |
 | F-03 | 国际化文案抽离 | ds_ui/ds_app 视图与组件标签、枚举标签、模板、仓库文案已字典化；delegates 与语言切换随动已落地；英文为最小可切换集，真机双语言表现待核对 | 双端 | 阶段6 | 部分落地 | P3 |
-| F-04 | 分架构包体积裁剪 | 决策已定按 ABI 拆分；CI 构建改 `--split-per-abi`、产物收集改多 APK glob；待 CI 出包验证三架构产物与体积 | 双端/CI | 阶段6 | 待 CI 验证 | P3 |
+| F-04 | 分架构包体积裁剪 | ✅ CI 已验证分包：arm64-v8a 18.71MB / armeabi-v7a 16.43MB / x86_64 19.95MB（原 fat 52.3MB）；真机装机兼容待核 | 双端/CI | 阶段6 | 部分落地 | P3 |
 | F-05 | 能力面一致性自动校验 | 目录+校验+单测已落地；新增命令需真机验收后入目录 | CI/单测 | 阶段1 | 云端已落地 | P1 |
 | F-06 | 中继鉴权加固（阶段1 止血） | 时序安全比较+Bearer 规范化+未配令牌告警+宽松模式来源限制已落地；公网强制鉴权/限流待部署侧收口 | 服务端 | 阶段1 | 云端部分落地 | P1 |
 | F-07 | 开机自启动设置项 | 模型字段 `autoStart` 与禁用开关在；副标题「暂未接入」，无原生自启动入口（Android 开机接收者 / Windows 启动项） | Android 真机 + Windows | 阶段5/阶段6 | 阻塞 | P3 |
@@ -468,7 +468,7 @@
   - **ds_sensor**：新增 `sensor_keys_test.dart`，覆盖 `SensorKey.byKey` 命中/未命中、`all` 注册表键唯一不重复、标签非空、双向可找回。ds_sensor 6 → 10。
   - **复核未补**：ds_control 状态机转移矩阵、relay 内部小工具（isTruthy/validId/normalizeInfo/safeEqual/normalizeAddr）均已有相邻集成或纯函数测试间接覆盖；`metricAccent` 温度键无专属配色分支，缺设计口径，登记待确认，不臆改。
 - **决策落地（本轮，拍板口径）**：
-  - **F-04 ABI 分包（已定：按 ABI 拆分多 APK）**：`build-android.yml` 构建命令改 `flutter build apk --release --split-per-abi`，产物收集由固定 `app-release.apk` 改为 glob `*-release.apk`（arm64-v8a / armeabi-v7a / x86_64 三架构）；versionCode 由 Flutter 按 ABI 自动加 1000*ABI_VERSION，Gradle 侧无需手写 splits。**待 CI 出包验证**：三架构 APK 产物是否齐全、单包体积下降幅度；云端 Linux 不能本地构建 APK，产物命名以 CI 实际输出为准。
+  - **F-04 ABI 分包（已定：按 ABI 拆分多 APK，✅ CI 已验证）**：`build-android.yml` 构建命令改 `flutter build apk --release --split-per-abi`，产物收集由固定 `app-release.apk` 改为 glob `*-release.apk`；versionCode 由 Flutter 按 ABI 自动加 1000*ABI_VERSION，Gradle 侧无需手写 splits。CI 产物核实：arm64-v8a 18.71MB、armeabi-v7a 16.43MB、x86_64 19.95MB（原 fat APK 52.3MB），单包裁剪明显；upload-artifact 将三 APK 合并为一个 zip。**剩余待真机**：三架构装机运行兼容、老设备 armeabi-v7a 表现。
   - **视频编码优先（已定：H.264 优先）**：核对协商层 `_videoEncodingPreference` 现状即 `[h264, h265, rawYuv]`，H.264 优先、H.265 作能力项协商不默认开启、rawYuv 为调试裸帧兜底；协议层无需改动。真实硬编解码本体仍阻塞原生侧车（D-01）。
   - **监控上报（已定：保留可插拔抽象，暂不接后端）**：维持 `ErrorReporter`（Noop/Composite/Audit）与 `PerformanceSampler`/`PerformanceMonitor` 抽象；不引入第三方 SDK、不伪造上报成功。后端/文件上报通道待真机读数阶段再选定后接入（F-01.2/F-01.3 后续）。
 
