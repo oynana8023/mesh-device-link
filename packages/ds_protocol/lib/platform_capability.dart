@@ -19,14 +19,17 @@ const Set<DeviceCommand> mobileImplementedCommands = {
 };
 
 /// Windows（desktop）已落地命令。
-/// 首批仅落地系统媒体键（播放/暂停、切歌、停止、静音切换），经 WM_APPCOMMAND
-/// 广播到前台媒体会话；音量、亮度、会话控制等涉 COM/WMI 的命令待后续侧车落地。
+/// 系统媒体键经 WM_APPCOMMAND 广播到前台媒体会话；主音量经 Core Audio 端点音量；
+/// 屏幕亮度经 WMI WmiMonitorBrightnessMethods（台式机/外接显示器常不支持，回
+/// unsupported）。其余涉 COM/WMI 的会话控制等命令待后续侧车落地。
 const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.mediaPlayPause,
   DeviceCommand.mediaNext,
   DeviceCommand.mediaPrevious,
   DeviceCommand.mediaStop,
   DeviceCommand.mediaMuteToggle,
+  DeviceCommand.volumeSet,
+  DeviceCommand.displayBrightnessSet,
 };
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。

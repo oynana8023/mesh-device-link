@@ -597,3 +597,14 @@
 **仍未落地（Windows 侧车，留待后续）**：
 - `volumeSet` 主音量（需 `IAudioEndpointVolume` COM 枚举渲染端点）；`displayBrightnessSet` 亮度（WMI `WmiMonitorBrightness`，台式机/外接显示器常不支持）；会话控制（锁屏/休眠等属高危，未审批不入目录）；进程/输入控制。
 - 媒体键对具体播放器的响应取决于应用是否注册系统媒体会话；云端无法真机验证，需双端实测回执与实际播放控制。
+
+### 13.z Windows 音量 / 亮度被控命令落地（P14）
+
+**本轮云端落地（✅ Dart 目录 + Windows C++ 侧车，CI windows-latest 编译校验）**：
+- `volumeSet`：经 Core Audio `IMMDeviceEnumerator` → 默认渲染端点 → `IAudioEndpointVolume.SetMasterVolumeLevelScalar` 设主音量标量（0..100 → 0..1）；链接 `mmdevapi.lib`/`ole32.lib`。
+- `displayBrightnessSet`：经 WMI `root\wmi` 的 `WmiMonitorBrightnessMethods.WmiSetBrightness` 设亮度（0..1 → 0..100）；链接 `wbemuuid.lib`/`oleaut32.lib`。台式机/外接显示器不暴露该 WMI 接口时回 unsupported，不伪造成功。
+- `desktopImplementedCommands` 扩为 7 项（5 媒体键 + 音量 + 亮度）；目录校验与测试断言同步更新。
+
+**仍待真机 / 原生（云端不可替代）**：
+- 音量在默认渲染端点被独占 / 通信设备被设为默认时的回落；亮度在各机型（笔记本面板 / DDC/CI 外接屏）的实际支持情况。
+- 会话控制（锁屏/休眠/注销）、进程与输入控制仍属高危/未落地，未入目录。

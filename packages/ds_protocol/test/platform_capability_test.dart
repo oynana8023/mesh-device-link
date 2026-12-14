@@ -34,7 +34,7 @@ void main() {
       );
     });
 
-    test('desktop 目录仅含首批已落地的系统媒体键', () {
+    test('desktop 目录仅含已落地的系统媒体键、音量与亮度', () {
       expect(
         desktopImplementedCommands,
         equals({
@@ -43,6 +43,8 @@ void main() {
           DeviceCommand.mediaPrevious,
           DeviceCommand.mediaStop,
           DeviceCommand.mediaMuteToggle,
+          DeviceCommand.volumeSet,
+          DeviceCommand.displayBrightnessSet,
         }),
       );
     });

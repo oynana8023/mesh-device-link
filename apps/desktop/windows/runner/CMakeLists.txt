@@ -35,6 +35,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# mmdevapi.lib: Core Audio 端点音量；wbemuuid.lib: WMI 亮度调节；ole32/oleaut32.lib: COM 与 OLE 自动化。
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

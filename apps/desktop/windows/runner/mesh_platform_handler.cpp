@@ -2,6 +2,11 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <mmdeviceapi.h>
+#include <endpointvolume.h>
+#include <wbemidl.h>
+#include <comdef.h>
+#include <oleauto.h>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -113,6 +118,140 @@ bool DispatchMediaAppCommand(const std::string& command, std::string& message) {
   return true;
 }
 
+// 主音量调节：经 Core Audio 端点音量设主音量标量（0..1）。
+// 主线程已初始化 STA COM，此处不再 CoInitialize/CoUninitialize。
+bool SetMasterVolume(double scalar, std::string& message) {
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    message = "音频枚举器不可用";
+    return false;
+  }
+
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  if (FAILED(hr)) {
+    enumerator->Release();
+    message = "未找到默认播放设备";
+    return false;
+  }
+
+  IAudioEndpointVolume* endpoint_volume = nullptr;
+  hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&endpoint_volume));
+  device->Release();
+  if (FAILED(hr)) {
+    enumerator->Release();
+    message = "端点音量接口不可用";
+    return false;
+  }
+
+  hr = endpoint_volume->SetMasterVolumeLevelScalar(
+      static_cast<float>(scalar), nullptr);
+  endpoint_volume->Release();
+  enumerator->Release();
+  if (FAILED(hr)) {
+    message = "设置主音量失败";
+    return false;
+  }
+  return true;
+}
+
+// 屏幕亮度调节：经 root\wmi 的 WmiMonitorBrightnessMethods 设亮度（0..100）。
+// 台式机 / 外接显示器常不暴露该 WMI 接口，此时返回 false，上层回 unsupported。
+bool SetScreenBrightness(int percent, std::string& message) {
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) {
+    message = "WMI 定位器不可用";
+    return false;
+  }
+
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\wmi"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    locator->Release();
+    message = "WMI root\\wmi 连接失败";
+    return false;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  IEnumWbemClassObject* enumerator = nullptr;
+  hr = services->ExecQuery(
+      _bstr_t(L"WQL"), _bstr_t(L"SELECT * FROM WmiMonitorBrightnessMethods"),
+      WBEM_FLAG_FORWARD_ONLY, nullptr, &enumerator);
+  if (FAILED(hr)) {
+    services->Release();
+    locator->Release();
+    message = "亮度 WMI 查询失败";
+    return false;
+  }
+
+  IWbemClassObject* methods = nullptr;
+  ULONG returned = 0;
+  enumerator->Next(WBEM_INFINITE, 1, &methods, &returned);
+  enumerator->Release();
+  if (returned == 0 || methods == nullptr) {
+    services->Release();
+    locator->Release();
+    message = "本机显示器不支持软件亮度调节";
+    return false;
+  }
+
+  // 取实例相对路径，供 ExecMethod 在该实例上调用方法。
+  VARIANT rel_path;
+  VariantInit(&rel_path);
+  methods->Get(_bstr_t(L"__RELPATH"), 0, &rel_path, nullptr, nullptr);
+  _bstr_t rel_path_str(rel_path.bstrVal != nullptr ? rel_path.bstrVal : L"");
+  VariantClear(&rel_path);
+
+  IWbemClassObject* in_params = nullptr;
+  methods->GetMethod(_bstr_t(L"WmiSetBrightness"), 0, &in_params, nullptr);
+  if (in_params == nullptr) {
+    methods->Release();
+    services->Release();
+    locator->Release();
+    message = "亮度调节方法不可用";
+    return false;
+  }
+
+  VARIANT var_timeout;
+  VariantInit(&var_timeout);
+  var_timeout.vt = VT_I4;
+  var_timeout.lVal = 1;
+  in_params->Put(_bstr_t(L"Timeout"), &var_timeout);
+
+  VARIANT var_brightness;
+  VariantInit(&var_brightness);
+  var_brightness.vt = VT_UI1;
+  var_brightness.bVal = static_cast<unsigned char>(percent);
+  in_params->Put(_bstr_t(L"Brightness"), &var_brightness);
+
+  IWbemClassObject* out_params = nullptr;
+  hr = services->ExecMethod(rel_path_str, _bstr_t(L"WmiSetBrightness"), 0,
+                            nullptr, in_params, &out_params, nullptr);
+  VariantClear(&var_timeout);
+  VariantClear(&var_brightness);
+  in_params->Release();
+  methods->Release();
+  if (out_params != nullptr) out_params->Release();
+  services->Release();
+  locator->Release();
+
+  if (FAILED(hr)) {
+    message = "设置屏幕亮度失败";
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
@@ -208,17 +347,78 @@ void MeshPlatformHandler::HandleMethodCall(
   if (method == "executeCommand") {
     // 入参：{"command": 命令名, "args": {...}}。命令名取自 Dart 侧下发的 DeviceCommand.name。
     std::string command;
+    const flutter::EncodableMap* args_map = nullptr;
     const flutter::EncodableValue* arguments = call.arguments();
     if (arguments != nullptr) {
-      if (const auto* args = std::get_if<flutter::EncodableMap>(arguments)) {
-        if (auto it = args->find(flutter::EncodableValue("command")); it != args->end()) {
+      if (const auto* top = std::get_if<flutter::EncodableMap>(arguments)) {
+        if (auto it = top->find(flutter::EncodableValue("command")); it != top->end()) {
           if (const auto* name = std::get_if<std::string>(&it->second)) {
             command = *name;
           }
         }
+        if (auto it = top->find(flutter::EncodableValue("args")); it != top->end()) {
+          args_map = std::get_if<flutter::EncodableMap>(&it->second);
+        }
       }
     }
-    // 首批落地：系统媒体键（播放/暂停、切歌、停止、静音切换）。
+
+    // 从参数表取数值；缺失返回 -1。
+    auto numericArg = [&](const char* key) -> double {
+      if (args_map == nullptr) return -1;
+      auto it = args_map->find(flutter::EncodableValue(key));
+      if (it == args_map->end()) return -1;
+      if (const auto* n = std::get_if<double>(&it->second)) return *n;
+      if (const auto* i = std::get_if<int64_t>(&it->second)) return static_cast<double>(*i);
+      return -1;
+    };
+
+    if (command == "volumeSet") {
+      double volume_pct = numericArg("volume");
+      if (volume_pct < 0) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "缺少 volume 参数"},
+        });
+        return;
+      }
+      volume_pct = volume_pct < 0 ? 0 : volume_pct > 100 ? 100 : volume_pct;
+      std::string message;
+      if (SetMasterVolume(volume_pct / 100.0, message)) {
+        result->Success(flutter::EncodableMap{
+            {"success", true}, {"message", "音量已调整"}});
+      } else {
+        result->Success(flutter::EncodableMap{
+            {"success", false}, {"errorCode", "failed"}, {"message", message}});
+      }
+      return;
+    }
+
+    if (command == "displayBrightnessSet") {
+      double brightness = numericArg("brightness");
+      if (brightness < 0) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "缺少 brightness 参数"},
+        });
+        return;
+      }
+      brightness = brightness < 0 ? 0 : brightness > 1 ? 1 : brightness;
+      int percent = static_cast<int>(brightness * 100.0 + 0.5);
+      std::string message;
+      if (SetScreenBrightness(percent, message)) {
+        result->Success(flutter::EncodableMap{
+            {"success", true}, {"message", "亮度已调整"}});
+      } else {
+        // 设备不暴露软件亮度接口（台式机 / 外接显示器常见），回 unsupported。
+        result->Success(flutter::EncodableMap{
+            {"success", false}, {"errorCode", "unsupported"}, {"message", message}});
+      }
+      return;
+    }
+
+    // 系统媒体键（播放/暂停、切歌、停止、静音切换）。
     std::string mediaMessage;
     if (DispatchMediaAppCommand(command, mediaMessage)) {
       result->Success(flutter::EncodableMap{
