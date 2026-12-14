@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 30、ds_app 166、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 30、ds_app 167、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -542,3 +542,24 @@
 
 - 真机判定当前卡在哪一道闸：需双端最新包后看概览诊断提示 / 设备页诊断摘要与审计日志（命令回执、能力帧到达时间）。
 - M-A 控制链路真机闭环 + EPERM 根因；M-B 音频双向；M-C 视频 / 副屏；E-02 Windows 受控命令目录；配对默认 basic 是否提升属待决策安全项，未擅自改。
+
+## 13. 本轮全量连通性复核（P12：媒体状态接线补齐 + 功能面诚实盘点）
+
+**复核方法**：逐子系统静态走查双端入口装配、采集轮询、入站分发、命令下发/回执、直连/中继建链、告警触发、UI 接线；对照能力目录与原生 `when` 分支，确认无"目录声明但原生不实现"的假命令。
+
+**已闭环（Dart 层可验证，单测覆盖）**：
+- 双端装配：错误上报、本机轮询、LAN 发现、TCP 监听、中继发现均在 `initState` 启动；未注入客户端判空返回，不造假对端。
+- 本机遥测/进程/蓝牙采集回填本机分区并周期上行；入站 12 类 kind（telemetry/processes/bluetooth/command/ack/pairing/capability/clipboard/notification/media/displays/summary）全部分发，未知 kind 落审计。
+- 配对邀请/接受/回执身份校验；命令下发去重、10s 超时、回执审计；入站命令经 CommandDispatcher 统一权限/参数/执行/审计，ack 回传。
+- 直连服务端首帧挂出站通道、客户端 attachDirectLink；中继注册/心跳/在线列表/收件箱轮询；告警阈值匹配 + 冷却去重；趋势历史缓冲；快捷动作编辑与下发。
+- 能力目录与原生一致：Android 9 项（音量/亮度/闪光灯/响铃/5 媒体命令），其余命令原生回 unsupported；UI 入口经 `commandAvailable` 四道闸过滤，不支持即置灰。
+
+**P12-1 媒体状态本机接线补齐（✅ 云端 Dart 落地）**：采集器 `collectMediaState` 与 Android `getMediaState`（MediaSessionManager）原生就绪，但仓库轮询此前未接。本轮 `_collectLocal` 增采媒体状态、回填本机分区，`_reportToPeers` 向在线对端 `sendMedia`；补 1 条本机媒体回填单测，ds_app 166 → 167。
+
+**仍未落地 / 诚实禁用（不包装成可用）**：
+- 通知 / 剪贴板本机上行：采集器与原生桥接就绪，但需增量追踪（避免周期刷屏）与通知监听/剪贴板授权，涉隐私，暂不接轮询上行，待决策。
+- 文件互访：协议无目录浏览 / 文件传输 kind，文件页为入站回填 + 只读空态骨架。
+- 外设五角色：`peripheralRoles` 空，开关诚实禁用；麦/喇叭骨架在，摄像头/副屏原生 unsupported，收音机无原生映射。
+- Windows 受控命令目录为空（E-02）；桌面蓝牙枚举空；显示器清单/系统摘要本机采集未接入站以外路径。
+- `autoStart` 自启动无原生入口，开关禁用；Opus/AAC、H.264/H.265 压缩编码未落地；E2EE/加密存储为占位。
+- 以上原生/真机项云端不可替代，需双端真机联调（M-A~M-E）。

@@ -309,6 +309,19 @@ void main() {
     repo.dispose();
   });
 
+  test('本机媒体状态采集后回填本机分区', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: const _MediaCollector(),
+    );
+    repo.startLocalPolling();
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    expect(repo.mediaOf('local')?.title, '夜曲');
+    expect(repo.mediaOf('local')?.playing, true);
+    repo.dispose();
+  });
+
   test('采集桥接挂起时超时回落并释放采集锁，不卡在建立中', () async {
     final repo = MeshRepository(
       localDeviceId: 'local',
@@ -2526,6 +2539,32 @@ class _FakeCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+}
+
+class _MediaCollector implements SensorCollector {
+  const _MediaCollector();
+
+  @override
+  List<String> supportedKeys() => const [];
+
+  @override
+  Future<List<TelemetryMetric>> collect() async => const [];
+
+  @override
+  Future<List<ProcessEntry>> collectProcesses() async => const [];
+
+  @override
+  Future<List<BluetoothDevice>> collectBluetooth() async => const [];
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async =>
+      const MediaState(playing: true, title: '夜曲', artist: '周杰伦');
 }
 
 class _ConfigCollector implements SensorCollector {

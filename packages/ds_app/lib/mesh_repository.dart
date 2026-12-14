@@ -1249,9 +1249,14 @@ class MeshRepository extends ChangeNotifier {
         collector.collectBluetooth,
         <BluetoothDevice>[],
       );
+      final mediaFuture = _collectWithTimeout(
+        collector.collectMediaState,
+        null,
+      );
       final metrics = await metricsFuture;
       final processes = await processesFuture;
       final bluetooth = await bluetoothFuture;
+      final media = await mediaFuture;
       final now = DateTime.now().millisecondsSinceEpoch;
       pushTelemetry(TelemetryPacket(
         deviceId: localDeviceId,
@@ -1260,8 +1265,9 @@ class MeshRepository extends ChangeNotifier {
       ));
       replaceProcesses(localDeviceId, processes);
       replaceBluetooth(localDeviceId, bluetooth);
+      if (media != null) replaceMedia(localDeviceId, media);
       _evaluateAlerts(localDeviceId, metrics, now);
-      await _reportToPeers(metrics, processes, bluetooth);
+      await _reportToPeers(metrics, processes, bluetooth, media);
       _setLink(MeshLinkStatus.online, null);
     } catch (e) {
       // 单次采集失败不中断周期；记录错误态，下一轮自动重试。
@@ -1278,6 +1284,7 @@ class MeshRepository extends ChangeNotifier {
     List<TelemetryMetric> metrics,
     List<ProcessEntry> processes,
     List<BluetoothDevice> devices,
+    MediaState? media,
   ) async {
     if (_peers.isEmpty) return;
     final shareTelemetry = _settings.telemetryShare;
@@ -1304,6 +1311,9 @@ class MeshRepository extends ChangeNotifier {
             pid, MeshMessageKind.processes, processPayload, 'processes.push');
         await _sendOutbound(
             pid, MeshMessageKind.bluetooth, bluetoothPayload, 'bluetooth.push');
+      }
+      if (media != null) {
+        await sendMedia(pid, media);
       }
       final capability = _localCapability;
       if (capability != null) {
