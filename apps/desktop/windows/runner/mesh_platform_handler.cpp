@@ -362,13 +362,19 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
 
-    // 从参数表取数值；缺失返回 -1。
+    // 从参数表取数值；缺失返回 -1。Dart 小整数经标准编解码为 int32_t，
+    // 需与 int64_t / double 一并兼容，否则音量（int）会被误判为缺参。
     auto numericArg = [&](const char* key) -> double {
       if (args_map == nullptr) return -1;
       auto it = args_map->find(flutter::EncodableValue(key));
       if (it == args_map->end()) return -1;
       if (const auto* n = std::get_if<double>(&it->second)) return *n;
-      if (const auto* i = std::get_if<int64_t>(&it->second)) return static_cast<double>(*i);
+      if (const auto* i = std::get_if<int64_t>(&it->second)) {
+        return static_cast<double>(*i);
+      }
+      if (const auto* i32 = std::get_if<int32_t>(&it->second)) {
+        return static_cast<double>(*i32);
+      }
       return -1;
     };
 

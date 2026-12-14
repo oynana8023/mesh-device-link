@@ -626,3 +626,20 @@
 
 **仍待真机验证**：直连双向能力 / 遥测 / 回执到达；手动直连（未知对端 ID）与被连服务端两条路径的身份回填；回环单测已覆盖出站 `from` 信封、惰性建会话、能力回发与配对身份忽略。
 
+### 13.ab 手机控电脑方向参数类型兼容修复（P16）
+
+**真机现象**：电脑→手机方向（亮度 / 闪光灯 / 响铃 / 媒体播放）已可用；手机→电脑方向被控失败，回执"参数无效：缺少 volume 参数"；触摸板不可用。
+
+**根因**：Windows C++ 侧车 `numericArg` lambda 只兼容 `double` 与 `int64_t`，漏了 `int32_t`；Flutter 标准编解码把 Dart 小整数（音量 0–100）编码为 `int32_t`，于是音量解析失败返回 -1，被回"缺少 volume 参数"。回执文案来自原生侧车而非 Dart dispatcher，说明权限校验已放行、命令确实到达被控端。
+
+**本轮落地**：
+- `numericArg` 补 `int32_t` 兼容分支，与 `int64_t` / `double` 并列。
+- 复核一致项：通道名 `com.devicemesh/control`、方法名 `executeCommand`、媒体五键命令名 cpp/Dart 对齐；权限映射音量 / 亮度 / 媒体均在 standard 档；入站 `command` 帧 → `_handleIncomingCommand` 路由正常；桌面 capability 装配 7 项目录。
+
+**边界（不造假可用）**：
+- 触摸板 `pointerMove / Tap / Scroll / Drag`：两端原生均未实现、目录未登记，`commandAvailable` 判 false，触摸板区域诚实禁用；待 M-C 输入控制落地。
+- 媒体键经 `WM_APPCOMMAND` 广播到前台媒体会话，具体播放器是否响应取决于其是否注册系统媒体会话；回执 success 与实际播放效果需分开判断。
+- 亮度在台式机 / 外接显示器不暴露 WMI 接口时回 unsupported。
+
+**待真机验证**：音量 int 参数修复后回执是否 success；亮度 0..1 口径在 Windows 机型表现；媒体键实际播放控制；触摸板未落地时禁用提示是否清晰。
+
