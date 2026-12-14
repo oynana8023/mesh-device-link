@@ -290,13 +290,14 @@ class AppStringsDictionary {
 
   // ---- 概览页：快捷动作与外设提示 ----
 
+  String get sectionSystem =>
+      _isEn ? 'System control' : AppStrings.sectionSystem;
   String get quickActionSection =>
       _isEn ? 'Quick actions' : AppStrings.quickActionSection;
   String get quickActionSectionTooltip =>
       _isEn ? 'Manage custom actions' : AppStrings.quickActionSectionTooltip;
-  String get peripheralSelectHint => _isEn
-      ? 'Available after selecting a peer device'
-      : AppStrings.peripheralSelectHint;
+  String get peripheralSelectHint =>
+      _isEn ? 'Select a peer device first' : AppStrings.peripheralSelectHint;
   String get peripheralNotReady => _isEn
       ? 'This peripheral pipeline is not wired up yet'
       : AppStrings.peripheralNotReady;

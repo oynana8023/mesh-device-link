@@ -23,4 +23,5 @@ export 'responsive.dart';
 export 'section_header.dart';
 export 'settings_tile.dart';
 export 'status_badge.dart';
+export 'system_control_panel.dart';
 export 'trend_chart.dart';

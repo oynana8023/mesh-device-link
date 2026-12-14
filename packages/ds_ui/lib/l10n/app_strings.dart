@@ -80,6 +80,15 @@ abstract final class AppStrings {
   static const mediaNext = '下一首';
   static const mediaMute = '静音';
   static const mediaUnmute = '取消静音';
+  static const mediaStop = '停止媒体';
+
+  // ---- 系统控制（音量 / 亮度 / 闪光灯 / 响铃）----
+
+  static const sysVolume = '音量';
+  static const sysBrightness = '亮度';
+  static const sysFlashlight = '闪光灯';
+  static const sysRing = '响铃寻机';
+  static const sysVolumeNote = '以目标值下发，未同步对端当前值';
 
   // ---- 文件 / 剪贴板 / 外设 ----
 

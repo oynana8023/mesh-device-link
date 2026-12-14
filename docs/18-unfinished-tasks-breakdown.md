@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 28、ds_app 165、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 30、ds_app 165、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -507,3 +507,18 @@
 5. **M-E**：F-05 收口能力面一致性，F-01/F-02/F-03/F-04 工程化收尾，长稳测试后出包。
 
 > 每完成一个里程碑：五包 `flutter analyze` + `flutter test`、relay `npm test`、`dart format --set-exit-if-changed`，CI 三流水线 success 后再核销 `docs/14` 对应条目。
+
+## 11. 本轮云端落地记录（P10：已落地命令入口补齐 + 外设文案诚实化）
+
+**真机反馈核对（静态审查，证据在源码）**：双方链路在线、本机遥测非空；外设五开关置灰、调音量等命令无入口。
+
+- **P10-1 已落地命令 UI 入口补齐（✅ 云端 Dart/UI 落地）**：原生 `executeCommand` 已实现 `volumeSet` / `displayBrightnessSet` / `flashlightToggle` / `ringPhone` / `mediaStop`，但概览此前仅暴露 4 个媒体命令。新增 `SystemControlPanel`（ds_ui），经 `commandAvailable` 按对端能力独立判定：音量 / 亮度滑块（0-100，拖动结束下发）、闪光灯 toggle、响铃寻机、媒体停止；对端不支持即置灰，Windows 空目录自然不出现。
+  - 诚实性约束：音量 / 亮度当前无对端状态回环，滑块初始位置仅占位，不代表对端当前档位，面板注明"以目标值下发，未同步对端当前值"。
+  - 测试：ds_ui 补 2 条 Widget 回归（全禁用不触发回调 / 可用态触发并回传闪光灯状态）；ds_ui 28 → 30。
+- **P10-2 外设禁用文案诚实化（✅ 落地）**：`peripheralSelectHint` 由"选择对端设备后可用"改为"需先选择对端设备"，去掉"选了即可用"的承诺；已连但角色管线未接通仍显示"该外设管线尚未接通"，避免误读为连接问题。
+
+**仍阻塞（云端不可替代）**：
+
+- 外设原生管线 B-01/B-02、C-01~04：麦克风 / 喇叭 Dart 骨架与原生桥接在，端到端音质 / 双向通话未真机闭环；摄像头 / 副屏原生回 unsupported；收音机扩展无原生映射（占位卡片，待决策保留 / 下线）。
+- E-02 Windows 受控命令全回 unsupported，桌面端命令目录为空。
+- 音量 / 亮度当前值回环待状态通道落地后补滑块真实档位同步。

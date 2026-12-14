@@ -134,6 +134,24 @@ class OverviewPage extends StatelessWidget {
                 context, repository, peerId, DeviceCommand.mediaMuteToggle)
             : null,
       ),
+      SectionHeader(title: strings.sectionSystem),
+      SystemControlPanel(
+        canVolume: canRun(DeviceCommand.volumeSet),
+        canBrightness: canRun(DeviceCommand.displayBrightnessSet),
+        canFlashlight: canRun(DeviceCommand.flashlightToggle),
+        canRing: canRun(DeviceCommand.ringPhone),
+        canStop: canRun(DeviceCommand.mediaStop),
+        onVolume: (v) => _dispatch(context, repository, peerId,
+            DeviceCommand.volumeSet, {'volume': v}),
+        onBrightness: (b) => _dispatch(context, repository, peerId,
+            DeviceCommand.displayBrightnessSet, {'brightness': b}),
+        onFlashlight: (on) => _dispatch(context, repository, peerId,
+            DeviceCommand.flashlightToggle, {'on': on}),
+        onRing: () =>
+            _dispatch(context, repository, peerId, DeviceCommand.ringPhone),
+        onStop: () =>
+            _dispatch(context, repository, peerId, DeviceCommand.mediaStop),
+      ),
       ..._peripheralSection(context, repository, peerId),
       SectionHeader(
         title: strings.quickActionSection,

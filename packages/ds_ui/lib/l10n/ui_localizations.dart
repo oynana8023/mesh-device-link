@@ -261,6 +261,19 @@ class UiStringsDictionary {
   String get mediaNext => _isEn ? 'Next' : fallback.AppStrings.mediaNext;
   String get mediaMute => _isEn ? 'Mute' : fallback.AppStrings.mediaMute;
   String get mediaUnmute => _isEn ? 'Unmute' : fallback.AppStrings.mediaUnmute;
+  String get mediaStop => _isEn ? 'Stop media' : fallback.AppStrings.mediaStop;
+
+  // ---- 系统控制 ----
+
+  String get sysVolume => _isEn ? 'Volume' : fallback.AppStrings.sysVolume;
+  String get sysBrightness =>
+      _isEn ? 'Brightness' : fallback.AppStrings.sysBrightness;
+  String get sysFlashlight =>
+      _isEn ? 'Flashlight' : fallback.AppStrings.sysFlashlight;
+  String get sysRing => _isEn ? 'Ring phone' : fallback.AppStrings.sysRing;
+  String get sysVolumeNote => _isEn
+      ? 'Target value sent; current peer value not synced'
+      : fallback.AppStrings.sysVolumeNote;
 
   // ---- 文件 / 剪贴板 ----
 

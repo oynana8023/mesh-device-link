@@ -138,4 +138,54 @@ void main() {
     )));
     expect(find.text('已降级'), findsNothing);
   });
+
+  testWidgets('SystemControlPanel 全不可用时滑块禁用、动作回调不触发', (tester) async {
+    var flashCalls = 0, ringCalls = 0, stopCalls = 0;
+    await tester.pumpWidget(wrap(SystemControlPanel(
+      canVolume: false,
+      canBrightness: false,
+      canFlashlight: false,
+      canRing: false,
+      canStop: false,
+      onFlashlight: (_) => flashCalls++,
+      onRing: () => ringCalls++,
+      onStop: () => stopCalls++,
+    )));
+
+    for (final slider in tester.widgetList<Slider>(find.byType(Slider))) {
+      expect(slider.onChanged, isNull, reason: '不可用时滑块应禁用');
+    }
+    await tester.tap(find.text('闪光灯'), warnIfMissed: false);
+    await tester.tap(find.text('响铃寻机'), warnIfMissed: false);
+    await tester.tap(find.text('停止媒体'), warnIfMissed: false);
+    expect(flashCalls, 0);
+    expect(ringCalls, 0);
+    expect(stopCalls, 0);
+  });
+
+  testWidgets('SystemControlPanel 可用时动作回调触发，闪光灯回传新状态', (tester) async {
+    bool? flash;
+    var ring = 0, stop = 0;
+    await tester.pumpWidget(wrap(SystemControlPanel(
+      canVolume: true,
+      canBrightness: true,
+      canFlashlight: true,
+      canRing: true,
+      canStop: true,
+      onFlashlight: (on) => flash = on,
+      onRing: () => ring++,
+      onStop: () => stop++,
+    )));
+
+    await tester.tap(find.text('闪光灯'));
+    expect(flash, isTrue);
+    await tester.tap(find.text('响铃寻机'));
+    expect(ring, 1);
+    await tester.tap(find.text('停止媒体'));
+    expect(stop, 1);
+
+    for (final slider in tester.widgetList<Slider>(find.byType(Slider))) {
+      expect(slider.onChanged, isNotNull);
+    }
+  });
 }

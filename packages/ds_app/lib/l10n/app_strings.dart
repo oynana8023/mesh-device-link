@@ -157,6 +157,7 @@ abstract final class AppStrings {
   static const sectionDisplay = '显示器';
   static const sectionTrend = '趋势';
   static const sectionMedia = '媒体';
+  static const sectionSystem = '系统控制';
   static const settingAutoStart = '开机自动启动';
   static const settingAutoStartSub = '暂未接入';
   static const settingTelemetryShare = '遥测共享';
@@ -178,7 +179,7 @@ abstract final class AppStrings {
   static const touchpadMode = '触摸板模式';
   static const touchpadAreaHint = '滑动控制指针 · 点按左键\n右键点按 · 滚轮滚动';
   static const portraitHint = '触摸板模式建议横屏使用，横屏下触控区与控制列左右铺开。';
-  static const peripheralSelectHint = '选择对端设备后可用';
+  static const peripheralSelectHint = '需先选择对端设备';
   static const peripheralNotReady = '该外设管线尚未接通';
   static const quickActionSection = '快捷动作';
   static const quickActionSectionTooltip = '管理自定义动作';
