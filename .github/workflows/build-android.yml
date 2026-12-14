@@ -39,13 +39,13 @@ jobs:
           dart pub global activate melos
           melos bootstrap
 
-      - name: 构建 Release APK
+      - name: 构建 Release APK（按 ABI 分包）
         working-directory: apps/mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --split-per-abi
 
-      - name: 上传 APK 产物
+      - name: 上传各 ABI APK 产物
         uses: actions/upload-artifact@v4
         with:
           name: device-mesh-android-apk
-          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: apps/mobile/build/app/outputs/flutter-apk/*-release.apk
           retention-days: 14
