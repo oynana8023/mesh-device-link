@@ -111,8 +111,10 @@ class LanDiscovery {
   /// 本机非回环 IPv4 地址（诊断 / 子网广播兜底用），枚举失败为空。
   List<InternetAddress> _localAddresses = [];
 
-  /// 由本机 IPv4 推导的 C 类子网广播地址（`a.b.c.255`）；无法推导为 null。
-  String? _subnetBroadcast;
+  /// 由本机各 IPv4 推导的 C 类子网广播地址（`a.b.c.255`），逐接口去重保留。
+  /// 多接口场景（手机同时挂蜂窝 + 热点 softap）下，单取首个地址会漏掉热点
+  /// 网段的子网广播，故对每个本机地址分别推导。
+  List<String> _subnetBroadcasts = [];
 
   /// 本机 IPv4 地址列表（字符串形式），供诊断面板核对同网段。
   List<String> get localAddresses =>
@@ -174,20 +176,24 @@ class LanDiscovery {
         addrs.addAll(iface.addresses);
       }
       _localAddresses = addrs;
-      _subnetBroadcast = _deriveSubnetBroadcast(addrs);
+      _subnetBroadcasts = subnetBroadcastsFor(addrs);
     } catch (_) {
       _localAddresses = [];
-      _subnetBroadcast = null;
+      _subnetBroadcasts = [];
     }
   }
 
-  /// 由本机 IPv4 推导 C 类子网广播地址 `a.b.c.255`；非四段 IPv4 返回 null。
-  String? _deriveSubnetBroadcast(List<InternetAddress> addrs) {
+  /// 静态纯函数：由一组 IPv4 分别推导 C 类子网广播 `a.b.c.255`，去重保序；
+  /// 非法地址跳过。多接口（蜂窝 + 热点 softap）下逐接口覆盖，避免漏推热点网段。
+  static List<String> subnetBroadcastsFor(List<InternetAddress> addrs) {
+    final broadcasts = <String>[];
     for (final addr in addrs) {
       final broadcast = subnetBroadcastFor(addr);
-      if (broadcast != null) return broadcast;
+      if (broadcast != null && !broadcasts.contains(broadcast)) {
+        broadcasts.add(broadcast);
+      }
     }
-    return null;
+    return broadcasts;
   }
 
   /// 静态纯函数：由一个 IPv4 推导 C 类子网广播 `a.b.c.255`；非法返回 null。
@@ -209,9 +215,8 @@ class LanDiscovery {
     }));
     // 全局定向广播：覆盖普通网段广播发现。
     _sendTo(socket, payload, '255.255.255.255', '全局广播');
-    // 子网定向广播兜底：部分路由器丢弃全局广播，子网广播通常可达。
-    final subnet = _subnetBroadcast;
-    if (subnet != null) {
+    // 子网定向广播兜底：逐接口推送，覆盖蜂窝 / 热点 softap 等多接口网段。
+    for (final subnet in _subnetBroadcasts) {
       _sendTo(socket, payload, subnet, '子网广播');
     }
     // 组播兜底：部分路由器 / 机型丢弃定向广播，组播通常可达。
@@ -387,7 +392,7 @@ class LanDiscovery {
     _socket = null;
     _peers.clear();
     _localAddresses = [];
-    _subnetBroadcast = null;
+    _subnetBroadcasts = [];
     _started = false;
   }
 }

@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 112、ds_ui 30、ds_app 167、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 113、ds_ui 30、ds_app 167、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -563,3 +563,24 @@
 - Windows 受控命令目录为空（E-02）；桌面蓝牙枚举空；显示器清单/系统摘要本机采集未接入站以外路径。
 - `autoStart` 自启动无原生入口，开关禁用；Opus/AAC、H.264/H.265 压缩编码未落地；E2EE/加密存储为占位。
 - 以上原生/真机项云端不可替代，需双端真机联调（M-A~M-E）。
+
+### 13.x 热点 / AP 隔离场景发现根因复核（P12-2）
+
+**真机反馈**：手机开热点、电脑连入（或反向），两端在同一网段，但互相发现不到；同 Wi-Fi 下可发现。
+
+**分层根因（源码核实）**：
+
+| 层 | 结论 | 证据 / 状态 |
+|---|---|---|
+| 二层拓扑 | 热点下两端确实同段（手机 softap 通常 192.168.43.x，Windows 热点 192.168.137.x），单播 IP 可达；但"同段"不等于"广播/组播互通" | AP 模式常带客户端隔离与广播抑制，广播/组播包在 AP↔station 间被丢弃 |
+| 组播轨道 | **只发不收**：Dart:io `RawDatagramSocket` 仅暴露 `multicastHops`/`multicastLoopback`/`multicastInterface`，无 `joinGroup`/`leaveGroup`，socket 未加入 239.255.255.250，组播包到达网卡也不投递 | 原生侧车缺口（Android `DatagramSocket.joinGroup` / Windows `WSAJoinLeaf`），Dart 层无法替代，列入 M-E |
+| 广播轨道 | 全局广播 255.255.255.255 + 子网广播兜底；**本轮修复多接口漏推**：原 `_deriveSubnetBroadcast` 只取首个本机 IPv4 推导广播，手机同时挂蜂窝 + softap 时可能漏掉热点网段 | ✅ 本轮改为 `subnetBroadcastsFor` 逐接口推导、去重保序，`_sendAnnounce` 遍历全部子网广播推送；补 1 条多接口去重纯函数单测，ds_control 112 → 113 |
+| 单播兜底 | TCP 37022 手动直连（`IP:37022`），不依赖广播/组播；服务端 `ServerSocket.bind(anyIPv4, 37022)`，客户端 `Socket.connect` | 代码已实现；热点下是否建链受 Windows 防火墙入站规则、两端是否同段影响，待真机验证 |
+| 中继兜底 | 中继 8760 可跨隔离网络，但 `relayBaseUrl` 默认空 → `relay = null`，未配置时不启用第二条自动路径 | 需在设置页填中继地址 + token；内置默认公网中继涉部署与隐私，未擅自加 |
+| 桌面防火墙 | 桌面端为绿色 zip，未内置 Windows Defender 入站放行规则；37021/37022 入站可能被拦（电脑收不到手机包的常见原因） | 待打包/安装器阶段补防火墙规则，或真机手动放行 |
+
+**本轮云端落地（✅ Dart 层）**：多接口子网广播逐接口推送 + 纯函数单测；analyze 0 issue、format 0 changed。
+
+**仍待真机 / 原生（云端不可替代）**：
+- 热点下手动直连 `IP:37022` 是否建链；Windows Defender 是否放行 37021/37022；两端 IP 段是否一致。
+- 原生组播 `joinGroup` 侧车（收组播）；桌面防火墙规则打包；中继默认地址是否内置（待决策）。

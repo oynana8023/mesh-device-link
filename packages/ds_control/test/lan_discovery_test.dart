@@ -154,6 +154,16 @@ void main() {
     );
   });
 
+  test('多接口逐接口推导子网广播，去重保序', () {
+    final broadcasts = LanDiscovery.subnetBroadcastsFor([
+      InternetAddress('192.168.43.1'), // 热点 softap 网段
+      InternetAddress('10.0.34.8'), // 蜂窝 / 内网网段
+      InternetAddress('192.168.43.20'), // 与首个同网段，应去重
+    ]);
+    expect(broadcasts, ['192.168.43.255', '10.0.34.255']);
+    expect(LanDiscovery.subnetBroadcastsFor(const []), isEmpty);
+  });
+
   test('EPERM 发送异常映射为可读诊断并保留原始信息，其余异常原样保留', () {
     final eperm = SocketException(
       'Send failed (OS Error: Operation not permitted, errno = 1), '
