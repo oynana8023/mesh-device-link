@@ -369,6 +369,15 @@ class AppStringsDictionary {
   String get diagHealthy => _isEn
       ? 'Link healthy, control channel established.'
       : AppStrings.diagHealthy;
+  String get diagCapabilityMissing => _isEn
+      ? 'Peer capability announcement not received yet; controls stay disabled until it arrives or after reconnect.'
+      : AppStrings.diagCapabilityMissing;
+  String get diagPermissionBasic => _isEn
+      ? 'Current level is basic (view only): upgrade to secondary control on the devices page to remote-control.'
+      : AppStrings.diagPermissionBasic;
+  String get diagPeerCatalogEmpty => _isEn
+      ? 'The peer exposes no controllable commands yet (catalog empty); controls stay disabled.'
+      : AppStrings.diagPeerCatalogEmpty;
 
   // ---- 仓库层：命令回执兜底 ----
 

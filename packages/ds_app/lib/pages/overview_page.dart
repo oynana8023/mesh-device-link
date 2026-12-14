@@ -31,6 +31,16 @@ class OverviewPage extends StatelessWidget {
     final info = context.responsive(repository.platform);
     final peer = repository.selectedPeer;
     final peerId = peer?.device.deviceId;
+    final diag = peerId != null ? repository.diagnosticsFor(peerId) : null;
+    DiagnosticIssue? controlHint;
+    if (diag != null) {
+      for (final issue in diag.issues) {
+        if (issue.severity != DiagnosticSeverity.ok) {
+          controlHint = issue;
+          break;
+        }
+      }
+    }
     // 概览跟随当前选中设备：选中本机看本机，选中对端看对端；未选中时回落本机。
     final activeId = peerId ?? repository.localDeviceId;
     final metrics = repository.metricsOf(activeId).map(_toMetricData).toList();
@@ -152,6 +162,16 @@ class OverviewPage extends StatelessWidget {
         onStop: () =>
             _dispatch(context, repository, peerId, DeviceCommand.mediaStop),
       ),
+      if (controlHint != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            controlHint.message,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: DSTheme.textSecondary,
+                ),
+          ),
+        ),
       ..._peripheralSection(context, repository, peerId),
       SectionHeader(
         title: strings.quickActionSection,

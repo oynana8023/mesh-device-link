@@ -118,6 +118,9 @@ abstract final class AppStrings {
   static const diagNoChannel = '仅被发现，尚未建立控制通道：等待直连/中继建链，或手动直连该地址。';
   static const diagViaRelay = '当前经云端中继转发，延迟与抖动通常高于局域网直连。';
   static const diagHealthy = '链路正常，控制通道已建立。';
+  static const diagCapabilityMissing = '尚未收到对端能力声明：命令入口暂不可用，等待能力帧到达或重连。';
+  static const diagPermissionBasic = '当前为基础权限（仅查看状态）：需到设备页升级为二级控制后才能遥控。';
+  static const diagPeerCatalogEmpty = '对端暂未开放可受控命令（能力目录为空），控制入口暂不可用。';
 
   // ---- 链路断开 / 配对锁定 ----
 

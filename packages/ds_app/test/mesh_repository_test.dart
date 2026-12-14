@@ -1289,6 +1289,33 @@ void main() {
     expect(off.issues.any((i) => i.code == 'peer-offline'), true);
   });
 
+  test('连接诊断：能力未到达 / 目录空 / 基础权限分别给出可读闸点', () {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: RelayChannel(deviceId: 'local', sender: (_, __, ___) async {}),
+    );
+
+    // 在线有通道，但能力声明尚未到达，且为基础权限。
+    repo.upsertPeer(PeerSession(
+        device: _peer('cap-missing'), status: ConnectionStatus.connected));
+    final missing = repo.diagnosticsFor('cap-missing');
+    expect(missing.issues.any((i) => i.code == 'capability-missing'), true);
+    expect(missing.issues.any((i) => i.code == 'permission-basic'), true);
+
+    // 能力声明已到达但目录为空（Windows 现状）。
+    repo.upsertPeer(PeerSession(
+        device: _peer('catalog-empty'),
+        capability: const DeviceCapability(),
+        status: ConnectionStatus.connected));
+    final empty = repo.diagnosticsFor('catalog-empty');
+    expect(empty.issues.any((i) => i.code == 'peer-catalog-empty'), true);
+
+    // 升到二级控制后，基础权限闸点消失。
+    repo.applyPermissionLevel('catalog-empty', PermissionLevel.standard);
+    final upgraded = repo.diagnosticsFor('catalog-empty');
+    expect(upgraded.issues.any((i) => i.code == 'permission-basic'), false);
+  });
+
   test('发现链路转发出口：本机地址与发送错误透传，未启动为空', () {
     final lan =
         LanDiscovery(deviceId: 'local', info: const {'displayName': '手机'});

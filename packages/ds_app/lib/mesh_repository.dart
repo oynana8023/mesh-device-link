@@ -1684,6 +1684,29 @@ class MeshRepository extends ChangeNotifier {
           severity: DiagnosticSeverity.info,
         ));
       }
+      final session = peer;
+      final cap = session.capability;
+      if (cap == null) {
+        issues.add(DiagnosticIssue(
+          code: 'capability-missing',
+          message: _dict.diagCapabilityMissing,
+          severity: DiagnosticSeverity.warn,
+        ));
+      } else if (cap.supportedCommands.isEmpty) {
+        issues.add(DiagnosticIssue(
+          code: 'peer-catalog-empty',
+          message: _dict.diagPeerCatalogEmpty,
+          severity: DiagnosticSeverity.warn,
+        ));
+      }
+      final level = session.device.permissions.level;
+      if (level == null || level == PermissionLevel.basic) {
+        issues.add(DiagnosticIssue(
+          code: 'permission-basic',
+          message: _dict.diagPermissionBasic,
+          severity: DiagnosticSeverity.warn,
+        ));
+      }
       if (hasChannel) {
         issues.add(DiagnosticIssue(
           code: 'healthy',
