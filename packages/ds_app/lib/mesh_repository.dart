@@ -906,6 +906,41 @@ class MeshRepository extends ChangeNotifier {
     );
   }
 
+  /// 经原生桥读取本机系统剪贴板文本；无文本、桥未挂载或读取失败时返回 null。
+  Future<String?> readLocalClipboardText() async {
+    final bridge = _platformBridge;
+    if (bridge == null) return null;
+    try {
+      final result =
+          await bridge.invokeMethod<Map<Object?, Object?>>('getClipboard');
+      final raw = result?['text'];
+      if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+      return null;
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 把本机剪贴板文本发送给指定对端；返回是否已构造条目并推送。
+  /// 剪贴板同步开关关闭、本机剪贴板无文本时不推送。
+  Future<bool> shareLocalClipboard(String peerId) async {
+    if (!_settings.clipboardSync) return false;
+    final text = await readLocalClipboardText();
+    if (text == null) return false;
+    final preview = text.length > 60 ? '${text.substring(0, 60)}…' : text;
+    final entry = ClipboardEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      deviceId: localDeviceId,
+      kind: ClipboardKind.text,
+      text: text,
+      preview: preview,
+    );
+    await sendClipboard(peerId, entry);
+    return true;
+  }
+
   /// 把本机通知推送给指定对端（只读流转）。
   Future<void> sendNotification(
       String peerId, DeviceNotification notification) async {

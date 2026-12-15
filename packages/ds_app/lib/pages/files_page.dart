@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
@@ -10,6 +11,28 @@ class FilesPage extends StatelessWidget {
   final MeshRepository repository;
 
   const FilesPage({required this.repository});
+
+  Future<void> _sendLocalClipboard(BuildContext context) async {
+    final pid = repository.selectedPeer?.device.deviceId;
+    if (pid == null) return;
+    final strings = AppLocalizations.of(context).strings;
+    final ok = await repository.shareLocalClipboard(pid);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content:
+              Text(ok ? strings.clipboardSent : strings.clipboardEmptyLocal)),
+    );
+  }
+
+  void _copyToLocal(BuildContext context, String? text) {
+    if (text == null || text.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: text));
+    final strings = AppLocalizations.of(context).strings;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(strings.clipboardCopied)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +88,16 @@ class FilesPage extends StatelessWidget {
                     ),
                   ),
                 )),
-          SectionHeader(title: strings.sectionClipboard),
+          SectionHeader(
+            title: strings.sectionClipboard,
+            trailing: peer == null
+                ? null
+                : IconButton(
+                    onPressed: () => _sendLocalClipboard(context),
+                    icon: const Icon(Icons.send_outlined, size: 18),
+                    tooltip: strings.clipboardSendLocal,
+                  ),
+          ),
           if (repository.clipboard.isEmpty)
             EmptyHint(text: strings.emptyClipboard)
           else
@@ -74,6 +106,7 @@ class FilesPage extends StatelessWidget {
                   child: ClipboardTile(
                     entry: c,
                     sourceLabel: repository.displayNameOf(c.deviceId),
+                    onTap: () => _copyToLocal(context, c.text),
                   ),
                 )),
         ],

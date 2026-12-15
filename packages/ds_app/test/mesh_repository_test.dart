@@ -2549,6 +2549,70 @@ void main() {
     repo.dispose();
     expect(identical(PlatformDispatcher.instance.onError, previous), isTrue);
   });
+
+  test('剪贴板上行：开关关闭或空文本不推送；桥有文本时构造条目出站', () async {
+    const channelName = 'devicemesh/clipboard-test';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final bridge =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+
+    String? clipboardText;
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      if (call.method == 'getClipboard') {
+        return const StandardMethodCodec()
+            .encodeSuccessEnvelope(<String, Object?>{'text': clipboardText});
+      }
+      return null;
+    });
+
+    // 开关关闭：不推送。
+    final offControl = _StubControlChannel(() => CommandReceipt.ok());
+    final offRepo = MeshRepository(
+      localDeviceId: 'local',
+      channel: offControl,
+      platformBridge: bridge,
+      settings: const AppSettings(clipboardSync: false),
+    );
+    offRepo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(await offRepo.shareLocalClipboard('p1'), isFalse);
+    expect(offControl.sent.where((e) => e['kind'] == MeshMessageKind.clipboard),
+        isEmpty);
+
+    // 桥返回空白文本：不推送。
+    clipboardText = '   ';
+    final emptyControl = _StubControlChannel(() => CommandReceipt.ok());
+    final emptyRepo = MeshRepository(
+      localDeviceId: 'local',
+      channel: emptyControl,
+      platformBridge: bridge,
+      settings: const AppSettings(clipboardSync: true),
+    );
+    emptyRepo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(await emptyRepo.shareLocalClipboard('p1'), isFalse);
+
+    // 桥返回文本：出站一条 clipboard 帧，文本与本机身份落参。
+    clipboardText = 'hello mesh';
+    final onControl = _StubControlChannel(() => CommandReceipt.ok());
+    final onRepo = MeshRepository(
+      localDeviceId: 'local',
+      channel: onControl,
+      platformBridge: bridge,
+      settings: const AppSettings(clipboardSync: true),
+    );
+    onRepo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    expect(await onRepo.shareLocalClipboard('p1'), isTrue);
+    final sent = onControl.sent
+        .where((e) => e['kind'] == MeshMessageKind.clipboard)
+        .single;
+    final payload = (sent['payload'] as Map).cast<String, Object?>();
+    expect(payload['text'], 'hello mesh');
+    expect(payload['deviceId'], 'local');
+    expect(payload['kind'], ClipboardKind.text.name);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
@@ -2714,7 +2778,9 @@ class _StubControlChannel extends ControlChannel {
   }
 
   @override
-  Future<void> sendTo(String peerId, String kind, Object? payload) async {}
+  Future<void> sendTo(String peerId, String kind, Object? payload) async {
+    sent.add({'kind': kind, 'payload': payload});
+  }
 }
 
 /// 测试桩码流通道：记录是否关闭与已发送帧数，不做真实媒体收发。

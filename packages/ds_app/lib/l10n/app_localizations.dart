@@ -151,6 +151,14 @@ class AppStringsDictionary {
       _isEn ? 'Clipboard' : AppStrings.sectionClipboard;
   String get emptyClipboard =>
       _isEn ? 'No clipboard content' : AppStrings.emptyClipboard;
+  String get clipboardSendLocal =>
+      _isEn ? 'Send local clipboard' : AppStrings.clipboardSendLocal;
+  String get clipboardCopied =>
+      _isEn ? 'Copied to local clipboard' : AppStrings.clipboardCopied;
+  String get clipboardEmptyLocal =>
+      _isEn ? 'Local clipboard is empty' : AppStrings.clipboardEmptyLocal;
+  String get clipboardSent =>
+      _isEn ? 'Local clipboard sent' : AppStrings.clipboardSent;
 
   // ---- 中继 / 信令配置 ----
 

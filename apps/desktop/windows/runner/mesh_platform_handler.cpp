@@ -80,6 +80,25 @@ flutter::EncodableMap MemoryStatus() {
   return out;
 }
 
+// 读取本机系统剪贴板文本（CF_UNICODETEXT）；无文本或读取失败返回空映射，不编造内容。
+flutter::EncodableMap ReadClipboard() {
+  flutter::EncodableMap out;
+  if (!OpenClipboard(nullptr)) return out;
+  HANDLE h = GetClipboardData(CF_UNICODETEXT);
+  if (h != nullptr) {
+    LPCWSTR locked = static_cast<LPCWSTR>(GlobalLock(h));
+    if (locked != nullptr) {
+      FILETIME ft;
+      GetSystemTimeAsFileTime(&ft);
+      out.emplace("timestamp", static_cast<int64_t>(FileTimeToLongLong(ft)));
+      out.emplace("text", WideToUtf8(locked));
+      GlobalUnlock(h);
+    }
+  }
+  CloseClipboard();
+  return out;
+}
+
 flutter::EncodableMap StorageStatus() {
   ULARGE_INTEGER total{};
   ULARGE_INTEGER avail{};
@@ -121,6 +140,94 @@ bool DispatchMediaAppCommand(const std::string& command, std::string& message) {
   SendMessage(HWND_BROADCAST, WM_APPCOMMAND, 0,
               static_cast<LPARAM>(MAKELPARAM(appCommand, 0)));
   return true;
+}
+
+// ---- 指针（鼠标）注入：相对位移模型，经 SetCursorPos + SendInput ----
+
+bool MapMouseButton(const std::string& button, DWORD& down, DWORD& up) {
+  if (button == "left") {
+    down = MOUSEEVENTF_LEFTDOWN;
+    up = MOUSEEVENTF_LEFTUP;
+    return true;
+  }
+  if (button == "right") {
+    down = MOUSEEVENTF_RIGHTDOWN;
+    up = MOUSEEVENTF_RIGHTUP;
+    return true;
+  }
+  if (button == "middle") {
+    down = MOUSEEVENTF_MIDDLEDOWN;
+    up = MOUSEEVENTF_MIDDLEUP;
+    return true;
+  }
+  return false;
+}
+
+void InjectMouseEvent(DWORD flags, DWORD mouseData) {
+  INPUT input{};
+  input.type = INPUT_MOUSE;
+  input.mi.dx = 0;
+  input.mi.dy = 0;
+  input.mi.mouseData = mouseData;
+  input.mi.dwFlags = flags;
+  input.mi.dwTime = 0;
+  input.mi.dwExtraInfo = 0;
+  SendInput(1, &input, sizeof(INPUT));
+}
+
+bool MovePointerBy(int dx, int dy) {
+  POINT p;
+  if (!GetCursorPos(&p)) return false;
+  return SetCursorPos(p.x + dx, p.y + dy) != 0;
+}
+
+bool ClickPointer(const std::string& button, bool doubleTap) {
+  DWORD down, up;
+  if (!MapMouseButton(button, down, up)) return false;
+  auto tap = [&] {
+    InjectMouseEvent(down, 0);
+    InjectMouseEvent(up, 0);
+  };
+  tap();
+  if (doubleTap) tap();
+  return true;
+}
+
+bool ScrollPointer(int dx, int dy) {
+  bool ok = true;
+  if (dy != 0) {
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.mouseData = static_cast<DWORD>(static_cast<short>(dy * WHEEL_DELTA));
+    input.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    ok = SendInput(1, &input, sizeof(INPUT)) != 0 && ok;
+  }
+  if (dx != 0) {
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.mouseData = static_cast<DWORD>(static_cast<short>(dx * WHEEL_DELTA));
+    input.mi.dwFlags = MOUSEEVENTF_HWHEEL;
+    ok = SendInput(1, &input, sizeof(INPUT)) != 0 && ok;
+  }
+  return ok;
+}
+
+bool DragPointer(const std::string& button, const std::string& phase,
+                 int dx, int dy) {
+  DWORD down, up;
+  if (!MapMouseButton(button, down, up)) return false;
+  if (phase == "start") {
+    InjectMouseEvent(down, 0);
+    return true;
+  }
+  if (phase == "move") {
+    return MovePointerBy(dx, dy);
+  }
+  if (phase == "end") {
+    InjectMouseEvent(up, 0);
+    return true;
+  }
+  return false;
 }
 
 // 主音量调节：经 Core Audio 端点音量设主音量标量（0..1）。
@@ -329,6 +436,10 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(ReadBluetooth());
     return;
   }
+  if (method == "getClipboard") {
+    result->Success(ReadClipboard());
+    return;
+  }
   if (method == "playAudioFrame") {
     // Windows 音频回放需 WASAPI 渲染管线；未接入前不播放，返回明确
     // unsupported，不伪造回放成功。音频帧参数（采样率 / 声道 / 位宽）由 Dart 会话规范携带。
@@ -424,6 +535,20 @@ void MeshPlatformHandler::HandleMethodCall(
       }
       return -1;
     };
+    auto stringArg = [&](const char* key) -> std::string {
+      if (args_map == nullptr) return "";
+      auto it = args_map->find(flutter::EncodableValue(key));
+      if (it == args_map->end()) return "";
+      if (const auto* s = std::get_if<std::string>(&it->second)) return *s;
+      return "";
+    };
+    auto boolArg = [&](const char* key, bool fallback) -> bool {
+      if (args_map == nullptr) return fallback;
+      auto it = args_map->find(flutter::EncodableValue(key));
+      if (it == args_map->end()) return fallback;
+      if (const auto* b = std::get_if<bool>(&it->second)) return *b;
+      return fallback;
+    };
 
     if (command == "volumeSet") {
       double volume_pct = numericArg("volume");
@@ -468,6 +593,48 @@ void MeshPlatformHandler::HandleMethodCall(
         result->Success(flutter::EncodableMap{
             {"success", false}, {"errorCode", "unsupported"}, {"message", message}});
       }
+      return;
+    }
+
+    // 指针（鼠标）注入：相对位移模型，手机触摸板 → 电脑鼠标。
+    if (command == "pointerMove") {
+      int dx = static_cast<int>(numericArg("dx"));
+      int dy = static_cast<int>(numericArg("dy"));
+      bool ok = MovePointerBy(dx, dy);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"message", ok ? "指针已移动" : "移动指针失败"}});
+      return;
+    }
+    if (command == "pointerTap") {
+      std::string button = stringArg("button");
+      bool doubleTap = boolArg("doubleTap", false);
+      bool ok = ClickPointer(button, doubleTap);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"errorCode", ok ? "" : "invalid-arg"},
+          {"message", ok ? "已点击" : "点击按键无效"}});
+      return;
+    }
+    if (command == "pointerScroll") {
+      int dx = static_cast<int>(numericArg("dx"));
+      int dy = static_cast<int>(numericArg("dy"));
+      bool ok = ScrollPointer(dx, dy);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"message", ok ? "已滚动" : "滚动失败"}});
+      return;
+    }
+    if (command == "pointerDrag") {
+      std::string button = stringArg("button");
+      std::string phase = stringArg("phase");
+      int dx = static_cast<int>(numericArg("dx"));
+      int dy = static_cast<int>(numericArg("dy"));
+      bool ok = DragPointer(button, phase, dx, dy);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"errorCode", ok ? "" : "invalid-arg"},
+          {"message", ok ? "拖拽进行中" : "拖拽指令无效"}});
       return;
     }
 

@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 114、ds_ui 30、ds_app 169、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 114、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -672,4 +672,34 @@
 - armeabi-v7a：https://aka.doubaocdn.com/s/ZZBKl1fGgi
 - x86_64：https://aka.doubaocdn.com/s/8uv5jZCyGV
 - Windows：https://aka.doubaocdn.com/s/b1D9EkHwkW
+
+
+### 13.ad Windows 被控触摸板鼠标注入（P18）
+
+**背景**：触摸板命令枚举、权限映射、Dart 参数校验、UI 发送参数早已就绪，缺 Windows 原生执行器。手机控电脑方向：手机触摸板 → 电脑鼠标。
+
+**本轮落地（Windows C++ 侧车 `mesh_platform_handler.cpp`）**：
+- 指针注入辅助：`MapMouseButton`（left/right/middle ↔ LEFTDOWN/UP、RIGHTDOWN/UP、MIDDLEDOWN/UP）；`InjectMouseEvent`（`INPUT_MOUSE` 经 `SendInput`）；`MovePointerBy`（`GetCursorPos` + `SetCursorPos` 相对偏移）；`ClickPointer`（支持双击连发）；`ScrollPointer`（垂直 `MOUSEEVENTF_WHEEL`、水平 `MOUSEEVENTF_HWHEEL`，`WHEEL_DELTA` 刻度）；`DragPointer`（start=按下 / move=移动 / end=抬起）。
+- 分发四条：`pointerMove` / `pointerTap` / `pointerScroll` / `pointerDrag`；参数解析补 `stringArg` / `boolArg`，数值兼容 int32_t / int64_t / double（P16 口径延续）。
+- 能力目录 `desktopImplementedCommands` 登记指针四件；目录测试断言同步。
+
+**边界 / 待真机验证**：
+- 相对位移模型：触摸板多指/惯性由 Dart 侧换算为 dx/dy；注入落点取决于系统鼠标加速与目标窗口焦点。
+- 云端 Linux 无法交叉编译 Windows exe，原生注入行为以真机 + CI `build-desktop` 结果为准。
+
+### 13.ae 剪贴板上行 / 下行闭环（P19）
+
+**背景**：剪贴板帧此前只入库展示：发送端 `sendClipboard` 可发帧；收件端 `_handleClipboard` 仅 `addClipboard` 入库，未写系统剪贴板；也无本机剪贴板采集调用方。Android 侧车已有 `getClipboard` 读取方法可参照。
+
+**本轮落地**：
+- **上行（本机 → 对端）**：repository 新增 `readLocalClipboardText()`（经原生桥 `getClipboard`，空文本 / 桥未挂载 / 异常返回 null）与 `shareLocalClipboard(peerId)`（受 `clipboardSync` 开关；桥取到文本后构造文本条目，`preview` 截断 60 字，出站 clipboard 帧）。文件页剪贴板区标题右侧加"发送本机剪贴板"按钮，选中对端可用。
+- **下行（对端 → 本机）**：`ClipboardTile.onTap` 点击条目经 `Clipboard.setData` 写入本机系统剪贴板，提示"已复制到本机剪贴板"；空文本不动作。**不做自动覆盖本机剪贴板**，避免隐私问题，由用户主动点击落盘。
+- Windows 侧车补 `getClipboard`：`OpenClipboard` → `CF_UNICODETEXT` → `GlobalLock` 取宽串转 UTF-8，附时间戳；无文本返回空映射，不编造内容。
+- 本地化文案（zh/en）：`clipboardSendLocal` / `clipboardCopied` / `clipboardEmptyLocal` / `clipboardSent`。
+
+**边界 / 待决策**：
+- 图片 / 链接类型条目仅支持文本回写；图片引用走文件通道，本轮未打通。
+- 自动同步（复制即推对端、收到即写本机）未接；现行为手动触发。是否开启自动剪贴板镜像、是否默认提升配对档位，列入待决策。
+- 通知上行：Android 监听服务骨架在、上行未接；Windows 通知读取受限，本轮不在范围。
+
 

@@ -97,6 +97,10 @@ abstract final class AppStrings {
   static const emptyDir = '暂无目录内容';
   static const emptyTransfer = '暂无文件传输任务';
   static const emptyClipboard = '暂无剪贴板内容';
+  static const clipboardSendLocal = '发送本机剪贴板';
+  static const clipboardCopied = '已复制到本机剪贴板';
+  static const clipboardEmptyLocal = '本机剪贴板为空';
+  static const clipboardSent = '本机剪贴板已发送';
   static const emptyAlerts = '暂无告警事件';
   static const emptyAudit = '暂无跨设备操作记录';
   static const emptyTelemetry = '暂无遥测数据';

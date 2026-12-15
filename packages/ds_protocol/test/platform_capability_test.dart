@@ -34,7 +34,7 @@ void main() {
       );
     });
 
-    test('desktop 目录仅含已落地的系统媒体键、音量与亮度', () {
+    test('desktop 目录含已落地媒体键、音量、亮度与指针四件', () {
       expect(
         desktopImplementedCommands,
         equals({
@@ -45,6 +45,10 @@ void main() {
           DeviceCommand.mediaMuteToggle,
           DeviceCommand.volumeSet,
           DeviceCommand.displayBrightnessSet,
+          DeviceCommand.pointerMove,
+          DeviceCommand.pointerTap,
+          DeviceCommand.pointerScroll,
+          DeviceCommand.pointerDrag,
         }),
       );
     });
