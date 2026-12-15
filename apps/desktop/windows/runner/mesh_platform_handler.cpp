@@ -170,7 +170,6 @@ void InjectMouseEvent(DWORD flags, DWORD mouseData) {
   input.mi.dy = 0;
   input.mi.mouseData = mouseData;
   input.mi.dwFlags = flags;
-  input.mi.dwTime = 0;
   input.mi.dwExtraInfo = 0;
   SendInput(1, &input, sizeof(INPUT));
 }
