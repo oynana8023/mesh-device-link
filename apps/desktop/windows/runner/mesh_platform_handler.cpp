@@ -420,7 +420,7 @@ bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
   }
 
   IMMDevice* device = nullptr;
-  hr = enumerator->GetDefaultEndpoint(eRender, eConsole, &device);
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
   if (FAILED(hr)) {
     enumerator->Release();
     message = "无默认音频渲染端点";
