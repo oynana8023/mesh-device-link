@@ -272,7 +272,7 @@ BOOL CALLBACK DdcMonitorProc(HMONITOR hMonitor, HDC /*hdc*/, LPRECT /*rect*/,
   }
   ctx->touchedMonitor = true;
   for (DWORD i = 0; i < count; ++i) {
-    if (SetVCPFeature(monitors[i].hMonitor, 0x10,
+    if (SetVCPFeature(monitors[i].hPhysicalMonitor, 0x10,
                       static_cast<DWORD>(ctx->percent))) {
       ctx->applied = true;
     }
