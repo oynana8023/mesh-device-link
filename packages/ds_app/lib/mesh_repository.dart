@@ -404,6 +404,9 @@ class MeshRepository extends ChangeNotifier {
   /// 局域网 TCP 直连默认监听端口（与 [LanDiscovery.directTcpPort] 对齐）。
   static const int defaultDirectTcpPort = 37022;
 
+  /// 独立媒体 TCP 端口：音视频码流与信令 JSON 帧隔离，不复用信令连接混帧。
+  static const int mediaTcpPort = 37023;
+
   /// 启动常驻局域网 TCP 监听，接受同网段对端主动连入。
   ///
   /// 入站帧直接回灌收件箱；监听失败记审计但不阻断本机采集与发现。
@@ -2297,6 +2300,59 @@ class MeshRepository extends ChangeNotifier {
     _wireSinkBridge(key, channel);
   }
 
+  /// 角色 → 媒体信封类型：摄像头 / 副屏走视频信封，其余走音频信封。
+  StreamFrameKind _streamKindFor(PeripheralRole role) =>
+      role == PeripheralRole.camera || role == PeripheralRole.extendedScreen
+          ? StreamFrameKind.video
+          : StreamFrameKind.audio;
+
+  /// 为已激活的外设会话建立独立 TCP 媒体通道并挂载到通道表。
+  ///
+  /// 与信令链路隔离：媒体码流经 [mediaTcpPort] 单独连接。谁主动连出复用信令
+  /// 字典序判定（设备 ID 较小一方连出）；对端仅中继可达（无直连地址）时不建
+  /// 媒体通道，静默跳过。真实采集 / 编码 / 回放由原生侧车承接，本方法只装配
+  /// 通道，不伪造可运行码流。多角色并发复用同一监听套接字的多路分派随原生
+  /// 采集落地阶段补齐。
+  Future<void> _ensureMediaChannel(
+      PeripheralStreamController controller) async {
+    final peerId = controller.session.peerId;
+    if (peerId == null) return;
+    final key = _peripheralKey(peerId, controller.session.role);
+    if (_streamChannels[key] != null) return;
+
+    final hostPort = _splitHostPort(_sessionOf(peerId)?.device.address);
+    // 仅中继可达：没有直连地址，媒体 TCP 通道无从建立。
+    if (hostPort == null) return;
+
+    final kind = _streamKindFor(controller.session.role);
+    final audioCodec = controller.session.spec?.encoding ?? AudioEncoding.pcm16;
+    final videoCodec =
+        controller.session.videoSpec?.encoding ?? VideoEncoding.h264;
+
+    try {
+      final channel = localDeviceId.compareTo(peerId) < 0
+          ? await MediaTcpChannel.connect(
+              host: hostPort.$1,
+              port: mediaTcpPort,
+              kind: kind,
+              audioCodec: audioCodec,
+              videoCodec: videoCodec,
+            )
+          : await MediaTcpChannel.listen(
+              port: mediaTcpPort,
+              kind: kind,
+              audioCodec: audioCodec,
+              videoCodec: videoCodec,
+            );
+      await channel.open();
+      attachStreamChannel(peerId, controller.session.role, channel);
+    } catch (e) {
+      // 媒体通道建链失败落 error 态，不向上抛未捕获异常；真机回执与诊断
+      // 由后续原生阶段补齐。
+      controller.fail('媒体通道建立失败：$e');
+    }
+  }
+
   /// 解绑会话对应的码流通道：取消媒体桥接订阅并关闭通道。
   Future<void> _detachStreamChannel(String key) async {
     final sub = _sinkBridgeSubs.remove(key);
@@ -2536,7 +2592,10 @@ class MeshRepository extends ChangeNotifier {
     final key = _peripheralKey(peerId, role);
     final controller = _peripheralControllers[key];
     controller?.acceptInbound();
-    if (controller != null) _nativeStartSource(controller);
+    if (controller != null) {
+      _nativeStartSource(controller);
+      unawaited(_ensureMediaChannel(controller));
+    }
     final channel = _streamChannels[key];
     if (channel != null) _wireSinkBridge(key, channel);
     _notify();
@@ -2626,6 +2685,7 @@ class MeshRepository extends ChangeNotifier {
     if (receipt.success) {
       controller.activate();
       _nativeStartSource(controller);
+      unawaited(_ensureMediaChannel(controller));
     } else {
       controller.fail(receipt.message ?? _dict.peripheralStartFailed);
     }

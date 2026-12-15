@@ -42,7 +42,7 @@ class BinaryStreamChannel implements StreamChannel {
     Stream<List<int>>? inbound,
     this.writer,
     this.keyFrame,
-  }) : _inboundSource = inbound;
+  }) : _inboundSourceRef = inbound;
 
   /// 信封类型：音频帧 / 视频帧。
   final StreamFrameKind kind;
@@ -60,7 +60,7 @@ class BinaryStreamChannel implements StreamChannel {
   /// 二进制写出口；真机为 socket sink，未注入时出站静默丢弃。
   final void Function(Uint8List bytes)? writer;
 
-  final Stream<List<int>>? _inboundSource;
+  Stream<List<int>>? _inboundSourceRef;
   StreamSubscription<List<int>>? _sub;
   final StreamController<Uint8List> _inbound =
       StreamController<Uint8List>.broadcast();
@@ -84,9 +84,20 @@ class BinaryStreamChannel implements StreamChannel {
   Future<void> open() async {
     if (_open) return;
     _open = true;
-    final source = _inboundSource;
+    final source = _inboundSourceRef;
     if (source == null) return;
-    _sub = source.listen(
+    _sub = _bindSource(source);
+  }
+
+  /// 晚到的入站源接入：socket 异步到达后调用；已打开时立即订阅。
+  void attachInbound(Stream<List<int>> source) {
+    _sub?.cancel();
+    _inboundSourceRef = source;
+    if (_open) _sub = _bindSource(source);
+  }
+
+  StreamSubscription<List<int>> _bindSource(Stream<List<int>> source) {
+    return source.listen(
       (chunk) {
         final packets = kind == StreamFrameKind.audio
             ? _audioDecoder
@@ -111,11 +122,10 @@ class BinaryStreamChannel implements StreamChannel {
     );
   }
 
-  @override
-  Future<void> send(Uint8List frame) async {
-    if (!_open || writer == null || frame.isEmpty) return;
+  /// 把一帧本机码流按音视频信封编码；供外部通道复用写出。
+  Uint8List encodeForSend(Uint8List frame) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final bytes = kind == StreamFrameKind.audio
+    return kind == StreamFrameKind.audio
         ? encodeAudioFrame(
             seq: _seq++,
             timestampMs: now,
@@ -129,7 +139,12 @@ class BinaryStreamChannel implements StreamChannel {
             keyFrame: keyFrame?.call() ?? false,
             payload: frame,
           );
-    writer!(bytes);
+  }
+
+  @override
+  Future<void> send(Uint8List frame) async {
+    if (!_open || writer == null || frame.isEmpty) return;
+    writer!(encodeForSend(frame));
   }
 
   @override

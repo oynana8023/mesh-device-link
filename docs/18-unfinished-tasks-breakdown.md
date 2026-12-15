@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 114、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -707,5 +707,22 @@
 - 图片 / 链接类型条目仅支持文本回写；图片引用走文件通道，本轮未打通。
 - 自动同步（复制即推对端、收到即写本机）未接；现行为手动触发。是否开启自动剪贴板镜像、是否默认提升配对档位，列入待决策。
 - 通知上行：Android 监听服务骨架在、上行未接；Windows 通知读取受限，本轮不在范围。
+
+### 13.af 独立 TCP 媒体通道装配（M-B1，#302）
+
+**背景**：信令 TCP（37022）是换行 JSON 帧，二进制 PCM/视频混入必然解析崩；音视频信封（`audio_stream_codec`/`video_stream_codec`）自带魔数 + 长度前缀，可跨 TCP 流式拆包。此前 `BinaryStreamChannel` 成帧/拆帧齐备，但从未被真实 socket 装配，仓库桥接骨架（source 原生帧 → channel.send、sink inboundPackets → 原生回放）等待通道接入。
+
+**本轮落地（纯 Dart 通道装配 + 接线骨架，原生接方法名 CI 编译兜底，真机待验）**：
+- 新增 `ds_control/lib/media_tcp_channel.dart`：`MediaTcpChannel` 独立 TCP 媒体通道，与信令链路隔离（媒体端口规划 **37023**，不复用信令混帧、不预留 UDP）。工厂 `connect`（主动连出）/ `listen`（独占绑定监听）/ `fromServer`（复用外部常驻 server，备用）；内部复用 `BinaryStreamChannel` 成帧拆帧。服务端绑定后即返回通道，首个连接异步到达再接入；连接到达前出站帧静默丢弃。
+- `BinaryStreamChannel` 抽出 `encodeForSend`（信封成帧复用）与 `attachInbound`（socket 晚到后接入，已打开则立即重订阅）；入站源字段由 final 改为可重挂。
+- 仓库装配 `_ensureMediaChannel(controller)`：按对端直连地址解析 host；谁主动连出复用信令字典序判定（设备 ID 较小一方连出，与 `maybeConnectDirect` 一致）；角色 → 信封类型（摄像头/副屏走 video，麦克风/喇叭/收音机走 audio）；编码取协商规格。建链异常落会话 error 态，不抛未捕获错误。`startPeripheral` 成功激活后、入站 `acceptInboundPeripheral` 同意后分别装配通道并 `attachStreamChannel`。
+- 仅中继可达（无直连地址）时不建媒体 TCP 通道，静默跳过；不在信令链路上伪造媒体入口。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117（+3 通道往返测试）、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed。
+
+**边界 / 待办（#303/#304 及后续）**：
+- 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023；mic + camera 并发的 server 多路分派随原生采集落地阶段补齐。
+- 原生采集/回放仍为空占位：Windows WASAPI 采集会话 + 渲染回放（#303）、Android AudioRecord/AudioTrack 双向接线（#304）未动工；云端 Linux 不可交叉编译 Windows exe、不可真机复现，原生行为靠 CI build-desktop 编译兜底 + 真机回执。
+- 编码本体（Opus/AAC/H.264）、抖动缓冲/乱序重排、自适应码率待 M-B/M-D 阶段。
 
 
