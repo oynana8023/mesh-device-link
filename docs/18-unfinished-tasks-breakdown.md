@@ -11,7 +11,7 @@
 | A-01 | 控制链路真机闭环（发现/直连/配对/采集/命令回执） | Dart 链路与会话层完整；真机网络与回包待验证 | Android 真机 + Windows PC | 阶段0/阶段1 | 部分阻塞 | P1 |
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
 | B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架在；编码/抖动缓冲/联调未通 | Android 真机 | 阶段5 M-B | 阻塞 | P1 |
-| B-02 | Windows WASAPI 系统声采集与渲染回放 | 占位回 unsupported；WASAPI 未实现 | Windows 编译环境 | 阶段5 M-B | 阻塞 | P1 |
+| B-02 | Windows WASAPI 系统声采集与渲染回放 | 渲染回放已落地；loopback 采集线程未实现 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
 | C-01 | Android Camera2 摄像头预览帧循环 | 桥接占位；ImageReader 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；VirtualDisplay 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-03 | Windows Desktop Duplication 屏幕采集 | 占位；桌面复制会话未实现 | Windows 编译环境 | 阶段5 M-C | 阻塞 | P2 |
@@ -97,13 +97,13 @@
 
 ### B-02 Windows WASAPI 采集与回放
 
-**现状**：`playAudioFrame`/`startSystemAudioCapture` 占位回 unsupported；WASAPI loopback 采集与渲染回放未实现。
+**现状**：渲染回放已落地（`playAudioFrame` 经 WASAPI 默认渲染端点外放，见 13.ag）；`startSystemAudioCapture`/`startMicCapture` 仍占位回 unsupported，WASAPI loopback 采集线程未实现。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
 | B-02.1 | WASAPI loopback 采集系统回放声，替换 `startSystemAudioCapture` 占位 | Windows 编译环境 | 电脑系统声可采集上行 |
-| B-02.2 | WASAPI 渲染回放替换 `playAudioFrame` 占位 | Windows 编译环境 | 电脑可外放对端音频 |
-| B-02.3 | 停止即释放 COM/设备资源，无句柄残留 | Windows 编译环境 | 资源释放闭环 |
+| B-02.2 | WASAPI 渲染回放替换 `playAudioFrame` 占位 ✅ 已落地 | Windows 编译环境 | 电脑可外放对端音频 |
+| B-02.3 | 停止即释放 COM/设备资源，无句柄残留 | Windows 编译环境 | 资源释放闭环（回放资源已随析构释放；采集资源待采集线程落地） |
 
 **阻塞标注**：云端 Linux 无法编译 Windows exe，必须在 Windows 工具链验收。
 
@@ -728,7 +728,32 @@
 
 **边界 / 待办（#303/#304 及后续）**：
 - 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023；mic + camera 并发的 server 多路分派随原生采集落地阶段补齐。
-- 原生采集/回放仍为空占位：Windows WASAPI 采集会话 + 渲染回放（#303）、Android AudioRecord/AudioTrack 双向接线（#304）未动工；云端 Linux 不可交叉编译 Windows exe、不可真机复现，原生行为靠 CI build-desktop 编译兜底 + 真机回执。
+- 原生采集/回放：Windows WASAPI 渲染回放已落地（#303 部分，见 13.ag），采集 loopback 线程未动工；Android AudioRecord/AudioTrack 双向骨架贯通待真机（#304）。云端 Linux 不可交叉编译 Windows exe、不可真机复现，原生行为靠 CI build-desktop 编译兜底 + 真机回执。
 - 编码本体（Opus/AAC/H.264）、抖动缓冲/乱序重排、自适应码率待 M-B/M-D 阶段。
+
+
+
+### 13.ag Windows WASAPI 渲染回放落地（M-B1，#303）
+
+**背景**：上一轮媒体通道装配后，Windows 侧车 `playAudioFrame` 仍回 unsupported；Dart↔Windows 方法名契约另有断裂（Dart 下发 `startMicCapture/startCameraCapture`，cpp 只监听 `startSystemAudioCapture/startVideoCapture`）。本轮在 Windows 原生侧车落地 WASAPI 外放回放，并补齐方法名别名；采集管线（loopback / 录音端点）仍诚实占位，不伪造可运行采集。
+
+**本轮落地（Windows C++ 侧车，CI build-desktop 编译兜底，真机出声待验）**：
+- 新增 `EnsureAudioRenderer`：`MMDeviceEnumerator` → `GetDefaultAudioEndpoint(eRender/eConsole)` → `Activate(IAudioClient)` → `GetMixFormat` → `Initialize(SHARED, CROSSPROCESS)` → `GetService(IAudioRenderClient)`，端点资源惰性初始化、失败回填错误信息。
+- 新增 `PlayAudioFrame`：按端点混音格式 `nBlockAlign` 切帧，`GetBuffer` → 拷字节 → `ReleaseBuffer`；元素取值兼容 int32 / int64 / double；空帧 / 初始化失败返回 false。`ReleaseAudioRenderer` 析构释放 render/client/format，重复调用安全；头文件补 `#include <audioclient.h>` 与互斥锁、客户端、渲染端、格式、就绪标志等成员。
+- `playAudioFrame` 分发分支取 `payload` 接渲染器；采集 / 摄像头 / 副屏 / 视频渲染分支补 Dart 侧方法名别名（`startMicCapture/stopMicCapture`、`startCameraCapture/stopCameraCapture`），启动仍回 unsupported、停止无资源即成功。
+- 编译兜底：首跑 build-desktop 报 C2039（误写 `GetDefaultEndpoint`，正确接口名 `GetDefaultAudioEndpoint`，与现有 `SetMasterVolume` 写法一致），已修正；复核其余 WASAPI 签名（Activate / GetMixFormat / Initialize / GetService / GetBuffer / ReleaseBuffer）无同类错误。
+
+**验证基线**：本轮仅改 Windows C++ 侧车与头文件，Dart 未变，沿用 13.af 基线（五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail）；CI analyze / build-android / build-desktop 三流水线 success。commit `bc126d7`（WASAPI 回放 + 别名对齐）、`79993ad`（修正 `GetDefaultAudioEndpoint` 方法名）。
+
+**出包（0.3.0，CI 三绿）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/k9UZ2kF7LU
+- armeabi-v7a：https://aka.doubaocdn.com/s/q0eYiVXQUF
+- x86_64：https://aka.doubaocdn.com/s/wfyIvWnr71
+- Windows：https://aka.doubaocdn.com/s/chUXTAnsvM
+
+**边界 / 待办**：
+- 格式匹配缺口：WASAPI 端点混音格式可能为 IEEE float32，而对端当前推 PCM16，直接写字节会失真/噪声；采样率 / 声道 / 位深随编码协商（M-D）阶段收尾，本轮代码注释与台账已标注。
+- Windows 音频采集 loopback 线程未动工：`startMicCapture/startSystemAudioCapture` 仍回 unsupported；涉及 `IAudioCaptureClient` 后台线程循环读包、回传 `onAudioFrame`、停止 join 与释放，线程模型云端不可验证。
+- Android 音频规格（采样率 / 声道 / 位深）尚未从协商 spec 透传到原生；真机音频回传 / 外放待验（#304）。
 
 
