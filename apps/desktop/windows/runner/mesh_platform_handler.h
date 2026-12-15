@@ -3,7 +3,6 @@
 #include <flutter/flutter_engine.h>
 #include <flutter/method_channel.h>
 #include <audioclient.h>
-#include <audiocaptureclient.h>
 #include <atomic>
 #include <memory>
 #include <mutex>
