@@ -602,10 +602,6 @@ bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
     return false;
   }
 
-  capture_client_ = client;
-  audio_capture_ = capture;
-  capture_format_ = format;
-
   // 启动采集数据流；loopback 不 Start 则收不到数据包。
   hr = client->Start();
   if (FAILED(hr)) {
@@ -616,6 +612,12 @@ bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
     message = "启动采集数据流失败";
     return false;
   }
+
+  // 启动成功后再登记成员；失败路径成员保持初始 null，避免悬垂指针在
+  // StopAudioCapture 中被二次 Release。
+  capture_client_ = client;
+  audio_capture_ = capture;
+  capture_format_ = format;
 
   capture_running_ = true;
   enumerator->Release();
