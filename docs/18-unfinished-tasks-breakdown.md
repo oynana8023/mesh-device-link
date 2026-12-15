@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|
 | A-01 | 控制链路真机闭环（发现/直连/配对/采集/命令回执） | Dart 链路与会话层完整；真机网络与回包待验证 | Android 真机 + Windows PC | 阶段0/阶段1 | 部分阻塞 | P1 |
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
-| B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架在；编码/抖动缓冲/联调未通 | Android 真机 | 阶段5 M-B | 阻塞 | P1 |
+| B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架 + 规格透传落地；编码/抖动缓冲/真机联调未通 | Android 真机 | 阶段5 M-B | 部分阻塞 | P1 |
 | B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 回放已落地；麦克风端点未做 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
 | C-01 | Android Camera2 摄像头预览帧循环 | 桥接占位；ImageReader 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；VirtualDisplay 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
@@ -760,7 +760,32 @@
 **边界 / 待办**：
 - 格式匹配缺口：WASAPI 端点混音格式可能为 IEEE float32，而对端当前推 PCM16，直接写字节会失真/噪声；采样率 / 声道 / 位深随编码协商（M-D）阶段收尾，本轮代码注释与台账已标注。
 - 采集范围为 loopback 系统回放声；麦克风物理端点（eCapture）采集尚未落地，当前 `startMicCapture` 通道复用 loopback 回采。
-- Android 音频规格（采样率 / 声道 / 位深）尚未从协商 spec 透传到原生；真机音频回传 / 外放待验（#304）。
+- Android 真机音频回传 / 外放待验（#304 规格透传已落地，见 13.ah）。
 - 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023。
+
+
+
+### 13.ah Android 音频规格透传落地（M-B1，#304）
+
+**背景**：Android `AudioRecord` / `AudioTrack` 此前硬编码 44.1kHz / 单声道 / 16bit，未消费 Dart 会话协商出的 `AudioStreamSpec`；Dart 侧 `startMicCapture` / `playAudioFrame` 已在入参携带 `spec`（`session.spec?.toJson()`），原生侧未解析。
+
+**本轮落地（Android Kotlin 侧车，CI build-android 编译兜底，真机出声 / 回采待验）**：
+- 新增 companion `AudioSpecConfig(sampleRate, channels, bitDepth)` 与 `parseAudioSpec`：从 spec map 解析采样率 / 声道 / 位宽，越界 clamp（8000–192000 Hz、1–2 声道、8–32 bit），字段缺失回落默认 44.1kHz / 单声道 / 16bit，不抛异常。
+- 声道 / 编码映射：`channelIn`（MONO/STEREO 采集）、`channelOut`（MONO/STEREO 回放）、`encoding`（8→PCM_8BIT、24→PCM_24BIT_PACKED、32→PCM_32BIT，其余→PCM_16BIT）。
+- `startMicCapture` 接收 spec map，按规格配置 `AudioRecord`；`playAudioFrame` 接收 spec map，首帧更新 `speakerSpec` 后惰性创建 `AudioTrack`，轨道规格由首帧 spec 决定，中途变更不重建。
+- 分发入口 `startMicCapture` / `playAudioFrame` 透传 `call.argument("spec")`。
+
+**验证基线**：本轮改 Android Kotlin 侧车，Dart 未变，沿用 13.af 基线（五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed）；CI analyze / build-android / build-desktop 三流水线 success。commit `ae7a7a1`。
+
+**出包（0.3.0，CI 三绿）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/PVJy4pCRiF
+- armeabi-v7a：https://aka.doubaocdn.com/s/r3nPsUDWHL
+- x86_64：https://aka.doubaocdn.com/s/iXdan6Z8Ur
+- Windows：https://aka.doubaocdn.com/s/hjqVCgcyfy
+
+**边界 / 待办**：
+- 真机联调：AudioRecord 回采上行、AudioTrack 外放是否出声 / 断续 / 底噪，需真机核对；厂商 ROM 后台录音限制待验。
+- 编码本体（Opus/AAC）尚未接入，当前仍为 PCM 直传；抖动缓冲 / 乱序重排随 M-B/M-D 收尾。
+- 采集 / 回放规格若与对端协商结果不一致（如 stereo vs mono），当前不做重采样或转声道，直接写帧可能失真。
 
 
