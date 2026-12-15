@@ -11,7 +11,7 @@
 | A-01 | 控制链路真机闭环（发现/直连/配对/采集/命令回执） | Dart 链路与会话层完整；真机网络与回包待验证 | Android 真机 + Windows PC | 阶段0/阶段1 | 部分阻塞 | P1 |
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
 | B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架在；编码/抖动缓冲/联调未通 | Android 真机 | 阶段5 M-B | 阻塞 | P1 |
-| B-02 | Windows WASAPI 系统声采集与渲染回放 | 渲染回放已落地；loopback 采集线程未实现 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
+| B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 回放已落地；麦克风端点未做 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
 | C-01 | Android Camera2 摄像头预览帧循环 | 桥接占位；ImageReader 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；VirtualDisplay 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-03 | Windows Desktop Duplication 屏幕采集 | 占位；桌面复制会话未实现 | Windows 编译环境 | 阶段5 M-C | 阻塞 | P2 |
@@ -97,13 +97,13 @@
 
 ### B-02 Windows WASAPI 采集与回放
 
-**现状**：渲染回放已落地（`playAudioFrame` 经 WASAPI 默认渲染端点外放，见 13.ag）；`startSystemAudioCapture`/`startMicCapture` 仍占位回 unsupported，WASAPI loopback 采集线程未实现。
+**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集尚未做。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
-| B-02.1 | WASAPI loopback 采集系统回放声，替换 `startSystemAudioCapture` 占位 | Windows 编译环境 | 电脑系统声可采集上行 |
+| B-02.1 | WASAPI loopback 采集系统回放声，替换 `startSystemAudioCapture` 占位 ✅ 已落地 | Windows 编译环境 | 电脑系统声可采集上行 |
 | B-02.2 | WASAPI 渲染回放替换 `playAudioFrame` 占位 ✅ 已落地 | Windows 编译环境 | 电脑可外放对端音频 |
-| B-02.3 | 停止即释放 COM/设备资源，无句柄残留 | Windows 编译环境 | 资源释放闭环（回放资源已随析构释放；采集资源待采集线程落地） |
+| B-02.3 | 停止即释放 COM/设备资源，无句柄残留 ✅ 已落地 | Windows 编译环境 | 采集线程 join 后释放 capture/client/format；回放资源随析构释放 |
 
 **阻塞标注**：云端 Linux 无法编译 Windows exe，必须在 Windows 工具链验收。
 
@@ -733,27 +733,34 @@
 
 
 
-### 13.ag Windows WASAPI 渲染回放落地（M-B1，#303）
+### 13.ag Windows WASAPI 采集 + 回放落地（M-B1，#303）
 
-**背景**：上一轮媒体通道装配后，Windows 侧车 `playAudioFrame` 仍回 unsupported；Dart↔Windows 方法名契约另有断裂（Dart 下发 `startMicCapture/startCameraCapture`，cpp 只监听 `startSystemAudioCapture/startVideoCapture`）。本轮在 Windows 原生侧车落地 WASAPI 外放回放，并补齐方法名别名；采集管线（loopback / 录音端点）仍诚实占位，不伪造可运行采集。
+**背景**：媒体通道装配后，Windows 侧车 `playAudioFrame` 与 `startMicCapture` 均回 unsupported；Dart↔Windows 方法名契约另有断裂（Dart 下发 `startMicCapture/startCameraCapture`，cpp 只监听 `startSystemAudioCapture/startVideoCapture`）。本轮在 Windows 原生侧车落地 WASAPI 外放回放与 loopback 系统声采集，并补齐方法名别名；未接通的管线（摄像头 / 副屏 / 麦克风端点）仍诚实占位，不伪造可运行入口。
 
-**本轮落地（Windows C++ 侧车，CI build-desktop 编译兜底，真机出声待验）**：
+**回放落地（Windows C++ 侧车，CI build-desktop 编译兜底，真机出声待验）**：
 - 新增 `EnsureAudioRenderer`：`MMDeviceEnumerator` → `GetDefaultAudioEndpoint(eRender/eConsole)` → `Activate(IAudioClient)` → `GetMixFormat` → `Initialize(SHARED, CROSSPROCESS)` → `GetService(IAudioRenderClient)`，端点资源惰性初始化、失败回填错误信息。
-- 新增 `PlayAudioFrame`：按端点混音格式 `nBlockAlign` 切帧，`GetBuffer` → 拷字节 → `ReleaseBuffer`；元素取值兼容 int32 / int64 / double；空帧 / 初始化失败返回 false。`ReleaseAudioRenderer` 析构释放 render/client/format，重复调用安全；头文件补 `#include <audioclient.h>` 与互斥锁、客户端、渲染端、格式、就绪标志等成员。
-- `playAudioFrame` 分发分支取 `payload` 接渲染器；采集 / 摄像头 / 副屏 / 视频渲染分支补 Dart 侧方法名别名（`startMicCapture/stopMicCapture`、`startCameraCapture/stopCameraCapture`），启动仍回 unsupported、停止无资源即成功。
-- 编译兜底：首跑 build-desktop 报 C2039（误写 `GetDefaultEndpoint`，正确接口名 `GetDefaultAudioEndpoint`，与现有 `SetMasterVolume` 写法一致），已修正；复核其余 WASAPI 签名（Activate / GetMixFormat / Initialize / GetService / GetBuffer / ReleaseBuffer）无同类错误。
+- 新增 `PlayAudioFrame`：按端点混音格式 `nBlockAlign` 切帧，`GetBuffer` → 拷字节 → `ReleaseBuffer`；元素取值兼容 int32 / int64 / double；空帧 / 初始化失败返回 false。`ReleaseAudioRenderer` 析构释放 render/client/format，重复调用安全。
 
-**验证基线**：本轮仅改 Windows C++ 侧车与头文件，Dart 未变，沿用 13.af 基线（五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail）；CI analyze / build-android / build-desktop 三流水线 success。commit `bc126d7`（WASAPI 回放 + 别名对齐）、`79993ad`（修正 `GetDefaultAudioEndpoint` 方法名）。
+**采集落地（loopback 系统声回采上行）**：
+- 新增 `StartAudioCapture`：默认渲染端点 `GetDefaultAudioEndpoint(eRender)` → Activate / GetMixFormat / `Initialize(SHARED, LOOPBACK)` → GetService `IAudioCaptureClient` → `Start()` 启动数据流，失败路径逐级释放 capture / format / client / enumerator。
+- 新增 `CaptureLoop` 后台线程：`GetNextPacketSize` 取包 → `GetBuffer` 读包（跳过 `AUDCLNT_BUFFERFLAGS_SILENT` 静音包）→ 组 PCM 字节列表 → `channel_->InvokeMethod("onAudioFrame", ...)` 回传 Dart → `ReleaseBuffer`。
+- 新增 `StopAudioCapture`：置停止标志 → join 采集线程 → 释放 capture / client / format；析构先停采集再释放回放，采集与回放资源独立管理、互不释放。
+- 采集 / 摄像头 / 副屏 / 视频渲染分支补 Dart 侧方法名别名（`startMicCapture/stopMicCapture`、`startCameraCapture/stopCameraCapture`）；采集启动接 `StartAudioCapture`，停止接 `StopAudioCapture`。
+
+**编译兜底记录**：首跑 C2039（误写 `GetDefaultEndpoint`，正确 `GetDefaultAudioEndpoint`，与现有 `SetMasterVolume` 写法一致）已修正；次跑 C1083（include 了不存在的 `audiocaptureclient.h`，`IAudioCaptureClient` 本就由 `audioclient.h` 提供）已移除多余头文件。复核其余 WASAPI 签名（Activate / GetMixFormat / Initialize / GetService / GetBuffer / ReleaseBuffer / GetNextPacketSize）无同类错误。
+
+**验证基线**：本轮改 Windows C++ 侧车与头文件，Dart 未变，沿用 13.af 基线（五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed）；CI analyze / build-android / build-desktop 三流水线 success。commit `bc126d7`（WASAPI 回放 + 别名对齐）、`79993ad`（修正 `GetDefaultAudioEndpoint`）、`a7da00b`（loopback 采集线程落地）、`2f4b5de`（移除不存在的 audiocaptureclient.h）。
 
 **出包（0.3.0，CI 三绿）**：
-- arm64-v8a：https://aka.doubaocdn.com/s/k9UZ2kF7LU
-- armeabi-v7a：https://aka.doubaocdn.com/s/q0eYiVXQUF
-- x86_64：https://aka.doubaocdn.com/s/wfyIvWnr71
-- Windows：https://aka.doubaocdn.com/s/chUXTAnsvM
+- arm64-v8a：https://aka.doubaocdn.com/s/KsJISaZrOw
+- armeabi-v7a：https://aka.doubaocdn.com/s/D0YYVrsvXa
+- x86_64：https://aka.doubaocdn.com/s/jUKlZy2P9q
+- Windows：https://aka.doubaocdn.com/s/mIburN3wQK
 
 **边界 / 待办**：
 - 格式匹配缺口：WASAPI 端点混音格式可能为 IEEE float32，而对端当前推 PCM16，直接写字节会失真/噪声；采样率 / 声道 / 位深随编码协商（M-D）阶段收尾，本轮代码注释与台账已标注。
-- Windows 音频采集 loopback 线程未动工：`startMicCapture/startSystemAudioCapture` 仍回 unsupported；涉及 `IAudioCaptureClient` 后台线程循环读包、回传 `onAudioFrame`、停止 join 与释放，线程模型云端不可验证。
+- 采集范围为 loopback 系统回放声；麦克风物理端点（eCapture）采集尚未落地，当前 `startMicCapture` 通道复用 loopback 回采。
 - Android 音频规格（采样率 / 声道 / 位深）尚未从协商 spec 透传到原生；真机音频回传 / 外放待验（#304）。
+- 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023。
 
 
