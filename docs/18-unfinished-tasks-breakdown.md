@@ -667,3 +667,9 @@
 
 **待真机验证**：外接屏 DDC/CI 路径亮度是否生效；内置面板 WMI 路径未回归。
 
+**P17 出包（commit e605ad8，CI 三绿）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/mttc2zkmFS
+- armeabi-v7a：https://aka.doubaocdn.com/s/ZZBKl1fGgi
+- x86_64：https://aka.doubaocdn.com/s/8uv5jZCyGV
+- Windows：https://aka.doubaocdn.com/s/b1D9EkHwkW
+
