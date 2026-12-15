@@ -64,6 +64,9 @@ class MainActivity : FlutterActivity() {
   /// 扬声器回放：AudioTrack 实例；未回放为 null。首帧惰性创建。
   private var speakerTrack: AudioTrack? = null
 
+  /// 回放轨道规格：首帧由 Dart 协商 spec 透传，缺省回落 44.1kHz / 单声道 / 16bit。
+  private var speakerSpec: AudioSpecConfig = AudioSpecConfig(44100, 1, 16)
+
   /// 摄像头采集标志；真实 Camera2 预览管线待真机落地。
   @Volatile
   private var cameraCapturing = false
@@ -102,6 +105,38 @@ class MainActivity : FlutterActivity() {
       android.Manifest.permission.BLUETOOTH_CONNECT,
       android.Manifest.permission.BLUETOOTH_SCAN,
     )
+
+    /// 协商音频规格：采样率 / 声道数 / 位宽；缺省回落 44.1kHz / 单声道 / 16bit。
+    data class AudioSpecConfig(
+      val sampleRate: Int,
+      val channels: Int,
+      val bitDepth: Int,
+    ) {
+      val channelIn: Int
+        get() = if (channels == 1) AudioFormat.CHANNEL_IN_MONO
+        else AudioFormat.CHANNEL_IN_STEREO
+      val channelOut: Int
+        get() = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO
+        else AudioFormat.CHANNEL_OUT_STEREO
+      val encoding: Int
+        get() = when (bitDepth) {
+          8 -> AudioFormat.ENCODING_PCM_8BIT
+          24 -> AudioFormat.ENCODING_PCM_24BIT_PACKED
+          32 -> AudioFormat.ENCODING_PCM_32BIT
+          else -> AudioFormat.ENCODING_PCM_16BIT
+        }
+    }
+
+    /// 从 Dart 下发的 spec map 解析规格；字段缺失或越界按默认值回落，不抛异常。
+    fun parseAudioSpec(args: Map<String, Any?>?): AudioSpecConfig {
+      val sampleRate = (args?.get("sampleRate") as? Number)?.toInt()
+        ?.coerceIn(8000, 192000) ?: 44100
+      val channels = (args?.get("channels") as? Number)?.toInt()
+        ?.coerceIn(1, 2) ?: 1
+      val bitDepth = (args?.get("bitDepth") as? Number)?.toInt()
+        ?.coerceIn(8, 32) ?: 16
+      return AudioSpecConfig(sampleRate, channels, bitDepth)
+    }
   }
 
   /// 按当前 SDK 版本组装运行时权限：
@@ -165,7 +200,7 @@ class MainActivity : FlutterActivity() {
         }
 
         // 外置麦克风：启动 / 停止采集，PCM 块经 onAudioFrame 回传 Dart 码流通道
-        "startMicCapture" -> startMicCapture(result)
+        "startMicCapture" -> startMicCapture(result, call.argument<Map<String, Any?>>("spec"))
         "stopMicCapture" -> {
           stopMicCapture()
           result.success(true)
@@ -173,7 +208,11 @@ class MainActivity : FlutterActivity() {
 
         // 扬声器回放：对端推来的 PCM 块写入 AudioTrack 外放；停止时释放
         "playAudioFrame" -> {
-          playAudioFrame(call.argument<ByteArray>("payload"), result)
+          playAudioFrame(
+            call.argument<ByteArray>("payload"),
+            call.argument<Map<String, Any?>>("spec"),
+            result,
+          )
         }
         "stopSpeakerPlayback" -> {
           stopSpeakerPlayback()
@@ -557,9 +596,12 @@ class MainActivity : FlutterActivity() {
 
   private fun unsupported(message: String) = failed("unsupported", message)
 
-  /// 启动外置麦克风采集：44.1kHz 单声道 16-bit PCM，循环读块经
-  /// `onAudioFrame` 回传 Dart 码流通道。缺录音授权或初始化失败返回失败回执，不假成功。
-  private fun startMicCapture(result: MethodChannel.Result) {
+  /// 启动外置麦克风采集：按 Dart 协商规格（缺省 44.1kHz 单声道 16-bit）循环读块，
+  /// 经 `onAudioFrame` 回传 Dart 码流通道。缺录音授权或初始化失败返回失败回执，不假成功。
+  private fun startMicCapture(
+    result: MethodChannel.Result,
+    specArgs: Map<String, Any?>?,
+  ) {
     if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
         PackageManager.PERMISSION_GRANTED) {
       result.success(unsupported("缺少录音权限，无法采集麦克风"))
@@ -570,9 +612,10 @@ class MainActivity : FlutterActivity() {
       return
     }
 
-    val sampleRate = 44100
-    val channelConfig = AudioFormat.CHANNEL_IN_MONO
-    val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+    val spec = parseAudioSpec(specArgs)
+    val sampleRate = spec.sampleRate
+    val channelConfig = spec.channelIn
+    val audioFormat = spec.encoding
     val minBuffer = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
     val bufferSize = maxOf(minBuffer, sampleRate / 10)
 
@@ -620,15 +663,16 @@ class MainActivity : FlutterActivity() {
     micRecord = null
   }
 
-  /// 惰性创建扬声器 AudioTrack：44.1kHz 单声道 16-bit PCM。
+  /// 惰性创建扬声器 AudioTrack：按协商规格（缺省 44.1kHz 单声道 16-bit）配置。
   /// 初始化失败释放半成品并返回 null，由调用方回执 unsupported，不假播放。
   private fun ensureSpeakerTrack(): AudioTrack? {
     speakerTrack?.let { return it }
-    val sampleRate = 44100
+    val spec = speakerSpec
+    val sampleRate = spec.sampleRate
     val minBuffer = AudioTrack.getMinBufferSize(
       sampleRate,
-      AudioFormat.CHANNEL_OUT_MONO,
-      AudioFormat.ENCODING_PCM_16BIT,
+      spec.channelOut,
+      spec.encoding,
     )
     val track = try {
       AudioTrack.Builder()
@@ -641,8 +685,8 @@ class MainActivity : FlutterActivity() {
         .setAudioFormat(
           AudioFormat.Builder()
             .setSampleRate(sampleRate)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(spec.channelOut)
+            .setEncoding(spec.encoding)
             .build(),
         )
         .setBufferSizeInBytes(maxOf(minBuffer, sampleRate / 10))
@@ -660,12 +704,17 @@ class MainActivity : FlutterActivity() {
   }
 
   /// 回放一帧对端 PCM 块：写入 AudioTrack 外放。空块静默丢弃；
-  /// 轨道初始化失败回执 unsupported。采样规格暂固定，spec 待编码落地后对齐。
-  private fun playAudioFrame(payload: ByteArray?, result: MethodChannel.Result) {
+  /// 轨道初始化失败回执 unsupported。首帧 spec 决定轨道规格，中途变更不重建。
+  private fun playAudioFrame(
+    payload: ByteArray?,
+    specArgs: Map<String, Any?>?,
+    result: MethodChannel.Result,
+  ) {
     if (payload == null || payload.isEmpty()) {
       result.success(true)
       return
     }
+    if (specArgs != null) speakerSpec = parseAudioSpec(specArgs)
     val track = ensureSpeakerTrack()
     if (track == null) {
       result.success(unsupported("扬声器初始化失败：设备可能被占用或受限"))
