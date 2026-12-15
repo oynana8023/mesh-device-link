@@ -484,7 +484,7 @@
 | G-04 | 原生采集真机回包是否非空 | 取决于桥接是否生效，云端无法交叉编译运行 | 双端概览指标/进程截图 |
 | G-05 | Windows 工具链真机读数 | Linux 不能编译 Windows exe | Windows 真机运行读数 |
 | G-06 | NAT/AP 隔离网络下的入站可达性 | 模拟器/隔离网络常拦入站 | 真机网络实测 |
-| G-07 | 音频双向真机出声/延迟/断续/原生资源释放 | 云端不能跑 `AudioRecord`/`AudioTrack`/WASAPI，编码仅 PCM16、抖动缓冲在原生侧 | 双端真机音频联调记录与内存/句柄读数 |
+| G-07 | 音频双向真机出声/延迟/断续/原生资源释放 | 云端不能跑 `AudioRecord`/`AudioTrack`/WASAPI，编码仅 PCM16、抖动缓冲在原生侧 | 双端真机音频联调记录与内存/句柄读数；上机勾选表见 `docs/21-m-b-audio-real-device-checklist.md` |
 | G-08 | 视频/副屏双端真机出画、坐标映射与原生采集/渲染释放 | 云端不能跑 Camera2/MediaProjection/Desktop Duplication 与解码渲染，H.264/H.265 未落地 | Android 真机 + Windows 双端视频联调记录与画面/句柄读数 |
 
 ## 9. 与优化流程阶段映射
