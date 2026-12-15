@@ -676,6 +676,12 @@
 
 ### 13.ad Windows 被控触摸板鼠标注入（P18）
 
+**P18 出包（commit d9fdffb，CI 三绿；首轮 build-desktop C2039 字段名 `dwTime` 已修复）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/lv86dyziYH
+- armeabi-v7a：https://aka.doubaocdn.com/s/1fsLIX5qhX
+- x86_64：https://aka.doubaocdn.com/s/zYcmLHfVzD
+- Windows：https://aka.doubaocdn.com/s/Uu1QXkNTxw
+
 **背景**：触摸板命令枚举、权限映射、Dart 参数校验、UI 发送参数早已就绪，缺 Windows 原生执行器。手机控电脑方向：手机触摸板 → 电脑鼠标。
 
 **本轮落地（Windows C++ 侧车 `mesh_platform_handler.cpp`）**：
