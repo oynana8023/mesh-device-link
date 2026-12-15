@@ -7,6 +7,11 @@
 #include <wbemidl.h>
 #include <comdef.h>
 #include <oleauto.h>
+#include <physicalmonitorenumerationapi.h>
+#include <lowlevelmonitorconfigurationapi.h>
+
+#include <string>
+#include <vector>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -159,9 +164,9 @@ bool SetMasterVolume(double scalar, std::string& message) {
   return true;
 }
 
-// 屏幕亮度调节：经 root\wmi 的 WmiMonitorBrightnessMethods 设亮度（0..100）。
-// 台式机 / 外接显示器常不暴露该 WMI 接口，此时返回 false，上层回 unsupported。
-bool SetScreenBrightness(int percent, std::string& message) {
+// 内置面板亮度：经 root\wmi 的 WmiMonitorBrightnessMethods 遍历所有监视器实例设亮度（0..100）。
+// 笔记本内置面板走此路径；外接显示器通常不暴露该 WMI 接口，由下方 DDC/CI 兜底。
+bool SetBrightnessWmi(int percent, std::string& message) {
   IWbemLocator* locator = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
                                 IID_IWbemLocator,
@@ -180,8 +185,8 @@ bool SetScreenBrightness(int percent, std::string& message) {
     return false;
   }
   CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
-                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
-                    EOAC_NONE);
+                     RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                     EOAC_NONE);
 
   IEnumWbemClassObject* enumerator = nullptr;
   hr = services->ExecQuery(
@@ -194,62 +199,104 @@ bool SetScreenBrightness(int percent, std::string& message) {
     return false;
   }
 
+  bool applied = false;
+  std::string lastError = "本机显示器不支持软件亮度调节";
   IWbemClassObject* methods = nullptr;
   ULONG returned = 0;
-  enumerator->Next(WBEM_INFINITE, 1, &methods, &returned);
-  enumerator->Release();
-  if (returned == 0 || methods == nullptr) {
-    services->Release();
-    locator->Release();
-    message = "本机显示器不支持软件亮度调节";
-    return false;
-  }
+  while (enumerator->Next(WBEM_INFINITE, 1, &methods, &returned) ==
+             WBEM_S_NO_ERROR &&
+         returned > 0 && methods != nullptr) {
+    VARIANT rel_path;
+    VariantInit(&rel_path);
+    methods->Get(_bstr_t(L"__RELPATH"), 0, &rel_path, nullptr, nullptr);
+    _bstr_t rel_path_str(rel_path.bstrVal != nullptr ? rel_path.bstrVal : L"");
+    VariantClear(&rel_path);
 
-  // 取实例相对路径，供 ExecMethod 在该实例上调用方法。
-  VARIANT rel_path;
-  VariantInit(&rel_path);
-  methods->Get(_bstr_t(L"__RELPATH"), 0, &rel_path, nullptr, nullptr);
-  _bstr_t rel_path_str(rel_path.bstrVal != nullptr ? rel_path.bstrVal : L"");
-  VariantClear(&rel_path);
+    IWbemClassObject* in_params = nullptr;
+    methods->GetMethod(_bstr_t(L"WmiSetBrightness"), 0, &in_params, nullptr);
+    if (in_params != nullptr) {
+      VARIANT var_timeout;
+      VariantInit(&var_timeout);
+      var_timeout.vt = VT_I4;
+      var_timeout.lVal = 1;
+      in_params->Put(_bstr_t(L"Timeout"), 0, &var_timeout, 0);
 
-  IWbemClassObject* in_params = nullptr;
-  methods->GetMethod(_bstr_t(L"WmiSetBrightness"), 0, &in_params, nullptr);
-  if (in_params == nullptr) {
+      VARIANT var_brightness;
+      VariantInit(&var_brightness);
+      var_brightness.vt = VT_UI1;
+      var_brightness.bVal = static_cast<unsigned char>(percent);
+      in_params->Put(_bstr_t(L"Brightness"), 0, &var_brightness, 0);
+
+      IWbemClassObject* out_params = nullptr;
+      hr = services->ExecMethod(rel_path_str, _bstr_t(L"WmiSetBrightness"), 0,
+                                nullptr, in_params, &out_params, nullptr);
+      VariantClear(&var_timeout);
+      VariantClear(&var_brightness);
+      in_params->Release();
+      if (out_params != nullptr) out_params->Release();
+      if (SUCCEEDED(hr)) {
+        applied = true;
+      } else {
+        lastError = "设置屏幕亮度失败";
+      }
+    }
     methods->Release();
-    services->Release();
-    locator->Release();
-    message = "亮度调节方法不可用";
-    return false;
+    methods = nullptr;
   }
-
-  VARIANT var_timeout;
-  VariantInit(&var_timeout);
-  var_timeout.vt = VT_I4;
-  var_timeout.lVal = 1;
-  in_params->Put(_bstr_t(L"Timeout"), 0, &var_timeout, 0);
-
-  VARIANT var_brightness;
-  VariantInit(&var_brightness);
-  var_brightness.vt = VT_UI1;
-  var_brightness.bVal = static_cast<unsigned char>(percent);
-  in_params->Put(_bstr_t(L"Brightness"), 0, &var_brightness, 0);
-
-  IWbemClassObject* out_params = nullptr;
-  hr = services->ExecMethod(rel_path_str, _bstr_t(L"WmiSetBrightness"), 0,
-                            nullptr, in_params, &out_params, nullptr);
-  VariantClear(&var_timeout);
-  VariantClear(&var_brightness);
-  in_params->Release();
-  methods->Release();
-  if (out_params != nullptr) out_params->Release();
+  enumerator->Release();
   services->Release();
   locator->Release();
 
-  if (FAILED(hr)) {
-    message = "设置屏幕亮度失败";
-    return false;
+  if (applied) return true;
+  message = lastError;
+  return false;
+}
+
+// DDC/CI（VESA MCCS over I2C）兜底：外接便携屏 / 扩展屏经物理显示器句柄写亮度 VCP 0x10。
+struct DdcBrightnessCtx {
+  int percent;
+  bool applied = false;
+  bool touchedMonitor = false;
+};
+
+BOOL CALLBACK DdcMonitorProc(HMONITOR hMonitor, HDC /*hdc*/, LPRECT /*rect*/,
+                             LPARAM dwData) {
+  auto* ctx = reinterpret_cast<DdcBrightnessCtx*>(dwData);
+  DWORD count = 0;
+  if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMonitor, &count) || count == 0) {
+    return TRUE;
   }
-  return true;
+  std::vector<PHYSICAL_MONITOR> monitors(count);
+  if (!GetPhysicalMonitorsFromHMONITOR(hMonitor, count, monitors.data())) {
+    return TRUE;
+  }
+  ctx->touchedMonitor = true;
+  for (DWORD i = 0; i < count; ++i) {
+    if (SetVCPFeature(monitors[i].hMonitor, 0x10,
+                      static_cast<DWORD>(ctx->percent))) {
+      ctx->applied = true;
+    }
+  }
+  DestroyPhysicalMonitors(count, monitors.data());
+  return TRUE;
+}
+
+bool SetBrightnessDdcCi(int percent, std::string& message) {
+  DdcBrightnessCtx ctx;
+  ctx.percent = percent;
+  EnumDisplayMonitors(nullptr, nullptr, DdcMonitorProc,
+                       reinterpret_cast<LPARAM>(&ctx));
+  if (ctx.applied) return true;
+  message = ctx.touchedMonitor
+                ? "外接屏 DDC/CI 未开启或不响应亮度指令"
+                : "未枚举到可控制的物理显示器";
+  return false;
+}
+
+// 屏幕亮度：先试内置面板 WMI；外接屏走 DDC/CI 兜底；两者都不支持时回 unsupported。
+bool SetScreenBrightness(int percent, std::string& message) {
+  if (SetBrightnessWmi(percent, message)) return true;
+  return SetBrightnessDdcCi(percent, message);
 }
 
 }  // namespace

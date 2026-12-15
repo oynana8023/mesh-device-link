@@ -649,3 +649,21 @@
 - x86_64：https://aka.doubaocdn.com/s/EXZS2480Uv
 - Windows：https://aka.doubaocdn.com/s/TfIPtkUaUD
 
+### 13.ac 外接屏亮度 DDC/CI 兜底（P17）
+
+**真机回执（aac3fea 包）**：音量调节成功（P16 int32_t 修复生效）；亮度两次失败 `unsupported · 亮度 WMI 查询失败`。用户为外接扩展屏，且屏本身支持亮度调节。
+
+**根因**：原亮度仅走 WMI `WmiMonitorBrightnessMethods`，该接口只覆盖笔记本内置面板；外接便携屏 / 扩展屏一般不暴露 WMI 亮度方法，且原实现只取第一个监视器实例。
+
+**本轮落地（Windows C++ 侧车）**：
+- WMI 路径改为遍历全部监视器实例（不再只取第一个）；内置面板仍优先走 WMI。
+- WMI 不可用时追加 DDC/CI 兜底：`EnumDisplayMonitors` → `GetPhysicalMonitorsFromHMONITOR` 枚举物理显示器 → `SetVCPFeature(handle, 0x10 /*Brightness*/, percent)`（VESA MCCS over I2C，dxva2.dll）；任一物理显示器写入成功即回执成功。
+- 链接 `dxva2.lib`；头 `physicalmonitorenumerationapi.h` / `lowlevelmonitorconfigurationapi.h`。
+- 兜底失败区分文案：枚举到显示器但 DDC 不响应 → "外接屏 DDC/CI 未开启或不响应亮度指令"；未枚举到物理显示器 → "未枚举到可控制的物理显示器"。
+
+**边界 / 待真机验证**：
+- DDC/CI 需在显示器 OSD 菜单中开启；部分便携屏 / Type-C 转接不暴露 I2C 通道，仍可能不响应。
+- 外设五角色（摄像头 / 麦克风 / 喇叭 / 收音机 / 副屏）两侧 `peripheralRoles` 仍为空，采集 / 回放 / 虚拟设备管线属 M-B / M-C 原生落地；卡片按口径禁用、文案"该外设管线尚未接通"，不造假可用。
+
+**待真机验证**：外接屏 DDC/CI 路径亮度是否生效；内置面板 WMI 路径未回归。
+
