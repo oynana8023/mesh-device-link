@@ -718,7 +718,13 @@
 - 仓库装配 `_ensureMediaChannel(controller)`：按对端直连地址解析 host；谁主动连出复用信令字典序判定（设备 ID 较小一方连出，与 `maybeConnectDirect` 一致）；角色 → 信封类型（摄像头/副屏走 video，麦克风/喇叭/收音机走 audio）；编码取协商规格。建链异常落会话 error 态，不抛未捕获错误。`startPeripheral` 成功激活后、入站 `acceptInboundPeripheral` 同意后分别装配通道并 `attachStreamChannel`。
 - 仅中继可达（无直连地址）时不建媒体 TCP 通道，静默跳过；不在信令链路上伪造媒体入口。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117（+3 通道往返测试）、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed。
+**验证基线**：五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117（+3 通道往返测试）、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed。commit `dea8092`，CI analyze / build-android / build-desktop 三流水线 success。
+
+**出包（0.3.0，CI 三绿）**：
+- arm64-v8a：https://aka.doubaocdn.com/s/oQZHitXx1u
+- armeabi-v7a：https://aka.doubaocdn.com/s/YLeUm9UdLR
+- x86_64：https://aka.doubaocdn.com/s/VXmImma397
+- Windows：https://aka.doubaocdn.com/s/gsIoqqos5N
 
 **边界 / 待办（#303/#304 及后续）**：
 - 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023；mic + camera 并发的 server 多路分派随原生采集落地阶段补齐。
