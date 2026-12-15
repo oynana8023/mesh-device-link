@@ -3,8 +3,11 @@
 #include <flutter/flutter_engine.h>
 #include <flutter/method_channel.h>
 #include <audioclient.h>
+#include <audiocaptureclient.h>
+#include <atomic>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 /// Windows 原生侧车：经 MethodChannel 与 Dart 侧互通。
 ///
@@ -34,6 +37,15 @@ class MeshPlatformHandler {
   WAVEFORMATEX* audio_format_ = nullptr;
   bool audio_ready_ = false;
 
+  // WASAPI loopback 采集：采集默认渲染端点的回环声（系统回放声），后台线程
+  // 读包经 `onAudioFrame` 回传 Dart；与回放资源独立管理，互不释放。
+  std::mutex capture_mutex_;
+  std::thread capture_thread_;
+  std::atomic<bool> capture_running_{false};
+  IAudioClient* capture_client_ = nullptr;
+  IAudioCaptureClient* audio_capture_ = nullptr;
+  WAVEFORMATEX* capture_format_ = nullptr;
+
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -48,4 +60,11 @@ class MeshPlatformHandler {
                       std::string& message);
   // 释放 WASAPI 渲染资源；重复调用安全。
   void ReleaseAudioRenderer();
+
+  // 启动 loopback 采集线程；失败回填 message 并返回 false。
+  bool StartAudioCapture(std::string& message);
+  // 停止采集线程并释放采集资源；重复调用安全。
+  void StopAudioCapture();
+  // 采集线程主循环：读包 → 组 PCM 字节列表 → 经 onAudioFrame 回传 Dart。
+  void CaptureLoop();
 };

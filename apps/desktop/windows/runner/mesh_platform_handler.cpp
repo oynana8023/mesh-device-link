@@ -540,6 +540,145 @@ void MeshPlatformHandler::ReleaseAudioRenderer() {
   audio_ready_ = false;
 }
 
+bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
+  std::lock_guard<std::mutex> lock(capture_mutex_);
+  if (capture_running_) return true;
+
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    message = "枚举音频端点失败（COM 不可用）";
+    return false;
+  }
+
+  // loopback 采集默认渲染端点的回环声（系统正在播放的声音）。
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  if (FAILED(hr)) {
+    enumerator->Release();
+    message = "无默认音频渲染端点";
+    return false;
+  }
+
+  IAudioClient* client = nullptr;
+  hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&client));
+  device->Release();
+  if (FAILED(hr)) {
+    enumerator->Release();
+    message = "激活采集音频客户端失败";
+    return false;
+  }
+
+  WAVEFORMATEX* format = nullptr;
+  hr = client->GetMixFormat(&format);
+  if (FAILED(hr)) {
+    client->Release();
+    enumerator->Release();
+    message = "取采集音频混音格式失败";
+    return false;
+  }
+
+  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                           AUDCLNT_STREAMFLAGS_LOOPBACK, 0, 0, format, nullptr);
+  if (FAILED(hr)) {
+    CoTaskMemFree(format);
+    client->Release();
+    enumerator->Release();
+    message = "初始化采集音频客户端失败";
+    return false;
+  }
+
+  IAudioCaptureClient* capture = nullptr;
+  hr = client->GetService(__uuidof(IAudioCaptureClient),
+                          reinterpret_cast<void**>(&capture));
+  if (FAILED(hr)) {
+    CoTaskMemFree(format);
+    client->Release();
+    enumerator->Release();
+    message = "取采集客户端失败";
+    return false;
+  }
+
+  capture_client_ = client;
+  audio_capture_ = capture;
+  capture_format_ = format;
+
+  // 启动采集数据流；loopback 不 Start 则收不到数据包。
+  hr = client->Start();
+  if (FAILED(hr)) {
+    capture->Release();
+    CoTaskMemFree(format);
+    client->Release();
+    enumerator->Release();
+    message = "启动采集数据流失败";
+    return false;
+  }
+
+  capture_running_ = true;
+  enumerator->Release();
+
+  capture_thread_ = std::thread([this] { CaptureLoop(); });
+  return true;
+}
+
+void MeshPlatformHandler::CaptureLoop() {
+  while (capture_running_) {
+    UINT32 packet_frames = 0;
+    HRESULT hr = audio_capture_->GetNextPacketSize(&packet_frames);
+    if (FAILED(hr)) break;
+    if (packet_frames == 0) {
+      Sleep(5);
+      continue;
+    }
+
+    BYTE* buffer = nullptr;
+    UINT32 frames_available = 0;
+    DWORD flags = 0;
+    hr = audio_capture_->GetBuffer(&buffer, &frames_available, &flags,
+                                   nullptr, nullptr);
+    if (FAILED(hr)) break;
+
+    if (frames_available > 0 && buffer != nullptr &&
+        (flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0) {
+      const int block_align = capture_format_->nBlockAlign;
+      const size_t bytes =
+          static_cast<size_t>(frames_available) * static_cast<size_t>(block_align);
+      flutter::EncodableList chunk;
+      chunk.reserve(bytes);
+      for (size_t i = 0; i < bytes; ++i) {
+        chunk.push_back(
+            flutter::EncodableValue(static_cast<int32_t>(buffer[i])));
+      }
+      channel_->InvokeMethod(
+          "onAudioFrame",
+          std::make_unique<flutter::EncodableValue>(std::move(chunk)));
+    }
+    audio_capture_->ReleaseBuffer(frames_available);
+  }
+}
+
+void MeshPlatformHandler::StopAudioCapture() {
+  capture_running_ = false;
+  if (capture_thread_.joinable()) capture_thread_.join();
+
+  std::lock_guard<std::mutex> lock(capture_mutex_);
+  if (audio_capture_ != nullptr) {
+    audio_capture_->Release();
+    audio_capture_ = nullptr;
+  }
+  if (capture_client_ != nullptr) {
+    capture_client_->Release();
+    capture_client_ = nullptr;
+  }
+  if (capture_format_ != nullptr) {
+    CoTaskMemFree(capture_format_);
+    capture_format_ = nullptr;
+  }
+}
+
 MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
   channel_ = std::make_unique<flutter::MethodChannel<>>(
       engine->messenger(), "com.devicemesh/control",
@@ -553,7 +692,10 @@ MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
       });
 }
 
-MeshPlatformHandler::~MeshPlatformHandler() { ReleaseAudioRenderer(); }
+MeshPlatformHandler::~MeshPlatformHandler() {
+  StopAudioCapture();
+  ReleaseAudioRenderer();
+}
 
 void MeshPlatformHandler::HandleMethodCall(
     const flutter::MethodCall<flutter::EncodableValue>& call,
@@ -590,16 +732,19 @@ void MeshPlatformHandler::HandleMethodCall(
   }
   if (method == "startSystemAudioCapture" || method == "stopSystemAudioCapture" ||
       method == "startMicCapture" || method == "stopMicCapture") {
-    // 电脑侧声音采集（WASAPI loopback / 默认录音端点）采集管线未落地前
-    // 启动回 unsupported，停止无资源可释放即成功。不伪造可运行采集。
+    // WASAPI loopback 采集系统回放声，后台线程读包经 onAudioFrame 回传 Dart；
+    // 启动失败回执 unsupported，不伪造可运行采集。
     const bool starting = method == "startSystemAudioCapture" || method == "startMicCapture";
     if (starting) {
+      std::string message;
+      bool ok = StartAudioCapture(message);
       result->Success(flutter::EncodableMap{
-          {"success", false},
-          {"errorCode", "unsupported"},
-          {"message", "Windows 音频采集尚未接入（WASAPI loopback 待落地）"},
+          {"success", ok},
+          {"errorCode", ok ? "" : "unsupported"},
+          {"message", ok ? "音频采集已启动" : message},
       });
     } else {
+      StopAudioCapture();
       result->Success(flutter::EncodableMap{{"success", true}});
     }
     return;
