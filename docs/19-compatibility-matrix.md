@@ -18,7 +18,7 @@
 | 平台 | runner / 工程 | 支持状态 | 系统版本基线 | 说明与限制 | 验证状态 |
 |---|---|---|---|---|---|
 | Android（mobile） | `apps/mobile/`（`android/` runner） | 支持 | `minSdk` / `targetSdk` 跟随 Flutter 3.50.2 默认（`flutter.minSdkVersion` / `flutter.targetSdkVersion`），具体 API 等级以 CI 产物与真机清单为准 | 落地命令目录 9 项（见 §5）；外设采集/回放真机回包待确认 | 静态审查；版本与真机读数 **待真机确认** |
-| Windows（desktop） | `apps/desktop/`（仅 `windows/` runner） | 支持（命令目录为空） | 跟随 Flutter Windows 默认目标 | 桌面命令分发当前全回 `unsupported`；未提供 Win32 命令映射；读数需 Windows 真机 | 静态审查；真机读数 **待真机确认** |
+| Windows（desktop） | `apps/desktop/`（仅 `windows/` runner） | 支持（已落地音量/亮度/媒体五键/指针四件） | 跟随 Flutter Windows 默认目标 | 已落地目录 11 项（见 §5）；其余 Win32 会话命令映射未落地，回 unsupported；读数需 Windows 真机 | 静态审查；真机读数 **待真机确认** |
 | macOS | 无 `macos/` runner | 不支持 | — | 未建工程与原生集成 | 静态审查 |
 | Linux | 无 `linux/` runner | 不支持 | — | 未建工程与原生集成 | 静态审查 |
 | iOS | 无 `ios/` runner | 不支持 | — | 未建工程与原生集成 | 静态审查 |
@@ -62,16 +62,20 @@
 
 | 命令类别 | Android（mobile） | Windows（desktop） |
 |---|---|---|
-| 音量调节 `volumeSet` | 已落地目录 | 未落地 |
-| 屏幕亮度 `displayBrightnessSet` | 已落地目录 | 未落地 |
-| 手电筒 `flashlightToggle` | 已落地目录 | 未落地 |
+| 音量调节 `volumeSet` | 已落地目录 | 已落地（Core Audio 端点主音量） |
+| 屏幕亮度 `displayBrightnessSet` | 已落地目录 | 已落地（WMI 内置面板 + DDC/CI 外接屏兜底） |
+| 手电筒 `flashlightToggle` | 已落地目录 | 未落地（PC 无闪光灯） |
 | 响铃 `ringPhone` | 已落地目录 | 未落地 |
-| 媒体上一曲 `mediaPrevious` | 已落地目录 | 未落地 |
-| 媒体下一曲 `mediaNext` | 已落地目录 | 未落地 |
-| 媒体播放/暂停 `mediaPlayPause` | 已落地目录 | 未落地 |
-| 媒体停止 `mediaStop` | 已落地目录 | 未落地 |
-| 静音切换 `mediaMuteToggle` | 已落地目录 | 未落地 |
-| 桌面侧车命令映射 | — | 空集合（全回 unsupported） |
+| 媒体上一曲 `mediaPrevious` | 已落地目录 | 已落地（WM_APPCOMMAND 广播前台媒体会话） |
+| 媒体下一曲 `mediaNext` | 已落地目录 | 已落地（WM_APPCOMMAND） |
+| 媒体播放/暂停 `mediaPlayPause` | 已落地目录 | 已落地（WM_APPCOMMAND） |
+| 媒体停止 `mediaStop` | 已落地目录 | 已落地（WM_APPCOMMAND） |
+| 静音切换 `mediaMuteToggle` | 已落地目录 | 已落地（WM_APPCOMMAND） |
+| 指针移动 `pointerMove` | 未落地 | 已落地（SendInput / SetCursorPos 相对位移） |
+| 指针点击 `pointerTap` | 未落地 | 已落地（SendInput 鼠标注入） |
+| 指针滚动 `pointerScroll` | 未落地 | 已落地（SendInput 滚轮注入） |
+| 指针拖拽 `pointerDrag` | 未落地 | 已落地（SendInput 按键按住 / 释放） |
+| 桌面其余 Win32 会话命令 | — | 空集合（全回 unsupported） |
 
 **编码兜底目录**：音频 `pcm16`；视频 `rawYuv`。压缩编码（Opus/AAC、H.264/H.265）未落地。
 
