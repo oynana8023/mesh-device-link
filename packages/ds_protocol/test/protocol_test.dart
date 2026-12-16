@@ -413,6 +413,25 @@ void main() {
       expect(
           DeviceCommand.values.map((e) => e.name), isNot(contains('shutdown')));
     });
+
+    test('默认基础档未授予对应权限时，全部控制命令均被拒绝', () {
+      final grants = PermissionSet.defaults(); // 仅 viewTelemetry
+      for (final command in DeviceCommand.values) {
+        expect(grants.canRun(command), false, reason: '基础档不应放行 $command');
+      }
+    });
+
+    test('命令权限映射缺失时拒绝放行，不回落基础权限', () {
+      final grants = PermissionSet.defaults();
+      // 判定口径：映射表查不到权限位的命令一律视为无权限；
+      // 全枚举映射完整性由 validatePlatformCatalog 与首条用例锁定。
+      final unregistered = DeviceCommand.values
+          .where((c) => !commandPermission.containsKey(c))
+          .toList();
+      for (final command in unregistered) {
+        expect(grants.canRun(command), false, reason: '$command 未登记映射，应默认拒绝');
+      }
+    });
   });
 
   group('配对码', () {

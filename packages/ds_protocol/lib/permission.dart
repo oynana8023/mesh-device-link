@@ -204,8 +204,14 @@ class PermissionSet {
   bool contains(Permission permission) => _permissions.contains(permission);
 
   /// 该命令是否在当前权限允许范围内。
-  bool canRun(DeviceCommand command) =>
-      contains(commandPermission[command] ?? Permission.viewTelemetry);
+  ///
+  /// 命令未登记权限映射时默认拒绝（返回 false），不回落基础权限放行，
+  /// 避免新增命令漏配映射后被穿透授权。
+  bool canRun(DeviceCommand command) {
+    final permission = commandPermission[command];
+    if (permission == null) return false;
+    return contains(permission);
+  }
 
   PermissionSet grant(Permission permission) =>
       PermissionSet._({..._permissions, permission});

@@ -34,6 +34,8 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_INBOX = 200;
 /** 设备 ID / 收发方标识最大长度，防止 Map key 异常膨胀。 */
 const MAX_ID_LENGTH = 128;
+/** info 内单个字符串值最大长度，防止超长串在 peers 间重复分发。 */
+const MAX_INFO_VALUE_LENGTH = 128;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
 const MAX_PEERS = Number(process.env.RELAY_MAX_PEERS || 256);
 /** 速率限流：固定窗口内每来源最大请求数；可由 RELAY_RATE_LIMIT 覆盖。 */
@@ -119,9 +121,21 @@ function validId(value) {
   );
 }
 
-/** 规范化设备 info：仅接受普通对象，其余类型回落空对象。 */
+/**
+ * 规范化设备 info：仅接受普通对象；逐字段收敛为标量（字符串 / 数字 / 布尔），
+ * 对象 / 数组 / null 丢弃，字符串截断到长度上限，避免嵌套脏对象在 peers 间膨胀分发。
+ */
 function normalizeInfo(info) {
-  return info && typeof info === 'object' && !Array.isArray(info) ? info : {};
+  if (!info || typeof info !== 'object' || Array.isArray(info)) return {};
+  const out = {};
+  for (const [key, value] of Object.entries(info)) {
+    if (typeof value === 'string') {
+      out[key] = value.slice(0, MAX_INFO_VALUE_LENGTH);
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 /** 常量时间字符串比较，避免 token 比对产生时序侧信道。 */

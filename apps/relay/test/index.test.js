@@ -156,6 +156,32 @@ test('info 非普通对象时回落空对象，不保留脏类型', async () => 
   });
 });
 
+test('info 仅保留标量字段，嵌套对象/数组丢弃，超长串截断', async () => {
+  await withServer(async (base) => {
+    const long = 'x'.repeat(200);
+    await post(base, '/register', {
+      deviceId: 'dev-c',
+      info: {
+        name: 'C',
+        online: true,
+        score: 7,
+        nested: { a: 1 },
+        tags: ['a', 'b'],
+        note: long,
+      },
+    });
+    await post(base, '/register', { deviceId: 'dev-d' });
+    const peers = await get(base, '/peers?deviceId=dev-d');
+    const entry = peers.json.peers.find((p) => p.deviceId === 'dev-c');
+    assert.deepEqual(entry.info, {
+      name: 'C',
+      online: true,
+      score: 7,
+      note: 'x'.repeat(128),
+    });
+  });
+});
+
 test('消息投入对端收件箱，拉取后取走，身份与载荷回写', async () => {
   await withServer(async (base) => {
     await post(base, '/register', { deviceId: 'dev-a' });

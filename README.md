@@ -102,6 +102,14 @@ cd apps/relay && npm test
 | [12 · 用户诉求与功能延伸](docs/12-user-needs-and-extension.md) | 远控/监控/协同调研、能力边界与 P0/P1/P2 延伸 |
 | [13 · 双端横竖屏响应式](docs/13-responsive-ui.md) | 平台×方向×宽度断点矩阵、导航与看板布局规则 |
 | [14 · 真实数据源接入](docs/14-real-data-integration.md) | 假数据清理、本机采集与中继接入、后端待补清单与真实性缺口 |
+| [15 · 外设串流落地计划](docs/15-peripheral-rollout-plan.md) | 音视频外设端到端阶段分解、环境约束与里程碑顺序 |
+| [16 · 全面体检报告](docs/16-health-checkup.md) | 静态审查 + 已运行验证的健康度诊断 |
+| [17 · 优化路线实施流程](docs/17-optimization-workflow.md) | 开发 / 测试执行清单与迭代口径 |
+| [18 · 未落地任务台账](docs/18-unfinished-tasks-breakdown.md) | 缺口逐条拆解、子步骤、阻塞标注与迭代记录 |
+| [19 · 兼容性矩阵](docs/19-compatibility-matrix.md) | 平台 / 网络 / 显示 / 能力落地对照 |
+| [20 · M-A 控制链路真机清单](docs/20-m-a-real-device-checklist.md) | 控制链路上机勾选表与回传材料口径 |
+| [21 · M-B 音频真机清单](docs/21-m-b-audio-real-device-checklist.md) | 音频双向联调上机勾选表 |
+| [22 · 阻塞项联网调研参考](docs/22-blocked-references.md) | 官方 API / 开源项目对照、采集渲染与加密选型路线 |
 
 ## 红线（架构层强制）
 

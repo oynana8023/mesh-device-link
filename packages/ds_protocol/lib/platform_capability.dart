@@ -85,5 +85,13 @@ List<String> validatePlatformCatalog() {
     }
   }
 
+  // 全枚举命令均须登记权限映射；漏配的命令在执行侧会被默认拒绝，
+  // 此处提前在静态校验阶段暴露，避免新增命令遗忘授权口径。
+  for (final command in DeviceCommand.values) {
+    if (!commandPermission.containsKey(command)) {
+      errors.add('命令 ${command.name} 缺少权限映射');
+    }
+  }
+
   return errors;
 }
