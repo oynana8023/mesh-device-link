@@ -776,9 +776,17 @@ class MainActivity : FlutterActivity() {
       return
     }
     cameraCapturing = true
-    // TODO(真机): Camera2 启动 HandlerThread → openCamera → ImageReader
-    // (YUV_420_888) 建 CaptureSession → setRepeatingRequest 取预览帧，编码后
-    // 经 onVideoFrame 上行；云端无法验证相机管线，暂不打开相机设备。
+    // TODO(真机): Camera2 采集管线，按官方流程落地——
+    // 1. 建 HandlerThread 并 Looper，作为相机回调与帧读取线程；
+    // 2. ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 3)，
+    //    setOnImageAvailableListener 内 acquireLatestImage() 后必须 close()；
+    // 3. cameraManager.openCamera(cameraId, stateCallback, handler) 拿到
+    //    CameraDevice，device.createCaptureSession(surfaces) 建会话；
+    // 4. 以 TEMPLATE_PREVIEW 建 CaptureRequest 并 addTarget(imageReader.surface)，
+    //    session.setRepeatingRequest(...) 取预览帧；
+    // 5. YUV 帧经编码器（H.264/H.265）封装后经 onVideoFrame 上行；
+    // 6. stopCameraCapture / 会话销毁时 closeImageReader、session、device 与线程。
+    // 云端无法验证相机管线，暂不打开相机设备，回 unsupported。
     result.success(unsupported("摄像头预览采集尚未接入（Camera2 管线待落地）；${describeCameras()}"))
   }
 
@@ -801,8 +809,17 @@ class MainActivity : FlutterActivity() {
   /// 真机落地，当前回 unsupported，不伪造可运行采集。
   private fun startScreenCapture(result: MethodChannel.Result) {
     screenCapturing = true
-    // TODO(真机): MediaProjection 授权弹窗 + VirtualDisplay 取屏幕帧，
-    // 编码后经 onVideoFrame 上行；云端无法验证投影管线，暂回 unsupported。
+    // TODO(真机): MediaProjection 投影管线，按官方流程落地——
+    // 1. MediaProjectionManager.createScreenCaptureIntent() 拉起授权弹窗，
+    //    经 ActivityResultLauncher 回调 RESULT_OK 后 getMediaProjection(
+    //    resultCode, data) 拿到 MediaProjection 令牌；
+    // 2. 注册 MediaProjection.Callback，系统撤销授权 / 停止时释放会话；
+    // 3. ImageReader.newInstance(w, h, YUV_420_888, 3) 取帧 Surface；
+    // 4. projection.createVirtualDisplay("ScreenCapture", w, h, density,
+    //    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)；
+    // 5. 帧经编码器封装后经 onVideoFrame 上行；Android 14+ 需前台服务
+    //    类型 mediaProjection；停止时 release VirtualDisplay / ImageReader / 令牌。
+    // 云端无法验证投影管线，暂回 unsupported。
     result.success(unsupported("屏幕画面采集尚未接入（MediaProjection 管线待落地）"))
   }
 

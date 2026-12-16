@@ -768,6 +768,12 @@ void MeshPlatformHandler::HandleMethodCall(
     }
     return;
   }
+  if (method == "stopSpeakerPlayback") {
+    // 释放 WASAPI 回放客户端；重复调用安全，下一会话惰性重建。
+    ReleaseAudioRenderer();
+    result->Success(flutter::EncodableMap{{"success", true}});
+    return;
+  }
   if (method == "renderVideoFrame") {
     // 对端视频画面解码 / 渲染管线未落地前不显示，返回明确 unsupported，
     // 不伪造渲染成功。视频规格（分辨率 / 帧率 / 编码）由 Dart 会话规范携带。
@@ -780,8 +786,12 @@ void MeshPlatformHandler::HandleMethodCall(
   }
   if (method == "startVideoCapture" || method == "stopVideoCapture" ||
       method == "startCameraCapture" || method == "stopCameraCapture") {
-    // 电脑侧摄像头 / 桌面画面采集（Media Foundation / Desktop Duplication）未落地前
-    // 启动回 unsupported，停止无资源可释放即成功。不伪造可运行采集。
+    // 电脑侧摄像头 / 桌面画面采集未落地前启动回 unsupported，停止无资源可释放
+    // 即成功。不伪造可运行采集。
+    // TODO(真机): 摄像头走 Media Foundation——MFStartup → MFEnumDeviceSources
+    // 取采集源 → IMFMediaSession 建拓扑（sample grabber 或渲染器）→ 异步回调
+    // 取 IMFSample/IMFMediaBuffer 拷像素；停止 Shutdown 释放。桌面捕获见
+    // startScreenCapture 分支的 Desktop Duplication 流程。
     const bool starting = method == "startVideoCapture" || method == "startCameraCapture";
     if (starting) {
       result->Success(flutter::EncodableMap{
@@ -795,8 +805,16 @@ void MeshPlatformHandler::HandleMethodCall(
     return;
   }
   if (method == "startScreenCapture" || method == "stopScreenCapture") {
-    // 副屏投屏源：本机屏幕画面采集（Desktop Duplication）未落地前启动回 unsupported，
-    // 停止无资源可释放即成功。不伪造可运行采集。
+    // 副屏投屏源：本机屏幕画面采集（Desktop Duplication）未落地前启动回
+    // unsupported，停止无资源可释放即成功。不伪造可运行采集。
+    // TODO(真机): Desktop Duplication 管线——
+    // 1. D3D11CreateDevice 建设备，EnumAdapters/EnumOutputs 取目标输出；
+    // 2. output->DuplicateOutput(device, &duplication) 建复制会话；
+    // 3. AcquireNextFrame(timeout, &frameInfo, &desktopResource) 取帧，
+    //    格式恒为 DXGI_FORMAT_B8G8R8A8_UNORM；脏/移动区域用
+    //    GetFrameDirtyRects / GetFrameMoveRects；帧经 staging 纹理拷回 CPU；
+    // 4. 每帧结束 ReleaseFrame；遇 DXGI_ERROR_ACCESS_LOST 释放并重建会话；
+    // 5. 编码后经 onVideoFrame 上行；析构释放 duplication/output/adapter/device。
     if (method == "startScreenCapture") {
       result->Success(flutter::EncodableMap{
           {"success", false},

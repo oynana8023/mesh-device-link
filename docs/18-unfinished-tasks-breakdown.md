@@ -811,4 +811,20 @@
 - T4 相机帧采集 / 编码 / 渲染属 M-C 真机阶段；云端不可验 ImageFormat、尺寸选择与 YUV 编码。
 - 五角色中 `radio`（FM 无通用 Android API）、`extendedScreen`（MediaProjection 授权 + VirtualDisplay）仍为占位，语义待拍板。
 
+### 14. 桌面采集器接线对齐 + 原生回放停止对称 + 侧车 TODO 按官方流程结构化（#316，commit `b6c6306`）
+
+**背景**：按“联网查参考实现补全侧车骨架”，先盘点两端车已落地方法与 Dart 通道契约；云端可编译可验证部分落地，原生未接通管线保持诚实 `unsupported`，不伪造成功回执。
+
+**本轮落地**：
+- **桌面采集器对齐 Android（#316）**：`DesktopSensorCollector` 原先 `collectClipboard` 直接返回 null、`collectBluetooth` 返回空列表、遥测只映射内存两项；cpp 侧车其实已实现 `getClipboard`（CF_UNICODETEXT 文本）与 `getBluetooth`（枚举未接入回空列表），遥测也已回传 `cpu.usage` / `storage.total` / `storage.used` / `battery.level`。补齐 Dart 侧接线：剪贴板 / 蓝牙走对应 MethodChannel 并按条目解析，遥测补 CPU / 存储 / 电量指标映射；通道改为构造可选注入，便于单测。补 5 条采集器单测（遥测映射、剪贴板文本条目、空剪贴板、蓝牙解析与空地址过滤、通道未注册空态兜底）。
+- **Windows 回放停止分支对称（#316）**：Dart sink 扬声器停止调 `stopSpeakerPlayback`，Kotlin 侧已实现；cpp 侧原先只在析构释放 WASAPI 回放客户端，缺该方法分支。补 `stopSpeakerPlayback` 分支复用既有 `ReleaseAudioRenderer()`（加锁、空指针安全、重复调用安全，下一会话惰性重建），消除双端方法名不对称。
+- **原生 TODO 按官方 API 流程结构化（#316）**：联网核对 Android Camera2 / MediaProjection、Windows Desktop Duplication / Media Foundation 官方流程，把两端车原先一行 TODO 扩成带对象生命周期与释放顺序的落地清单（HandlerThread / ImageReader / CaptureSession / setRepeatingRequest；授权令牌 / VirtualDisplay / 回调释放；D3D11 → DuplicateOutput → AcquireNextFrame → ReleaseFrame；MF 拓扑 / sample grabber）。注释改动不引入新 include 或链接依赖。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 74、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；desktop 测试 6（既有 widget 1 + 采集器 5）；format 0 changed。
+
+**边界 / 待办**：
+- 桌面蓝牙枚举仍阻塞在 WinRT / WMI 未接入（`getBluetooth` 回空列表）；桌面通知 / 媒体会话原生侧车尚未实现，采集器保持空态。
+- 摄像头 / 屏幕采集 / 视频解码渲染仍属 M-C 真机阶段；云端 Linux 不可复现 Camera2、MediaProjection、Desktop Duplication、MF 管线，未接通前一律回 `unsupported`。
+- 进程启停 / 会话控制（锁屏 / 注销 / 睡眠 / 重启 / 唤醒）属 `dangerousCommands`，真机验收前不进入落地目录；云端不写入未授权高危动作。
+
 

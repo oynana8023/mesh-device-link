@@ -7,13 +7,24 @@ import 'package:ds_sensor/ds_sensor.dart';
 /// 与 Android 侧同构：原生侧车尚未实现的读数直接不返回，进程的 CPU / 内存
 /// 占用在未取到系统读数时记 0，不做估算填充。通道不可用（未注册原生插件）
 /// 时返回空快照，不编造指标。
+///
+/// 已接线的原生通道：`getTelemetry`（内存 / CPU / 存储 / 电量 / 进程）、
+/// `getBluetooth`（枚举尚未接入，回空列表）、`getClipboard`（系统剪贴板文本）。
+/// `getActiveNotifications` / `getMediaState` 在 Windows 侧车尚未实现，保持空态。
 class DesktopSensorCollector implements SensorCollector {
-  /// 与原生侧车通道名保持一致。
-  static const MethodChannel _channel = MethodChannel('com.devicemesh/control');
+  /// 与原生侧车通道名保持一致；测试可注入带 mock messenger 的通道。
+  final MethodChannel _channel;
+
+  DesktopSensorCollector({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('com.devicemesh/control');
 
   static const _supportedKeys = [
+    'battery.level',
     'memory.used',
     'memory.available',
+    'cpu.usage',
+    'storage.used',
+    'storage.total',
   ];
 
   @override
@@ -25,6 +36,7 @@ class DesktopSensorCollector implements SensorCollector {
           await _channel.invokeMapMethod<String, dynamic>('getTelemetry');
       return raw ?? <String, dynamic>{};
     } on MissingPluginException {
+      // 测试 / 无原生插件环境：无系统读数，返回空快照。
       return <String, dynamic>{};
     } on PlatformException {
       return <String, dynamic>{};
@@ -35,6 +47,16 @@ class DesktopSensorCollector implements SensorCollector {
   Future<List<TelemetryMetric>> collect() async {
     final telemetry = await _readTelemetry();
     final metrics = <TelemetryMetric>[];
+
+    final batteryLevel = telemetry['battery.level'];
+    if (batteryLevel is num) {
+      metrics.add(TelemetryMetric(
+        key: 'battery.level',
+        value: batteryLevel.toDouble(),
+        unit: '%',
+        label: '电量',
+      ));
+    }
 
     final totalMem = telemetry['memory.total'];
     final availMem = telemetry['memory.available'];
@@ -52,6 +74,35 @@ class DesktopSensorCollector implements SensorCollector {
         value: availGb,
         unit: 'GB',
         label: '可用内存',
+      ));
+    }
+
+    final cpuUsage = telemetry['cpu.usage'];
+    if (cpuUsage is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.usage',
+        value: cpuUsage.toDouble(),
+        unit: '%',
+        label: 'CPU 占用',
+      ));
+    }
+
+    final storageTotal = telemetry['storage.total'];
+    final storageUsed = telemetry['storage.used'];
+    if (storageTotal is num) {
+      metrics.add(TelemetryMetric(
+        key: 'storage.total',
+        value: storageTotal.toDouble(),
+        unit: 'GB',
+        label: '存储总容量',
+      ));
+    }
+    if (storageUsed is num) {
+      metrics.add(TelemetryMetric(
+        key: 'storage.used',
+        value: storageUsed.toDouble(),
+        unit: 'GB',
+        label: '已用存储',
       ));
     }
 
@@ -85,16 +136,90 @@ class DesktopSensorCollector implements SensorCollector {
 
   @override
   Future<List<BluetoothDevice>> collectBluetooth() async {
-    // Windows 原生侧尚未枚举已连接蓝牙；不编造蓝牙条目，返回空列表。
-    return const [];
+    List<dynamic> raw;
+    try {
+      raw =
+          await _channel.invokeListMethod<dynamic>('getBluetooth') ?? const [];
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
+    }
+
+    return raw
+        .whereType<Map>()
+        .map((p) {
+          final name = asStringOrEmpty(p['name']);
+          final address = asStringOrEmpty(p['address']);
+          final kind = _kindFromString(asStringOrNull(p['kind']));
+          final connected = asBoolOr(p['connected'], false);
+          final batteryPercent = p['batteryPercent'] is num
+              ? (p['batteryPercent'] as num).toInt()
+              : null;
+          return BluetoothDevice(
+            name: name,
+            address: address,
+            kind: kind,
+            connected: connected,
+            batteryPercent: batteryPercent,
+          );
+        })
+        .where((d) => d.address.isNotEmpty)
+        .toList();
   }
 
   @override
   Future<List<DeviceNotification>> collectNotifications() async => const [];
 
   @override
-  Future<ClipboardEntry?> collectClipboard() async => null;
+  Future<ClipboardEntry?> collectClipboard() async {
+    Map<String, dynamic>? raw;
+    try {
+      raw = await _channel.invokeMapMethod<String, dynamic>('getClipboard');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    if (raw == null) return null;
+    final text = asStringOrNull(raw['text']);
+    final uri = asStringOrNull(raw['uri']);
+    if (text == null && uri == null) return null;
+    return ClipboardEntry(
+      timestamp: asNumOr(raw['timestamp'], 0).toInt(),
+      deviceId: '',
+      kind: _clipboardKind(text, uri),
+      text: text,
+      imageRef: uri,
+      preview: text ?? uri,
+    );
+  }
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  BluetoothKind _kindFromString(String? raw) {
+    switch (raw) {
+      case 'headset':
+        return BluetoothKind.headset;
+      case 'speaker':
+        return BluetoothKind.speaker;
+      case 'input':
+        return BluetoothKind.input;
+      case 'other':
+        return BluetoothKind.other;
+      default:
+        return BluetoothKind.unknown;
+    }
+  }
+
+  ClipboardKind _clipboardKind(String? text, String? uri) {
+    if (uri != null && uri.isNotEmpty) return ClipboardKind.image;
+    if (text != null &&
+        (text.startsWith('http://') || text.startsWith('https://'))) {
+      return ClipboardKind.link;
+    }
+    if (text != null) return ClipboardKind.text;
+    return ClipboardKind.unknown;
+  }
 }
