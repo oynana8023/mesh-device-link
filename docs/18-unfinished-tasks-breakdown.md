@@ -97,7 +97,7 @@
 
 ### B-02 Windows WASAPI 采集与回放
 
-**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集尚未做。
+**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集已在 `StartAudioCapture` 按 `source` 参数化（见 13.ai T3），Dart 侧端点选择尚未透传。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
@@ -484,7 +484,7 @@
 | G-04 | 原生采集真机回包是否非空 | 取决于桥接是否生效，云端无法交叉编译运行 | 双端概览指标/进程截图 |
 | G-05 | Windows 工具链真机读数 | Linux 不能编译 Windows exe | Windows 真机运行读数 |
 | G-06 | NAT/AP 隔离网络下的入站可达性 | 模拟器/隔离网络常拦入站 | 真机网络实测 |
-| G-07 | 音频双向真机出声/延迟/断续/原生资源释放 | 云端不能跑 `AudioRecord`/`AudioTrack`/WASAPI，编码仅 PCM16、抖动缓冲在原生侧 | 双端真机音频联调记录与内存/句柄读数；上机勾选表见 `docs/21-m-b-audio-real-device-checklist.md` |
+| G-07 | 音频双向真机出声/延迟/断续/原生资源释放 | 云端不能跑 `AudioRecord`/`AudioTrack`/WASAPI，编码仅 PCM16、抖动缓冲在原生侧 | 双端真机音频联调记录与内存/句柄读数；上机勾选表见 `docs/21-m-b-audio-real-device-checklist.md`；骨架落地见 13.ai |
 | G-08 | 视频/副屏双端真机出画、坐标映射与原生采集/渲染释放 | 云端不能跑 Camera2/MediaProjection/Desktop Duplication 与解码渲染，H.264/H.265 未落地 | Android 真机 + Windows 双端视频联调记录与画面/句柄读数 |
 
 ## 9. 与优化流程阶段映射
@@ -788,5 +788,24 @@
 - 真机联调：AudioRecord 回采上行、AudioTrack 外放是否出声 / 断续 / 底噪，需真机核对；厂商 ROM 后台录音限制待验。
 - 编码本体（Opus/AAC）尚未接入，当前仍为 PCM 直传；抖动缓冲 / 乱序重排随 M-B/M-D 收尾。
 - 采集 / 回放规格若与对端协商结果不一致（如 stereo vs mono），当前不做重采样或转声道，直接写帧可能失真。
+
+
+### 13.ai 外设能力入口 / 会话 ID 路由 / 物理麦端点 / 相机枚举骨架（#307 #308 #309 #310）
+
+**背景**：M-B 音频双向骨架贯通后，按“全部落地”并行推进四个子项；纯 Dart / Node 可独立闭环项先行收口，原生侧只落可编译骨架，真机行为留待双端联调。
+
+**本轮落地**：
+- **T1 开放音频外设入口（#307，commit `2117194`）**：双端 `apps/*/lib/main.dart` 的 `peripheralRoles` 原为空清单（五张卡片全灰）；改为仅声明骨架已接通真实代码路径的 `microphone` + `speaker`。`camera` / `radio` / `extendedScreen` 仍不声明，保持禁用，不承诺未落地能力。
+- **T2 媒体会话 ID 路由骨架（#308，commit `42d5bee`）**：出站 `peripheralStart` 信令携带 `sessionId`；入站会话解析对端 `sessionId` 并绑定到 `PeripheralStreamController`（旧对端缺省时本地生成，兼容）。当前单会话通道仍按 `peerId:role` 匹配，`sessionId` 为后续同一媒体连接上多路会话按会话路由预留；二进制媒体信封布局未改。补单测断言会话 ID 出站透传与入站绑定往返。
+- **T3 Windows 物理麦 eCapture 端点（#309，commit `2117194`）**：`StartAudioCapture` 签名加 `const std::string& source`；`source=="mic"` 走 `eCapture` 物理麦克风（Initialize 不带 LOOPBACK 标志），其余缺省走 `eRender` loopback 系统回放声；分发分支从 `call.arguments()` 解析 `source`。Dart 侧暂未透传 source（缺省即 loopback），物理麦真机选择待后续配置接入。
+- **T4 Android 摄像头枚举骨架（#310，commit `7733e6b`）**：`startCameraCapture` 权限校验后经 `CameraManager` 枚举后置 / 前置摄像头数量并写入回执，供真机诊断；本轮不打开 `CameraDevice`、不建 `ImageReader` / `CaptureSession`，不占用摄像头。`openCamera` + `YUV_420_888` 帧循环 + 编码上行留 M-C 真机阶段。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 72、ds_sensor 10、ds_control 117、ds_ui 30、ds_app 170 全绿；relay 24 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线 success（`2117194`、`42d5bee`、`7733e6b` 均回读确认）。
+
+**边界 / 待办**：
+- T2 多路并发会话的媒体信封会话标识、按会话分派尚未做；第二并发会话绑 37023 仍会 Address already in use，阻塞协议 / 连接重构。
+- T3 Dart 侧未透传采集端点选择；物理麦与系统声是否在协议层拆成两个独立角色待决策。
+- T4 相机帧采集 / 编码 / 渲染属 M-C 真机阶段；云端不可验 ImageFormat、尺寸选择与 YUV 编码。
+- 五角色中 `radio`（FM 无通用 Android API）、`extendedScreen`（MediaProjection 授权 + VirtualDisplay）仍为占位，语义待拍板。
 
 
