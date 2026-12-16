@@ -1981,6 +1981,8 @@ void main() {
     final playIdx = methods.indexOf('playAudioFrame');
     expect(calls[playIdx]['payload'], equals(frame));
     expect(methods, contains('startMicCapture'));
+    final micIdx = methods.indexOf('startMicCapture');
+    expect(calls[micIdx]['source'], 'mic');
   });
 
   test('通道先挂载时，发起 sink 会话激活后重挂回放桥接', () async {

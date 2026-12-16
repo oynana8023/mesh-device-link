@@ -2416,10 +2416,16 @@ class MeshRepository extends ChangeNotifier {
     }
     final methods = _sourceNativeMethods(controller.session.role);
     if (methods == null) return;
+    final session = controller.session;
+    final args = <String, dynamic>{'spec': session.spec?.toJson()};
+    // 麦克风角色：Windows 侧车按 source=="mic" 走 eCapture 物理麦克风；
+    // Android 固定 AudioSource.MIC，忽略该参数。其余采集角色不传端点，由原生缺省。
+    if (session.role == PeripheralRole.microphone) {
+      args['source'] = 'mic';
+    }
     _platformBridge
-        ?.invokeMethod<Map<Object?, Object?>>(methods.$1, <String, dynamic>{
-      'spec': controller.session.spec?.toJson(),
-    }).catchError((_) => null);
+        ?.invokeMethod<Map<Object?, Object?>>(methods.$1, args)
+        .catchError((_) => null);
   }
 
   /// 停止会话对应的原生侧车：source 停采集，sink 释放回放轨道；缺失静默忽略。
