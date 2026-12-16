@@ -2348,6 +2348,8 @@ void main() {
       (e) => e['command'] == DeviceCommand.peripheralStart.name,
     );
     expect(start['videoSpec'], videoSpec.toJson());
+    // 会话 ID 随信令透传，两端对齐为同一会话。
+    expect(start['sessionId'], session?.sessionId);
   });
 
   test('入站外设：登记为待接纳，同意后进入协商', () async {
@@ -2370,6 +2372,7 @@ void main() {
         'args': {
           'peripheral': PeripheralRole.microphone.name,
           'direction': PeripheralStreamDirection.source.name,
+          'sessionId': 'ps-remote-9',
           'spec': const AudioStreamSpec(encoding: AudioEncoding.opus).toJson(),
         },
       },
@@ -2378,6 +2381,7 @@ void main() {
     final inbound = repo.peripheralSessionOf('p1', PeripheralRole.microphone);
     expect(inbound?.consent, PeripheralConsent.pending);
     expect(inbound?.spec?.encoding, AudioEncoding.opus);
+    expect(inbound?.sessionId, 'ps-remote-9');
 
     repo.acceptInboundPeripheral('p1', PeripheralRole.microphone);
     final accepted = repo.peripheralSessionOf('p1', PeripheralRole.microphone);

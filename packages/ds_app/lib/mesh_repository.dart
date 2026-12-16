@@ -2575,12 +2575,15 @@ class MeshRepository extends ChangeNotifier {
             remoteCodecs: peerInbound?.supportedVideoEncodings.toSet(),
           );
 
+    final remoteSessionId = asStringOrNull(args['sessionId']);
+
     final controller = PeripheralStreamController(
       role: role,
       direction: direction,
       spec: spec,
       videoSpec: videoSpec,
       peerId: from,
+      sessionId: remoteSessionId,
       inbound: true,
     );
     _peripheralControllers[key] = controller;
@@ -2678,6 +2681,9 @@ class MeshRepository extends ChangeNotifier {
     final receipt = await sendCommand(targetId, DeviceCommand.peripheralStart, {
       'peripheral': role.name,
       'direction': direction.name,
+      // 会话 ID 随信令透传，便于后续同一媒体连接上多路会话按会话路由；
+      // 当前单会话通道仍按 peerId:role 匹配，sessionId 先在两端对齐。
+      'sessionId': controller.session.sessionId,
       if (negotiatedAudio != null) 'spec': negotiatedAudio.toJson(),
       if (negotiatedVideo != null) 'videoSpec': negotiatedVideo.toJson(),
     });
