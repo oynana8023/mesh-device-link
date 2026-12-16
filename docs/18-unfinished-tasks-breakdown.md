@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 82、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
+> 基线（已运行）：ds_protocol 95、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -972,4 +972,23 @@
 
 **边界 / 待办**：
 - 本轮改动为本地防御参数归一，不改变配对协议语义；`PairingGuard` 为会话内内存态，不持久化，重启计数清空。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 23. 第十二轮云端收口：协议模型时间戳 / 字节量 / 百分比非负与有限值守卫（#325，commit `fa03106`）
+
+**背景**：继续从纯 Dart / 协议可独立闭环路径做健壮性收口；本轮补齐前几轮有限值守卫未覆盖的「非负」约束与可空数值字段的有限/非负归一，避免脏时间戳、负字节量、越界百分比进入视图与计算。
+
+**本轮落地**：
+- **守卫工具集扩充（#325）**：`enum_decode.dart` 新增 `asNonNegativeInt` / `asNullableNonNegativeInt` / `asNonNegativeDouble` / `asNullableFiniteDouble` / `asPercent` / `asNullablePercent`——合法有限非负取值，负值 / NaN / Infinity / 类型不符按字段语义回落默认值或 null；百分比钳到 0–100。
+- **协议模型接入守卫（#325）**：必填时间戳（剪贴板 / 通知 / 历史 / 告警 / 审计 / 遥测）负时间戳回落 0；可空时间戳 / 播放位置 / 时长 / 心跳 / 修改时间非法回落 null；文件传输字节量非负、进度钳到 0–1；文件大小、PID、活跃连接数、采样率 / 声道 / 位宽 / 分辨率 / 帧率 / 码率等规格字段先取有限值再 clamp；蓝牙电量、CPU 占用钳到 0–100；进程内存非负；系统摘要开机时长非负。`ds_control` 的中继心跳与会话心跳两处可空时间戳同步接入非负守卫。
+- **回归用例（#325）**：守卫函数各分支（合法 / 负 / NaN / Infinity / null / 类型不符 / 钳制）；模型层脏数据——负字节进度钳制、负文件大小与时间戳回落 null、负播放位置 / 时长为 null、电量与 CPU 越界钳制、负活跃连接数回落 null。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 协议信封 / 帧编解码 / 权限映射 / 目录校验 / 二进制编解码 / 入站分发 / 命令调度 / 各子域存储沿用上几轮收口结论；代码内已无裸 `is num` 跳过有限值守卫的解码路径（工具函数自身除外）。
+- 中继入站校验、响应体归一、限流 / 容量沿用上几轮结论，本轮复核无回退。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 95、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 28 pass / 0 fail；format 1 changed（排版归一）。CI analyze / build-android / build-desktop 三流水线对 `fa03106` 均 success。
+
+**边界 / 待办**：
+- 本轮改动为解码边界归一，不改变既有合法消息的处理口径；时间戳以 Unix 毫秒非负为语义，不做未来时间戳拦截（沿用心跳可信度既有口径）。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
