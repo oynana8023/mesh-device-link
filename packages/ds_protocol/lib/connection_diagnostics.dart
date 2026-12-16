@@ -125,8 +125,9 @@ class ConnectionDiagnostics {
         ),
         hasControlChannel: json['hasControlChannel'] as bool? ?? false,
         lastError: json['lastError'] as String?,
-        issues: (json['issues'] as List? ?? [])
-            .map((e) => DiagnosticIssue.fromJson(e as Map<String, dynamic>))
+        issues: (json['issues'] is List ? json['issues'] as List : const [])
+            .whereType<Map<String, dynamic>>()
+            .map(DiagnosticIssue.fromJson)
             .toList(),
       );
 }

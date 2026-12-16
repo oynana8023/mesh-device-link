@@ -29,6 +29,14 @@ class FrameDecoder {
 
   /// 追加一块收到的文本，返回本次解析出的完整帧。
   List<Map<String, dynamic>> addChunk(String chunk) {
+    final combined = '$_buffer$chunk';
+    if (combined.length > maxFrameBytes) {
+      // 异常大帧 / 脏流：超出单帧上限即清空缓冲整段丢弃，不撑内存，待后续
+      // 合法帧重新进入缓冲。
+      _buffer.clear();
+      _frames.clear();
+      return const [];
+    }
     _buffer.write(chunk);
     final lines = _buffer.toString().split('\n');
     _buffer.clear();

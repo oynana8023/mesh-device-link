@@ -1000,5 +1000,24 @@ void main() {
       expect(dirty.code, '');
       expect(dirty.message, '');
     });
+
+    test('ConnectionDiagnostics 脏 issues 类型不抛异常，回落空列表', () {
+      final dirty = ConnectionDiagnostics.fromJson(const {
+        'peerId': 'p',
+        'issues': 'not-a-list',
+      });
+      expect(dirty.issues, isEmpty);
+
+      final mixed = ConnectionDiagnostics.fromJson(const {
+        'peerId': 'p',
+        'issues': [
+          {'code': 'ok', 'message': 'm', 'severity': 'error'},
+          'not-a-map',
+          123,
+        ],
+      });
+      expect(mixed.issues, hasLength(1));
+      expect(mixed.issues.single.code, 'ok');
+    });
   });
 }

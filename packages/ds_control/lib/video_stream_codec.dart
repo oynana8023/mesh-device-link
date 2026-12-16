@@ -87,6 +87,9 @@ class VideoFrameDecoder {
   /// 魔数不符被丢弃的字节数。
   int badMagic = 0;
 
+  /// 帧格式版本不兼容被丢弃的帧数。
+  int badVersion = 0;
+
   /// 超长载荷被丢弃的帧数。
   int oversized = 0;
 
@@ -118,6 +121,13 @@ class VideoFrameDecoder {
       if (data.length - pos < _headerBytes) break;
 
       final bd = ByteData.sublistView(data, pos, pos + _headerBytes);
+      final version = bd.getUint8(2);
+      if (version != _version) {
+        // 不兼容版本：不按当前帧格式解析，推进 1 字节重同步。
+        badVersion++;
+        pos++;
+        continue;
+      }
       final codecIndex = bd.getUint8(4);
       final flags = bd.getUint8(3);
       final seq = bd.getUint32(5, Endian.big);

@@ -95,6 +95,23 @@ void main() {
       expect(decoder.badMagic, greaterThan(0));
     });
 
+    test('不兼容版本帧头被丢弃并计数，不进入帧流', () {
+      final good = encodeVideoFrame(
+        seq: 5,
+        timestampMs: 1000,
+        codec: VideoEncoding.h264,
+        keyFrame: true,
+        payload: Uint8List.fromList([1, 2, 3, 4]),
+      );
+      final bad = Uint8List.fromList(good)..[2] = 2; // 帧版本改为不兼容的 2
+
+      final decoder = VideoFrameDecoder();
+      final frames = decoder.addChunk(bad);
+      expect(frames, isEmpty);
+      expect(decoder.badVersion, 1);
+      expect(decoder.drainedFrames, 0);
+    });
+
     test('超长载荷判脏并计数，不进入帧流', () {
       final decoder = VideoFrameDecoder();
       final bytes = Uint8List.fromList(List<int>.filled(21, 0)

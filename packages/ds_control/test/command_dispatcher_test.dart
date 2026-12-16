@@ -110,6 +110,27 @@ void main() {
     expect(high.errorCode, CommandError.invalidArg);
   });
 
+  test('NaN / Infinity 数值被拒绝，不绕过范围校验', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults()
+          .grant(Permission.controlVolume)
+          .grant(Permission.controlInput),
+    );
+    final nanVolume = await repo.dispatch(
+        DeviceCommand.volumeSet, {'volume': double.nan}, 'r7a');
+    final infVolume = await repo.dispatch(
+        DeviceCommand.volumeSet, {'volume': double.infinity}, 'r7b');
+    final nanMove = await repo.dispatch(
+        DeviceCommand.pointerMove, {'dx': double.nan, 'dy': 1}, 'r7c');
+    final infScroll = await repo.dispatch(DeviceCommand.pointerScroll,
+        {'dx': 1, 'dy': double.negativeInfinity}, 'r7d');
+    expect(
+      [nanVolume, infVolume, nanMove, infScroll]
+          .every((r) => r.errorCode == CommandError.invalidArg),
+      true,
+    );
+  });
+
   test('饱和度越界被参数校验拒绝', () async {
     final repo = _dispatcher(
       PermissionSet.defaults().grant(Permission.controlDisplay),

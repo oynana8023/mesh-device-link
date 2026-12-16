@@ -36,6 +36,20 @@ void main() {
       final big = '{"blob":"${'x' * (maxFrameBytes + 1)}"}';
       expect(decodeFrame(big), isNull);
     });
+
+    test('流式缓冲累计超上限即清空脏流，不撑内存，恢复后合法帧可解出', () {
+      final decoder = FrameDecoder();
+      // 两段无换行残片累计超单帧上限，整段丢弃。
+      decoder.addChunk('{"blob":"${'x' * (maxFrameBytes ~/ 2)}"');
+      final dropped = decoder.addChunk('${'x' * (maxFrameBytes ~/ 2 + 1)}"');
+      expect(dropped, isEmpty);
+      expect(decoder.drain(), isEmpty);
+
+      // 脏流清空后，后续合法帧正常进入缓冲并解出。
+      final frames = decoder.addChunk('{"ok":true}\n');
+      expect(frames, hasLength(1));
+      expect(frames.first['ok'], isTrue);
+    });
   });
 
   group('P2pDirectChannel', () {

@@ -110,9 +110,12 @@ class CommandDispatcher {
 
   String? _validateArgs(DeviceCommand command, Map<String, dynamic> args) {
     double? asNum(String key) => switch (args[key]) {
-          final num v => v.toDouble(),
+          final num v when v.isFinite => v.toDouble(),
           _ => null,
         };
+
+    /// 指针 / 位移类数值：必须为有限数，拒绝 NaN / Infinity 透传到原生注入。
+    bool finiteNum(Object? v) => v is num && v.isFinite;
 
     String? asString(String key) => switch (args[key]) {
           final String v when v.trim().isNotEmpty => v.trim(),
@@ -193,7 +196,7 @@ class CommandDispatcher {
         final id = args['displayId'];
         if (id is! String || id.isEmpty) return '切换显示器缺少显示器标识';
       case DeviceCommand.pointerMove:
-        if (args['dx'] is! num || args['dy'] is! num) {
+        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
           return '指针移动缺少位移 dx / dy';
         }
       case DeviceCommand.pointerTap:
@@ -207,7 +210,7 @@ class CommandDispatcher {
           return '双击标记 doubleTap 需为布尔值';
         }
       case DeviceCommand.pointerScroll:
-        if (args['dx'] is! num || args['dy'] is! num) {
+        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
           return '滚轮滚动缺少 dx / dy 滚动量';
         }
       case DeviceCommand.pointerDrag:
@@ -221,7 +224,7 @@ class CommandDispatcher {
             !const {'start', 'move', 'end'}.contains(phase)) {
           return '拖拽阶段需为 start / move / end';
         }
-        if (args['dx'] is! num || args['dy'] is! num) {
+        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
           return '拖拽缺少位移 dx / dy';
         }
       case DeviceCommand.keyText:
