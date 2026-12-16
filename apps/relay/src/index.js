@@ -36,6 +36,8 @@ const MAX_INBOX = 200;
 const MAX_ID_LENGTH = 128;
 /** info 内单个字符串值最大长度，防止超长串在 peers 间重复分发。 */
 const MAX_INFO_VALUE_LENGTH = 128;
+/** 单条中继消息 payload 序列化字节上限；超出拒绝投递，防止大载荷在收件箱累积。 */
+const MAX_MESSAGE_PAYLOAD_BYTES = 64 * 1024;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
 const MAX_PEERS = Number(process.env.RELAY_MAX_PEERS || 256);
 /** 速率限流：固定窗口内每来源最大请求数；可由 RELAY_RATE_LIMIT 覆盖。 */
@@ -136,6 +138,15 @@ function normalizeInfo(info) {
     }
   }
   return out;
+}
+
+/** 计算消息 payload 序列化后的字节数；循环引用 / 不可序列化内容按超限处理。 */
+function payloadByteSize(payload) {
+  try {
+    return Buffer.byteLength(JSON.stringify(payload ?? null));
+  } catch (_) {
+    return Number.POSITIVE_INFINITY;
+  }
 }
 
 /** 常量时间字符串比较，避免 token 比对产生时序侧信道。 */
@@ -390,7 +401,7 @@ function createServer(options = {}) {
       if (req.method === 'POST' && (pathname === '/signal' || pathname === '/relay')) {
         const body = await readBody(req);
         const bodyObj = body || {};
-        const { from, to, payload, kind } = bodyObj;
+        const { from, to, kind } = bodyObj;
         if (!validId(from) || !validId(to)) {
           return sendJson(res, 400, { error: 'from/to required' });
         }
@@ -398,10 +409,14 @@ function createServer(options = {}) {
         if (!peers.has(from)) {
           return sendJson(res, 403, { error: 'unknown sender: device not registered' });
         }
+        const payload = bodyObj.payload ?? bodyObj.data;
+        if (payloadByteSize(payload) > MAX_MESSAGE_PAYLOAD_BYTES) {
+          return sendJson(res, 413, { error: 'message payload too large' });
+        }
         const delivered = deliver(to, {
           from,
           kind: kind || (pathname === '/relay' ? 'relay' : 'signal'),
-          payload: payload ?? bodyObj.data,
+          payload,
           at: Date.now(),
         });
         return sendJson(res, 200, { ok: true, delivered });
@@ -464,3 +479,5 @@ module.exports.validateTokenConfig = validateTokenConfig;
 module.exports.redactAuthorization = redactAuthorization;
 module.exports.isPeerCapacityReached = isPeerCapacityReached;
 module.exports.createRateLimiter = createRateLimiter;
+module.exports.payloadByteSize = payloadByteSize;
+module.exports.MAX_MESSAGE_PAYLOAD_BYTES = MAX_MESSAGE_PAYLOAD_BYTES;

@@ -10,7 +10,8 @@ class TelemetryHistoryBuffer {
 
   final Map<String, List<HistoryPoint>> _buffer = {};
 
-  TelemetryHistoryBuffer({this.capacity = 60});
+  TelemetryHistoryBuffer({int capacity = 60})
+      : capacity = capacity < 1 ? 1 : capacity;
 
   /// 把一次采集快照写入对应指标键。
   void addMetrics(Iterable<TelemetryMetric> metrics, int timestamp) {

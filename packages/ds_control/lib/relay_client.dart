@@ -17,13 +17,16 @@ class RelayException implements Exception {
 const Duration relayOnlineTtl = Duration(seconds: 30);
 
 /// 依据条目 `online` 字段与 `lastSeen` 判定在线；字段缺失时按心跳 TTL 兜底。
+///
+/// 负时间戳与未来时间戳视为不可信：对端条目可被伪造巨大 `lastSeen` 实现永不
+/// 超时，故未来心跳不纳入在线判定，直接判离线。
 bool relayPeerIsOnline(Map<String, dynamic> entry, int? lastSeen) {
   final raw = entry['online'];
   if (raw is bool) return raw;
-  if (lastSeen == null) return false;
-  final lastSeenMs = lastSeen;
-  return DateTime.now().millisecondsSinceEpoch - lastSeenMs <=
-      relayOnlineTtl.inMilliseconds;
+  if (lastSeen == null || lastSeen < 0) return false;
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if (lastSeen > now) return false;
+  return now - lastSeen <= relayOnlineTtl.inMilliseconds;
 }
 
 /// 解析服务端返回的 peer 条目为 [PeerDevice]。

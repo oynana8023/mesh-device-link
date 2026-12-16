@@ -59,4 +59,14 @@ void main() {
       throwsUnsupportedError,
     );
   });
+
+  test('容量传 0 / 负值归一为 1，仍只保留最新点', () {
+    final buffer = TelemetryHistoryBuffer(capacity: 0);
+    for (var i = 1; i <= 4; i++) {
+      buffer.addMetrics([TelemetryMetric(key: 'cpu', value: i.toDouble())], i);
+    }
+    final series = buffer.series('cpu');
+    expect(series.points.length, 1);
+    expect(series.values, [4]);
+  });
 }

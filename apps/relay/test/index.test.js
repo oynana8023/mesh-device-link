@@ -19,6 +19,8 @@ const {
   redactAuthorization,
   isPeerCapacityReached,
   createRateLimiter,
+  payloadByteSize,
+  MAX_MESSAGE_PAYLOAD_BYTES,
 } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
@@ -256,6 +258,26 @@ test('投递到离线 / 未注册设备时回执 delivered=false，不冒充投�
     });
     assert.equal(res.status, 200);
     assert.equal(res.json.delivered, false);
+  });
+});
+
+test('单条消息 payload 超序列化上限时拒绝投递，返回 413', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    await post(base, '/register', { deviceId: 'dev-b' });
+
+    const huge = { blob: 'x'.repeat(MAX_MESSAGE_PAYLOAD_BYTES) };
+    assert.ok(payloadByteSize(huge) > MAX_MESSAGE_PAYLOAD_BYTES);
+
+    const res = await post(base, '/signal', {
+      from: 'dev-a',
+      to: 'dev-b',
+      payload: huge,
+    });
+    assert.equal(res.status, 413);
+
+    const inbox = await get(base, '/signal?deviceId=dev-b');
+    assert.deepEqual(inbox.json.messages, []);
   });
 });
 

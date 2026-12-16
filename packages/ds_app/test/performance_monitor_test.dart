@@ -41,4 +41,13 @@ void main() {
     expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(0));
     watch.stop();
   });
+
+  test('容量传 0 / 负值归一为 1，只保留最新样本', () {
+    final monitor = PerformanceMonitor(capacity: -3);
+    for (var i = 1; i <= 4; i++) {
+      monitor.record(PerformanceSample(startupMs: i, timestampMs: i));
+    }
+    expect(monitor.samples.length, 1);
+    expect(monitor.samples.last.startupMs, 4);
+  });
 }

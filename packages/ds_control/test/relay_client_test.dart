@@ -42,6 +42,23 @@ void main() {
     expect(peer.online, isFalse);
   });
 
+  test('负时间戳与未来心跳均判为不可信离线', () {
+    expect(
+      peerDeviceFromRelay(<String, dynamic>{
+        'deviceId': 'x-2',
+        'lastSeen': -5,
+      }).online,
+      isFalse,
+    );
+    expect(
+      peerDeviceFromRelay(<String, dynamic>{
+        'deviceId': 'x-3',
+        'lastSeen': 99999999999999,
+      }).online,
+      isFalse,
+    );
+  });
+
   test('响应体非法 JSON 归一化为 RelayException，非对象回落空 map', () {
     expect(
       () => RelayClient.decodeRelayBody('{not-json'),

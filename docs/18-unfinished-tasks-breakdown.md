@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 76、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 171、relay 25；analyze 0 issue。
+> 基线（已运行）：ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 172、relay 26；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -859,5 +859,25 @@
 **边界 / 待办**：
 - 本轮权限与 relay 加固为防御性收口；现状 31 条命令均已映射、info 标量化不影响既有合法字段。
 - docs/22 只沉淀 API 路径、生命周期与选型结论，原生采集 / 编码 / 加密实现仍须在真机或原生编译环境落地；云端不可复现项保持 `unsupported`。
+
+### 17. 第七轮云端收口：时间戳可信度 + 缓冲容量下界 + 消息载荷上限（#319，commit 待回填）
+
+**背景**：继续从纯 Dart / Node / 协议可独立闭环路径做健壮性收口；本轮聚焦两类输入侧隐患——对端包内可被伪造的时间戳（未来心跳导致永不超时），以及容量 / 载荷缺少下界或独立上限导致的内存膨胀面。
+
+**本轮落地**：
+- **心跳时间戳可信度（#319）**：`LanDiscovery.isFresh` 与 `relayPeerIsOnline` 原先只做 `now - lastSeen <= TTL` 判定，对端条目被伪造巨大（未来）时间戳时差值为负恒为真，可让不可信对端永不超时；改为拒绝负时间戳与未来时间戳，仅在 `0 <= lastSeen <= now` 内按 TTL 判新鲜。补 LAN 与中继两处回归用例：负时间戳、未来心跳均判过期。
+- **缓冲容量下界归一（#319）**：`TelemetryHistoryBuffer` 与 `PerformanceMonitor` 构造原先未校验容量下界，传 0 / 负值会使环形 / 淘汰缓冲语义异常；统一归一为 `capacity < 1 ? 1 : capacity`，保证只保留最新样本。补两处「容量传 0 / 负归一为 1、只留最新点」回归用例。
+- **中继单条消息载荷上限（#319）**：relay 此前仅有请求体上限与收件箱条数上限，单条消息 payload 无独立体积约束，大载荷可随收件箱累积抬高内存峰值；新增 `MAX_MESSAGE_PAYLOAD_BYTES`（64 KiB），投递前序列化校验，超限返回 413 且不入收件箱。纯函数 `payloadByteSize` 导出供单测；循环引用 / 不可序列化内容按超限处理。补超限拒绝投递、收件箱为空的回归用例。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 协议 / 权限 / 目录：31 条命令与 `commandPermission` 映射一一对应；`validatePlatformCatalog()` 全枚举覆盖检查；`canRun` 漏配映射拒绝放行。
+- 二进制编解码：音视频帧解码器魔数、版本、载荷上限、半包等待、编码索引越界回落守卫齐全；文本帧解码器有长度上限与 `FormatException` 归一化。
+- 应用仓库 / 持久化：入站分发 payload 非 Map 兜底空对象、未知 kind 走 default 审计；命令经 dispatcher 统一权限 / 参数 / 执行 / 审计，native 回执归一化；`settings_store` / `secret_store` 读写异常整体收敛为空值 / 默认配置。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 172 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。
+
+**边界 / 待办**：
+- 本轮改动均为防御性一致性加固，不改变既有合法消息的处理口径；时间戳可信判定仅作用于发现 / 中继在线状态，真机会话心跳仍待 M-A 闭环验证。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
 

@@ -51,7 +51,8 @@ class PerformanceMonitor {
 
   final List<PerformanceSample> _samples = [];
 
-  PerformanceMonitor({this.capacity = 60});
+  PerformanceMonitor({int capacity = 60})
+      : capacity = capacity < 1 ? 1 : capacity;
 
   /// 样本只读视图，最新在后。
   List<PerformanceSample> get samples => List.unmodifiable(_samples);

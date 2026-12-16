@@ -143,6 +143,15 @@ void main() {
     expect(LanDiscovery.isFresh(600, ttl, now), isFalse);
   });
 
+  test('负时间戳与未来心跳均判为不可信过期', () {
+    const ttl = Duration(milliseconds: 300);
+    const now = 1000;
+    expect(LanDiscovery.isFresh(-1, ttl, now), isFalse);
+    expect(LanDiscovery.isFresh(0, ttl, now), isFalse);
+    expect(LanDiscovery.isFresh(1500, ttl, now), isFalse);
+    expect(LanDiscovery.isFresh(now, ttl, now), isTrue);
+  });
+
   test('子网广播地址按 C 类网段推导，非法地址返回 null', () {
     expect(
       LanDiscovery.subnetBroadcastFor(InternetAddress('192.168.1.20')),

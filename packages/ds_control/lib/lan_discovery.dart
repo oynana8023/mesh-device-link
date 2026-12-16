@@ -378,8 +378,13 @@ class LanDiscovery {
   }
 
   /// 心跳是否仍在新鲜 TTL 内；纯函数便于离线单测。
-  static bool isFresh(int lastSeenMs, Duration ttl, int nowMs) =>
-      nowMs - lastSeenMs <= ttl.inMilliseconds;
+  ///
+  /// 负时间戳与未来时间戳均视为不可信：对端包可被伪造巨大 ts 实现永不超时，
+  /// 故未来心跳不纳入新鲜判定，直接判过期。
+  static bool isFresh(int lastSeenMs, Duration ttl, int nowMs) {
+    if (lastSeenMs < 0 || lastSeenMs > nowMs) return false;
+    return nowMs - lastSeenMs <= ttl.inMilliseconds;
+  }
 
   /// 释放 socket 与定时器，清空已知对端。
   void dispose() {
