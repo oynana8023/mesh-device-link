@@ -9,6 +9,11 @@ class _CaptureReporter implements ErrorReporter {
   void report(ErrorReport report) => reports.add(report);
 }
 
+class _ThrowingReporter implements ErrorReporter {
+  @override
+  void report(ErrorReport report) => throw StateError('channel down');
+}
+
 void main() {
   test('Composite 把记录转发到全部已注册通道', () {
     final first = _CaptureReporter();
@@ -19,6 +24,17 @@ void main() {
 
     expect(first.reports.single.message, 'boom');
     expect(second.reports.single.source, 'platform');
+  });
+
+  test('单个通道抛错不连累其余通道继续上报', () {
+    final good = _CaptureReporter();
+    final composite = CompositeErrorReporter([_ThrowingReporter(), good]);
+
+    expect(
+      () => composite.report(const ErrorReport(message: 'x', source: 'local')),
+      returnsNormally,
+    );
+    expect(good.reports.single.message, 'x');
   });
 
   test('Composite 可追加新通道', () {

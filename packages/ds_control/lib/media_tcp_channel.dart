@@ -120,6 +120,8 @@ class MediaTcpChannel implements StreamChannel {
   }
 
   void _attachSocket(Socket socket) {
+    final old = this.socket;
+    if (old != null && old != socket) old.close();
     this.socket = socket;
     _writer = socket.add;
     binary.attachInbound(socket.asBroadcastStream());

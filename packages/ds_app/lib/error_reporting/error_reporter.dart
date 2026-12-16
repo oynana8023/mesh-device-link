@@ -46,7 +46,12 @@ class CompositeErrorReporter implements ErrorReporter {
   @override
   void report(ErrorReport report) {
     for (final reporter in _reporters) {
-      reporter.report(report);
+      // 单条上报通道异常不连累其余通道；错误上报链路自身必须可兜底。
+      try {
+        reporter.report(report);
+      } catch (_) {
+        // 忽略：其余通道继续写入。
+      }
     }
   }
 }

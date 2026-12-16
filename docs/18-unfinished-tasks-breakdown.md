@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 172、relay 26；analyze 0 issue。
+> 基线（已运行）：ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173、relay 26；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -878,6 +878,24 @@
 
 **边界 / 待办**：
 - 本轮改动均为防御性一致性加固，不改变既有合法消息的处理口径；时间戳可信判定仅作用于发现 / 中继在线状态，真机会话心跳仍待 M-A 闭环验证。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 18. 第八轮云端收口：媒体通道旧套接字回收 + 错误上报聚合兜底（#320，commit 待回填）
+
+**背景**：继续复核前几轮未逐行展开的通道层（P2P TCP 链路、媒体 TCP 通道、二进制流通道、中继 / 直连通道、外设会话控制器）与 ds_app 各子域存储，聚焦资源回收与链路自身的兜底健壮性。
+
+**本轮落地**：
+- **媒体通道旧套接字回收（#320）**：`MediaTcpChannel._attachSocket` 在新连接到达替换旧 socket 时，旧套接字未关闭，服务端模式下重复接入会留下悬垂 TCP 连接；对齐 `P2pTcpLink` 的旧连接关闭口径，新套接字与旧对象不同时先 `close()` 旧套接字再替换。
+- **错误上报聚合逐通道兜底（#320）**：`CompositeErrorReporter.report` 原先顺序遍历已注册通道，单个通道抛错会中断后续通道写入；错误上报链路自身必须可兜底，改为逐通道 try/catch 收敛，一条坏通道不连累其余通道。补「抛错通道之后的捕获通道仍收到记录」回归用例。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 通道层：连接状态机合法转移校验；P2P TCP 链路 dispose 守卫、退避重连、旧连接替换；二进制流通道 attachInbound 取消旧订阅、`isClosed` 检查；中继 / 直连通道在途命令释放时完成失败回执、回执超时归一；外设会话控制器终态锁定、非法转移忽略。
+- 应用子域：告警 / 审计 / 收件 / 设备状态 / 遥测 / 文件传输存储均为只读视图、容量裁剪与按对端清理；持久化与敏感标识读写异常整体收敛为空值 / 默认配置。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。
+
+**边界 / 待办**：
+- 本轮改动为资源回收与链路兜底加固，不改变消息语义；媒体通道多角色并发复用同一监听套接字的多路分派仍随原生采集阶段补齐。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
 
