@@ -63,18 +63,25 @@ class SettingsStore {
     }
   }
 
-  /// 读取本机自定义快捷动作；无记录或解析失败时返回空列表，脏条目跳过。
+  /// 读取本机自定义快捷动作；无记录或解析失败时返回空列表，脏条目逐条跳过。
   Future<List<QuickAction>> loadQuickActions() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_quickActionsKey);
       if (raw == null || raw.isEmpty) return const [];
       final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType<Map<String, dynamic>>()
-          .map(QuickAction.fromJson)
-          .where((a) => a.id.isNotEmpty && a.label.isNotEmpty)
-          .toList();
+      final actions = <QuickAction>[];
+      for (final entry in list.whereType<Map<String, dynamic>>()) {
+        try {
+          final action = QuickAction.fromJson(entry);
+          if (action.id.isNotEmpty && action.label.isNotEmpty) {
+            actions.add(action);
+          }
+        } catch (_) {
+          // 单条脏条目跳过，不连累其余合法动作。
+        }
+      }
+      return actions;
     } catch (_) {
       return const [];
     }

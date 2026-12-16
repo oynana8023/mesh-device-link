@@ -224,6 +224,30 @@ test('消息投入对端收件箱，拉取后取走，身份与载荷回写', as
   });
 });
 
+test('kind 非字符串 / 空白时回落默认类型，不把脏类型带进信封', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    await post(base, '/register', { deviceId: 'dev-b' });
+
+    for (const badKind of [{}, 5, '', '   ', null]) {
+      const delivered = await post(base, '/signal', {
+        from: 'dev-a',
+        to: 'dev-b',
+        kind: badKind,
+        payload: { v: 1 },
+      });
+      assert.equal(delivered.json.delivered, true);
+    }
+
+    const inbox = await get(base, '/signal?deviceId=dev-b');
+    const messages = inbox.json.messages;
+    assert.equal(messages.length, 5);
+    for (const msg of messages) {
+      assert.equal(msg.kind, 'signal');
+    }
+  });
+});
+
 test('收件箱超出上限时丢弃最旧条目，保留最新 N 条', async () => {
   await withServer(async (base) => {
     await post(base, '/register', { deviceId: 'dev-a' });

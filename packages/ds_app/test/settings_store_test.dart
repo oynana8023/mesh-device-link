@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ds_app/ds_app.dart';
@@ -42,6 +44,21 @@ void main() {
       final second = await store.loadDeviceId();
       expect(first, second);
       expect(first, isNotEmpty);
+    });
+
+    test('快捷动作逐条过滤：缺 id / 缺 label 的脏条目不进列表', () async {
+      SharedPreferences.setMockInitialValues({
+        'quick_actions': jsonEncode([
+          {'id': 'a', 'label': '打开', 'kind': 'shortcut'},
+          {'id': '', 'label': '缺 id'},
+          {'id': 'b', 'label': ''},
+        ]),
+      });
+      const store = SettingsStore();
+      final actions = await store.loadQuickActions();
+      expect(actions.length, 1);
+      expect(actions.first.id, 'a');
+      expect(actions.first.label, '打开');
     });
 
     test('注入的 SecretStore 优先于明文兜底', () async {

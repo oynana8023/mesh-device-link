@@ -403,7 +403,7 @@ function createServer(options = {}) {
       if (req.method === 'POST' && (pathname === '/signal' || pathname === '/relay')) {
         const body = await readBody(req);
         const bodyObj = body || {};
-        const { from, to, kind } = bodyObj;
+        const { from, to } = bodyObj;
         if (!validId(from) || !validId(to)) {
           return sendJson(res, 400, { error: 'from/to required' });
         }
@@ -415,9 +415,16 @@ function createServer(options = {}) {
         if (payloadByteSize(payload) > MAX_MESSAGE_PAYLOAD_BYTES) {
           return sendJson(res, 413, { error: 'message payload too large' });
         }
+        const requestedKind = bodyObj.kind;
+        const kind =
+          typeof requestedKind === 'string' && requestedKind.trim().length > 0
+            ? requestedKind
+            : pathname === '/relay'
+              ? 'relay'
+              : 'signal';
         const delivered = deliver(to, {
           from,
-          kind: kind || (pathname === '/relay' ? 'relay' : 'signal'),
+          kind,
           payload,
           at: Date.now(),
         });
