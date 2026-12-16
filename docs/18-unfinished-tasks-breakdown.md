@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 27；analyze 0 issue。
+> 基线（已运行）：ds_protocol 82、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -955,4 +955,21 @@
 
 **边界 / 待办**：
 - 本轮改动为解码容错与类型归一，不改变既有合法消息的处理口径；审计 / 收件 / 遥测的持久化落盘属后续阶段，当前为内存态。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 22. 第十一轮云端收口：配对锁定守卫构造参数下界归一（#324，commit `93f6d18`）
+
+**背景**：继续从纯 Dart / 协议可独立闭环路径做健壮性收口；本轮聚焦本地防御性参数的下界归一，与前几轮缓冲容量、定时延时的口径一致。
+
+**本轮落地**：
+- **PairingGuard 下界归一（#324）**：`PairingGuard` 构造原先未校验 `maxAttempts` / `lockout` 下界——`maxAttempts` 传 0/负时首次失败即误锁定，`lockout` 传负时长会让锁定截止时间落在过去、立即过期；构造 initializer 归一：`maxAttempts < 1` 归 1，`lockout` 负值归 `Duration.zero`。补用例：`maxAttempts` 取 0 / -3 首次失败即锁定；负 `lockout` 归一为零时长，锁定后立即过期、剩余时长为 null。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 配对模型：`PairingRequest.fromJson` 枚举回落、字符串/数值守卫完备；`PairingCode` 正则 6 位数字 + trim；`DeviceCapability.fromJson` 列表 whereType、枚举 decodeEnumOrNull 过滤、Map 规格兜底完备。
+- 协议信封 / 帧编解码 / 中继入站校验 / 各子域存储沿用上几轮收口结论，本轮复核无回退。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 82、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 28 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `93f6d18` 均 success。
+
+**边界 / 待办**：
+- 本轮改动为本地防御参数归一，不改变配对协议语义；`PairingGuard` 为会话内内存态，不持久化，重启计数清空。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
