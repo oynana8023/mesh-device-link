@@ -47,4 +47,21 @@ void main() {
     expect(receipt.errorCode, CommandError.timeout);
     channel.dispose();
   });
+
+  test('dispose 后投递遥测 / 状态静默忽略，不向已关流抛错', () {
+    final channel = RelayChannel(
+      deviceId: 'self',
+      sender: (p, k, pl) async {},
+    );
+    channel.dispose();
+
+    const packet = TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [],
+    );
+    expect(() => channel.emitTelemetry(packet), returnsNormally);
+    expect(
+        () => channel.setStatus(ConnectionStatus.connected), returnsNormally);
+  });
 }

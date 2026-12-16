@@ -145,8 +145,18 @@ class RelayClient {
       throw RelayException('服务端返回 ${response.statusCode}：$raw');
     }
     if (raw.trim().isEmpty) return <String, dynamic>{};
-    final decoded = jsonDecode(raw);
-    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    return decodeRelayBody(raw);
+  }
+
+  /// 解析中继响应体；非合法 JSON 归一化为 [RelayException]，
+  /// 非对象（数组 / 标量）回落空对象，不把 [FormatException] 冒泡到链路。
+  static Map<String, dynamic> decodeRelayBody(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } on FormatException {
+      throw RelayException('服务端响应非合法 JSON');
+    }
   }
 
   /// 注册本机到中继。重复注册为刷新信息，服务端幂等。

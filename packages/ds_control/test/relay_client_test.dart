@@ -41,4 +41,14 @@ void main() {
     // 无心跳时间且未给 online 字段时按离线处理。
     expect(peer.online, isFalse);
   });
+
+  test('响应体非法 JSON 归一化为 RelayException，非对象回落空 map', () {
+    expect(
+      () => RelayClient.decodeRelayBody('{not-json'),
+      throwsA(isA<RelayException>()),
+    );
+    // 数组 / 标量等非对象载荷回落空对象，不抛类型转换异常。
+    expect(RelayClient.decodeRelayBody('[1,2,3]'), isEmpty);
+    expect(RelayClient.decodeRelayBody('"str"'), isEmpty);
+  });
 }
