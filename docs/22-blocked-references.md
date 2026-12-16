@@ -43,6 +43,21 @@
 
 - **scrcpy（Genymobile）**：视频 / 音频 / 控制三条独立 socket，与本项目「媒体独立 TCP 37023、不复用信令」的决策一致；音频默认 Opus、视频默认 H.264；服务端编码、客户端解码；音频失败不拖垮视频（可降级为纯视频）。工程文档：`https://github.com/Genymobile/scrcpy/blob/master/doc/audio.md`。
 
+### 2.4 Windows 系统声回环（WASAPI 官方口径）
+
+采集本机正在播放的系统混合声（非物理麦）走 WASAPI 环回模式，官方路径（Microsoft Learn · Loopback Recording）：
+1. `IMMDeviceEnumerator::GetDefaultAudioEndpoint` 取**渲染端点**：`dataFlow = eRender`（不是 `eCapture`），`role` 用 `eConsole` 或 `eCommunications`，避免用 `eMultimedia`。
+2. 在该渲染端点上 `IAudioClient::Initialize`，`StreamFlags` 带 `AUDCLNT_STREAMFLAGS_LOOPBACK`。
+3. `GetService` 取 `IAudioCaptureClient`，从捕获缓冲区读回环样本。
+4. **约束**：环回只能在**共享模式**（`AUDCLNT_SHAREMODE_SHARED`）开启，独占模式不支持环回；环回实现取决于硬件回环引脚，不支持时引擎把输出复制到回环缓冲。
+5. Windows 10 1703 及以上支持事件驱动环回；更早版本需另建一个事件驱动渲染流来驱动捕获线程（本机首发 Windows 目标可按 1703+ 事件驱动落地）。
+6. 物理麦采集走 `eCapture` + 普通捕获流；系统声与物理麦是两条独立端点流，对应协议层是否拆成两个角色见台账待决策项。
+
+### 2.5 Android 音频并发与隐私敏感（官方补充）
+
+- Android 10 起存在音频输入抢占优先级：新应用开始采集时，先前采集的应用可能只收到静音，部分机型仍双发；落地时不能假设麦克风通道恒定有数据，需在采集循环内对静音/空样本做判空与降级。
+- Android 11（API 30）起 `AudioRecord.Builder.setPrivacySensitive(true)` 可声明采集为隐私敏感，特权助手也无法并发采集；`VOICE_COMMUNICATION` 默认隐私敏感，`UNPROCESSED` 默认不敏感。角色选型时需在规格里声明是否启用并发保护。
+
 ## 3. M-C 视频采集与渲染（台账 C-01 ~ C-04）
 
 ### 3.1 Android 摄像头采集（C-01）
@@ -64,6 +79,11 @@
 3. `createVirtualDisplay(name, width, height, density, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)`，`surface` 接编码器输入 Surface 或 `ImageReader.Surface`。
 4. 注册 `MediaProjection.Callback`：`onStop()` 在用户点状态栏投影 chip 或锁屏时回调，**必须在此释放全部采集资源并更新 UI**。
 5. 前台服务类型对齐 `FOREGROUND_SERVICE_MEDIA_PROJECTION`；Android 14（API 34）可选择单应用窗口共享（排除状态栏/导航栏/通知）。
+
+**令牌与重复使用约束（Android 14 起，官方 SecurityException 口径）**：
+- 一次 `createScreenCaptureIntent()` 返回的 intent 令牌**只能用于一次** `getMediaProjection()`；同一 `MediaProjection` 实例也只能 `createVirtualDisplay()` 一次。
+- 重复把同一 intent 传给 `getMediaProjection()`，或在同一 projection 实例上重复 `createVirtualDisplay()`，Android 14+ 直接抛 `SecurityException`。
+- 每次重新开始采集必须重新走 `createScreenCaptureIntent()` → 授权弹窗 → 新令牌；侧车启停时不得复用旧令牌。
 
 ### 3.3 Windows 桌面采集（C-03）
 
@@ -103,8 +123,15 @@
 **现状**：`SecureCipher` 默认 `PlainCipher` 透传，`isEncrypted=false`；无密钥交换、无对称加密。
 
 **选型结论（联网核对 pub.dev）**：
-- 主选 **`cryptography`**（dint.dev 维护，跨 Android/iOS/Web/macOS/Windows/Linux）：提供 AES-GCM、ChaCha20-Poly1305、Ed25519、X25519 等现代原语；`cryptography_flutter` 在 Android / Apple 走系统原生 API。API 面向 AEAD 与密钥协商，最贴合本项目 `SecureCipher` 契约。
+- 主选 **`cryptography`**（dint.dev 维护，跨 Android/iOS/Linux/macOS/Web/Windows）：提供 AES-GCM、ChaCha20-Poly1305、Ed25519、X25519 等现代原语；`cryptography_flutter` 在 Android / Apple 走系统原生 API。API 面向 AEAD 与密钥协商，最贴合本项目 `SecureCipher` 契约。
 - 兜底 **`pointycastle`**（BouncyCastle 的 Dart 移植）：底层原语更全；`encrypt` 为其高层封装。需要 `cryptography` 未覆盖的原语时再引入。
+
+**2026-12 联网复核元数据（pub.dev `cryptography`）**：
+- 平台覆盖 Android / iOS / Linux / macOS / Web / Windows；默认优先平台原生后端——Android `javax.crypto`、iOS/macOS Apple CryptoKit、Web Web Crypto API；平台缺对应算法时自动回落纯 Dart 实现。
+- 可用 AEAD / 协商原语：`AesGcm.with256bits()`、`Chacha20.poly1305Aead`、`Xchacha20.poly1305Aead`、`X25519`（Curve25519 DH）、`Ed25519` 签名；ECDH P-256/P-384/P-512 无纯 Dart 实现。
+- 加密输出 `SecretBox` 三段式：`nonce`（每次加密必须唯一，可随密文明文传输）+ `cipherText` + `mac`（认证标签），`concatenation()` 可拼接后封装进现有二进制帧信封；解密时三段一起回传。
+- `cryptography_flutter` 在 Android / iOS / macOS 用原生后端提速；Windows / Linux 侧仍走纯 Dart 实现。测试可注入确定性随机源。
+- 移动端/ARM 无 AES 硬件加速时，ChaCha20-Poly1305 软件实现效率优于 AES-GCM，且便于常量时间实现（RFC 8439，WireGuard/TLS 1.3 数据面同款）。
 
 **落地路线（待原生/真机环境）**：
 1. **密钥交换**：配对阶段经 X25519 做公钥协商（或 Ed25519 签名校验对端公钥指纹），拒绝伪造 deviceId / 中间人；明确密钥保管与轮换口径。
@@ -116,9 +143,26 @@
 
 | 项目 | 可借鉴点 | 与本项目差异 |
 |---|---|---|
-| Genymobile/scrcpy | 音视频控制三通道分离；服务端编码 / 客户端解码；Opus + H.264；最小延迟缓冲；音频失败降级纯视频 | 基于 ADB 通道；本项目走局域网直连 + 中继，配对与权限模型自建 |
+| Genymobile/scrcpy | 音视频控制三通道分离；服务端编码 / 客户端解码；Opus + H.264；最小延迟缓冲；音频失败降级纯视频；控制线程循环读控制 socket 按事件类型注入 | 基于 ADB 通道；本项目走局域网直连 + 中继，配对与权限模型自建 |
+| RustDesk（AGPL-3.0，Rust 内核 + Flutter/Dart GUI） | 信令/中继分离：`hbbs`（ID/会合服务器，注册、NAT 打洞、密钥交换）+ `hbbr`（直连失败时高速中继）；优先 P2P TCP/UDP 打洞，对称 NAT 失败转中继；NaCl + ChaCha20/RSA 端到端加密；视频 VP8/VP9/AV1 软编 + H264/H265 硬编；跨 Windows/macOS/Linux/Android/iOS/Web | 内核 Rust 自研、协议栈完整；本项目 Dart 侧车 + Node 中继，媒体当前走独立 TCP；可对照其会合/中继分层与 E2EE 会话密钥口径，不照搬 Rust 实现 |
+| Moonlight / Sunshine（GPLv3） | 主机端编码、客户端硬解（Windows D3D11VA/DXVA2、Linux VA-API/CUDA、Apple VideoToolbox、Android MediaCodec）；H.264/HEVC/AV1 协商；Opus 音频；10 点触摸；指针捕获（游戏）与直接鼠标控制（远程桌面）；系统快捷键透传 | 面向 PC 游戏串流，服务端绑定 GPU 采集；本项目含 Android 侧车与双向互控，解码渲染路径待 M-C 落地 |
 | 远程桌面类（Desktop Duplication 系） | GPU 帧 surface + 脏/移动区域优化；`AcquireNextFrame`/`ReleaseFrame` 纪律；显示变化重建 | 多为 PC→PC；本项目含 Android 侧车与双向互控 |
 | pub.dev `cryptography` / `pointycastle` | AEAD、X25519、Ed25519 成熟实现；跨平台 | 密钥后端仍需接 Keystore / DPAPI；不替代协议层配对鉴权 |
+
+### 5.1 输入注入落地对照（M-A）
+
+- **Android 侧**：scrcpy 控制线程循环读取控制 socket，按消息类型 `injectKeycode` / `injectTouch` / `injectText` / `injectMouse` 分发到系统输入；普通 key/text 注入覆盖面偏 ASCII，全字符 / IME 场景需评估 UHID（用户态 HID 虚拟键鼠）或 AOA（仅 USB 配件模式）。
+- **权限约束**：部分厂商（如小米）注入输入事件要求开启「USB 调试（安全设置）」并重启，否则抛 `INJECT_EVENTS` 相关 `SecurityException`；真机联调需把该权限前置列入清单。
+- **Windows 侧**：鼠标/键盘事件走 `SendInput` / `SetCursorPos`（相对位移模型，本项目桌面侧车已落地指针四件）；媒体键经 `WM_APPCOMMAND` 广播到前台媒体会话，具体响应取决于播放器是否注册了系统媒体会话。
+
+### 5.2 传输层选型：当前 TCP 与未来低延迟路径（M-D）
+
+- **现状口径**：信令走 TCP 37022，媒体走独立 TCP 37023，不复用信令混帧、不预留 UDP；该决策与 scrcpy「三通道分离」一致。
+- **TCP 取舍**：可靠有序、无队头丢包重传问题，但实时音视频在弱网下会出现队头阻塞（一个包丢失拖累后续帧）；迟到 300ms 的帧往往比丢包更糟。
+- **未来低延迟路径（待真机评估，不在云端落地）**：
+  - 实时音视频可评估 UDP/RTP（应用层自管序号、丢包、抖动缓冲，参考 Moonlight/Zoom/Meet 的 UDP 模型）；
+  - 或引入 WebRTC（P2P + STUN/ICE 打洞 + DTLS/SRTP），自带打洞、拥塞控制与抖动缓冲，但需要可达的 UDP 通道与打洞/中继后端，复杂度高于裸 TCP；
+  - 选型前提是真机测到 UDP 可达性与 NAT 类型；当前局域网直连优先，中继兜底，不预设公网打洞能力。
 
 ## 6. 云端已收口 vs 真机/原生阻塞边界
 
@@ -134,3 +178,21 @@
 - M-C Camera2 / MediaProjection / Desktop Duplication 采集、双端解码渲染与坐标回传；
 - M-D 真实编解码器、自适应续流，以及依赖原生密钥后端的 E2EE；
 - M-E Windows 能力枚举、真机读数、监控与出包分包收尾。
+
+## 7. 本轮联网核对来源清单（2026-12-16）
+
+**官方文档**
+- Android MediaProjection（中文官方）：`https://developer.android.google.cn/media/grow/media-projection?hl=zh-cn`
+- WASAPI Loopback Recording（Microsoft Learn 中文）：`https://learn.microsoft.com/zh-cn/windows/win32/coreaudio/loopback-recording`
+- `IMMDeviceEnumerator::GetDefaultAudioEndpoint`：`https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-getdefaultaudioendpoint`
+- Android 音频输入共享（中文官方）：`https://developer.android.com/media/platform/sharing-audio-input?hl=zh-cn`
+- pub.dev `cryptography`：`https://pub.dev/packages/cryptography`
+
+**开源对照**
+- scrcpy 控制协议文档：`https://raw.githubusercontent.com/Genymobile/scrcpy/master/doc/control.md`
+- Moonlight（Sunshine 客户端）文档：`https://docs.lizardbyte.dev/projects/sunshine-client/latest/index.html`
+- Moonlight 客户端仓库：`https://github.com/moonlight-stream/moonlight-qt`
+- RustDesk 自托管架构说明：`https://odesk.me/blog/rustdesk-building-a-self-hosted-open-source-remote-desktop-in-rust`
+- RustDesk Flathub 页（编码/加密/跨平台信息）：`https://flathub.org/fr/apps/com.rustdesk.RustDesk`
+
+**说明**：以上链接为公开可查的官方文档与开源项目仓库；B站/抖音侧主要是二次技术解读文章，未作为选型依据。算法字段、版本与 API 细节以真机落地时重新核对官方页面为准。

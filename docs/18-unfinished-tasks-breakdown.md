@@ -899,3 +899,23 @@
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
 
+
+### 19. 阻塞项联网调研扩充：官方 API 口径 + 开源项目对照（#321，文档回填，代码基线不变）
+
+**背景**：用户要求对尚未完成的阻塞项扩大检索面，核对官方接口文档与成熟开源项目的公开实现信息，把可回溯的落地路线沉淀进 `docs/22`；本轮为纯文档调研回填，不改 Dart/Node/C++/Kotlin 代码，测试基线不变。
+
+**本轮沉淀（docs/22 增量）**：
+- **Windows WASAPI 系统声回环（2.4）**：`GetDefaultAudioEndpoint` 取 `eRender` 渲染端点，`Initialize` 带 `AUDCLNT_STREAMFLAGS_LOOPBACK`，`GetService` 取 `IAudioCaptureClient`；环回仅支持共享模式、独占模式不可用；Win10 1703+ 事件驱动；物理麦走 `eCapture`，系统声与物理麦是两条独立端点流。
+- **Android 音频并发（2.5）**：Android 10 优先级抢占，新采集方可能让旧方收静音；Android 11 `setPrivacySensitive` 控制并发采集；采集循环需对静音/空样本判空降级。
+- **MediaProjection 令牌约束（3.2）**：一次授权令牌仅用于一次 `getMediaProjection()`，同一 projection 实例仅可 `createVirtualDisplay()` 一次；Android 14+ 重复使用抛 `SecurityException`；每次重采必须重新走授权弹窗。
+- **加密库复核（4.3）**：`cryptography` 跨六平台、原生后端回落纯 Dart；提供 AesGcm / ChaCha20-Poly1305 / X25519 / Ed25519；`SecretBox` 三段式（nonce + cipherText + mac）；`cryptography_flutter` 在 Apple/Android 提速。
+- **开源对照扩充（5）**：RustDesk（hbbs 会合 + hbbr 中继、优先 P2P、NaCl/ChaCha20+RSA、多编码）；Moonlight/Sunshine（主机编码客户端硬解、Opus、10 点触摸、指针捕获/直控）；scrcpy 输入注入链路与 `INJECT_EVENTS`/UHID/AOA 权限约束（5.1）。
+- **传输选型（5.2）**：现状媒体走独立 TCP 37023；记录 TCP 队头阻塞取舍，未来低延迟路径（UDP/RTP 或 WebRTC + STUN/ICE/DTLS/SRTP）须真机测到 UDP 可达性与 NAT 类型后再评估，不在云端落地。
+- **来源清单（7）**：本轮核对过的官方文档与开源仓库 URL 集中列出；B站/抖音二次解读未作选型依据。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed（本轮无代码改动，基线复核）。
+
+**边界 / 待办**：
+- 文档只沉淀 API 路径、生命周期与选型结论；原生采集 / 编码 / 加密实现仍须在真机或原生编译环境落地，云端不可复现项保持 `unsupported`。
+- 未决决策项（物理麦/系统声是否拆独立角色、收音机语义、通知/剪贴板增量上行、配对默认档位、默认中继地址、防火墙规则打包、剪贴板自动写入）维持台账待拍板状态，未擅自改默认值。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控）。
