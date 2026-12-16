@@ -880,7 +880,7 @@
 - 本轮改动均为防御性一致性加固，不改变既有合法消息的处理口径；时间戳可信判定仅作用于发现 / 中继在线状态，真机会话心跳仍待 M-A 闭环验证。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
-### 18. 第八轮云端收口：媒体通道旧套接字回收 + 错误上报聚合兜底（#320，commit 待回填）
+### 18. 第八轮云端收口：媒体通道旧套接字回收 + 错误上报聚合兜底（#320，commit `4851f13`）
 
 **背景**：继续复核前几轮未逐行展开的通道层（P2P TCP 链路、媒体 TCP 通道、二进制流通道、中继 / 直连通道、外设会话控制器）与 ds_app 各子域存储，聚焦资源回收与链路自身的兜底健壮性。
 
@@ -892,7 +892,7 @@
 - 通道层：连接状态机合法转移校验；P2P TCP 链路 dispose 守卫、退避重连、旧连接替换；二进制流通道 attachInbound 取消旧订阅、`isClosed` 检查；中继 / 直连通道在途命令释放时完成失败回执、回执超时归一；外设会话控制器终态锁定、非法转移忽略。
 - 应用子域：告警 / 审计 / 收件 / 设备状态 / 遥测 / 文件传输存储均为只读视图、容量裁剪与按对端清理；持久化与敏感标识读写异常整体收敛为空值 / 默认配置。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `4851f13` 均 success。
 
 **边界 / 待办**：
 - 本轮改动为资源回收与链路兜底加固，不改变消息语义；媒体通道多角色并发复用同一监听套接字的多路分派仍随原生采集阶段补齐。
