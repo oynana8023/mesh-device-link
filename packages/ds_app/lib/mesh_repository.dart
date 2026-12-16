@@ -2616,6 +2616,7 @@ class MeshRepository extends ChangeNotifier {
     if (controller != null) {
       await sendCommand(peerId, DeviceCommand.peripheralStop, {
         'peripheral': role.name,
+        'sessionId': controller.session.sessionId,
       });
     }
     _notify();
@@ -2735,6 +2736,7 @@ class MeshRepository extends ChangeNotifier {
       _streamSamples.remove(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
+        'sessionId': controller.session.sessionId,
       });
     }
     _notify();
