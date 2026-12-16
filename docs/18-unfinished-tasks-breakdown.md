@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
+> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 29；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -980,14 +980,15 @@
 
 **本轮落地**：
 - **守卫工具集扩充（#325）**：`enum_decode.dart` 新增 `asNonNegativeInt` / `asNullableNonNegativeInt` / `asNonNegativeDouble` / `asNullableFiniteDouble` / `asPercent` / `asNullablePercent`——合法有限非负取值，负值 / NaN / Infinity / 类型不符按字段语义回落默认值或 null；百分比钳到 0–100。
-- **协议模型接入守卫（#325）**：必填时间戳（剪贴板 / 通知 / 历史 / 告警 / 审计 / 遥测）负时间戳回落 0；可空时间戳 / 播放位置 / 时长 / 心跳 / 修改时间非法回落 null；文件传输字节量非负、进度钳到 0–1；文件大小、PID、活跃连接数、采样率 / 声道 / 位宽 / 分辨率 / 帧率 / 码率等规格字段先取有限值再 clamp；蓝牙电量、CPU 占用钳到 0–100；进程内存非负；系统摘要开机时长非负。`ds_control` 的中继心跳与会话心跳两处可空时间戳同步接入非负守卫。
-- **回归用例（#325）**：守卫函数各分支（合法 / 负 / NaN / Infinity / null / 类型不符 / 钳制）；模型层脏数据——负字节进度钳制、负文件大小与时间戳回落 null、负播放位置 / 时长为 null、电量与 CPU 越界钳制、负活跃连接数回落 null。
+- **协议模型接入守卫（#325）**：必填时间戳（剪贴板 / 通知 / 历史 / 告警 / 审计 / 遥测 / 信封 / 配对请求）负时间戳回落 0；可空时间戳 / 播放位置 / 时长 / 心跳 / 修改时间非法回落 null；文件传输字节量非负、进度钳到 0–1；文件大小、PID、活跃连接数、采样率 / 声道 / 位宽 / 分辨率 / 帧率 / 码率等规格字段先取有限值再 clamp；蓝牙电量、CPU 占用钳到 0–100；进程内存非负；系统摘要开机时长非负；告警冷却时长非负。`ds_control` 的中继心跳与会话心跳两处可空时间戳同步接入非负守卫。
+- **relay 部署变量归一（#325）**：`envInt` 统一解析 PORT / 在线上限 / 限流窗口等部署整数——缺省回落默认，非有限（NaN / Infinity）、低于下限 / 高于上限回落默认，避免脏环境变量让容量、限流、端口上限失效；补缺省 / 非法 / 越界 / 合法四分支单测。
+- **回归用例（#325）**：守卫函数各分支（合法 / 负 / NaN / Infinity / null / 类型不符 / 钳制）；模型层脏数据——负字节进度钳制、负文件大小与时间戳回落 null、负播放位置 / 时长为 null、电量与 CPU 越界钳制、负活跃连接数回落 null、负信封 / 配对 / 冷却时间戳回落。
 
 **扫描结论（未发现新的可复现硬伤）**：
 - 协议信封 / 帧编解码 / 权限映射 / 目录校验 / 二进制编解码 / 入站分发 / 命令调度 / 各子域存储沿用上几轮收口结论；代码内已无裸 `is num` 跳过有限值守卫的解码路径（工具函数自身除外）。
 - 中继入站校验、响应体归一、限流 / 容量沿用上几轮结论，本轮复核无回退。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 28 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `fa03106`、补漏 commit `13a14f6` 均 success。
+**验证基线**：五包 analyze 0 issue；ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 29 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `fa03106`、`13a14f6`、`1fe3d3f` 均 success。
 
 **边界 / 待办**：
 - 本轮改动为解码边界归一，不改变既有合法消息的处理口径；时间戳以 Unix 毫秒非负为语义，不做未来时间戳拦截（沿用心跳可信度既有口径）。
