@@ -244,6 +244,7 @@ bool SetMasterVolume(double scalar, std::string& message) {
   IMMDevice* device = nullptr;
   hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
   if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
     enumerator->Release();
     message = "未找到默认播放设备";
     return false;
@@ -422,6 +423,7 @@ bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
   IMMDevice* device = nullptr;
   hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
   if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
     enumerator->Release();
     message = "无默认音频渲染端点";
     return false;
@@ -561,6 +563,7 @@ bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
   const EDataFlow flow = useMic ? eCapture : eRender;
   hr = enumerator->GetDefaultAudioEndpoint(flow, eConsole, &device);
   if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
     enumerator->Release();
     message = useMic ? "无默认录音麦克风端点" : "无默认音频渲染端点";
     return false;
