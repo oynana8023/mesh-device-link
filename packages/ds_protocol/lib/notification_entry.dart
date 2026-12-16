@@ -54,7 +54,7 @@ class DeviceNotification {
 
   factory DeviceNotification.fromJson(Map<String, dynamic> json) =>
       DeviceNotification(
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         deviceId: asStringOrNull(json['deviceId']) ?? '',
         appName: asStringOrNull(json['appName']) ?? '',
         title: asStringOrNull(json['title']) ?? '',

@@ -63,7 +63,7 @@ class AuditEntry {
       };
 
   factory AuditEntry.fromJson(Map<String, dynamic> json) => AuditEntry(
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         actorDeviceId: asStringOrNull(json['actorDeviceId']) ?? '',
         targetDeviceId: asStringOrNull(json['targetDeviceId']) ?? '',
         action: asStringOrNull(json['action']) ?? '',

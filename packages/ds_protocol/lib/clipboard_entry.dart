@@ -57,7 +57,7 @@ class ClipboardEntry {
       };
 
   factory ClipboardEntry.fromJson(Map<String, dynamic> json) => ClipboardEntry(
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         deviceId: asStringOrNull(json['deviceId']) ?? '',
         kind: decodeEnum(
           ClipboardKind.values,

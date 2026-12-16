@@ -66,8 +66,11 @@ class FileTransferTask {
       );
 
   /// 传输进度 0–1；总量为 0（未知）返回 null。
-  double? get progress =>
-      totalBytes == 0 ? null : transferredBytes / totalBytes;
+  double? get progress {
+    if (totalBytes <= 0) return null;
+    final clamped = transferredBytes.clamp(0, totalBytes).toDouble();
+    return clamped / totalBytes;
+  }
 
   Map<String, dynamic> toJson() => {
         'taskId': taskId,
@@ -97,14 +100,10 @@ class FileTransferTask {
           asStringOrNull(json['status']),
           TransferStatus.queued,
         ),
-        transferredBytes: asNumOr(json['transferredBytes'], 0).toInt(),
-        totalBytes: asNumOr(json['totalBytes'], 0).toInt(),
+        transferredBytes: asNonNegativeInt(json['transferredBytes'], 0),
+        totalBytes: asNonNegativeInt(json['totalBytes'], 0),
         error: asStringOrNull(json['error']),
-        startedAt: (json['startedAt'] is num
-            ? (json['startedAt'] as num).toInt()
-            : null),
-        finishedAt: (json['finishedAt'] is num
-            ? (json['finishedAt'] as num).toInt()
-            : null),
+        startedAt: asNullableNonNegativeInt(json['startedAt']),
+        finishedAt: asNullableNonNegativeInt(json['finishedAt']),
       );
 }

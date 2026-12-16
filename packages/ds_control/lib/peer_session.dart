@@ -65,9 +65,7 @@ class PeerSession {
             ? PeripheralSession.fromJson(
                 json['peripheral'] as Map<String, dynamic>)
             : null,
-        lastHeartbeatAt: json['lastHeartbeatAt'] is num
-            ? (json['lastHeartbeatAt'] as num).toInt()
-            : null,
+        lastHeartbeatAt: asNullableNonNegativeInt(json['lastHeartbeatAt']),
       );
 
   /// 设备身份字段缺失 / 类型不符时的兜底会话视图，避免反序列化抛异常。

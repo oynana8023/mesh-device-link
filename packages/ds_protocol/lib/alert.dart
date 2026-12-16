@@ -103,7 +103,7 @@ class AlertEvent {
       };
 
   factory AlertEvent.fromJson(Map<String, dynamic> json) => AlertEvent(
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         deviceId: asStringOrNull(json['deviceId']) ?? '',
         key: asStringOrEmpty(json['key']),
         level: decodeEnum(
@@ -112,7 +112,6 @@ class AlertEvent {
           AlertLevel.info,
         ),
         message: asStringOrNull(json['message']) ?? '',
-        value:
-            (json['value'] is num ? (json['value'] as num).toDouble() : null),
+        value: asNullableFiniteDouble(json['value']),
       );
 }

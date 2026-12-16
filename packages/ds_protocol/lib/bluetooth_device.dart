@@ -51,8 +51,6 @@ class BluetoothDevice {
           BluetoothKind.unknown,
         ),
         connected: asBoolOr(json['connected'], false),
-        batteryPercent: (json['batteryPercent'] is num
-            ? (json['batteryPercent'] as num).toInt()
-            : null),
+        batteryPercent: asNullablePercent(json['batteryPercent'])?.toInt(),
       );
 }

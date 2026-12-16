@@ -74,8 +74,6 @@ class PeripheralSession {
         ),
         active: asBoolOr(json['active'], false),
         peerId: asStringOrNull(json['peerId']),
-        startedAt: (json['startedAt'] is num
-            ? (json['startedAt'] as num).toInt()
-            : null),
+        startedAt: asNullableNonNegativeInt(json['startedAt']),
       );
 }

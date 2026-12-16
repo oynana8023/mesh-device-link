@@ -39,8 +39,7 @@ PeerDevice peerDeviceFromRelay(Map<String, dynamic> entry) {
   final deviceId = asStringOrNull(entry['deviceId']) ??
       asStringOrNull(baseInfo['deviceId']) ??
       '';
-  final lastSeen =
-      entry['lastSeen'] is num ? (entry['lastSeen'] as num).toInt() : null;
+  final lastSeen = asNullableNonNegativeInt(entry['lastSeen']);
   // 补齐设备标识，确保身份信息在反序列化前已有兜底值。
   final infoMap = <String, dynamic>{...baseInfo, 'deviceId': deviceId};
   return PeerDevice.fromJson({

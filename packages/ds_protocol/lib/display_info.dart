@@ -41,11 +41,9 @@ class DisplayInfo {
   factory DisplayInfo.fromJson(Map<String, dynamic> json) => DisplayInfo(
         id: asStringOrNull(json['id']) ?? '',
         name: asStringOrNull(json['name']) ?? '',
-        widthPx: asNumOr(json['widthPx'], 0).toInt(),
-        heightPx: asNumOr(json['heightPx'], 0).toInt(),
+        widthPx: asNonNegativeInt(json['widthPx'], 0),
+        heightPx: asNonNegativeInt(json['heightPx'], 0),
         primary: asBoolOr(json['primary'], false),
-        brightnessPercent: (json['brightnessPercent'] is num
-            ? (json['brightnessPercent'] as num).toDouble()
-            : null),
+        brightnessPercent: asNullablePercent(json['brightnessPercent']),
       );
 }

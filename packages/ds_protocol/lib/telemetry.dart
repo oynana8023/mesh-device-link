@@ -62,7 +62,7 @@ class TelemetryPacket {
   factory TelemetryPacket.fromJson(Map<String, dynamic> json) =>
       TelemetryPacket(
         deviceId: asStringOrEmpty(json['deviceId']),
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         metrics: (json['metrics'] is List ? json['metrics'] as List : const [])
             .whereType<Map>()
             .map((e) => TelemetryMetric.fromJson(e.cast<String, dynamic>()))

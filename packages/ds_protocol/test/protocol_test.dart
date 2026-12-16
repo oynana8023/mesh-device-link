@@ -567,6 +567,90 @@ void main() {
       expect(entry.path, '');
       expect(entry.isDir, false);
     });
+
+    test('文件传输任务负字节归一，进度钳到 0–1', () {
+      final task = FileTransferTask.fromJson(<String, dynamic>{
+        'taskId': 't1',
+        'name': 'a.bin',
+        'remotePath': '/a.bin',
+        'transferredBytes': -10,
+        'totalBytes': -5,
+      });
+      expect(task.transferredBytes, 0);
+      expect(task.totalBytes, 0);
+      expect(task.progress, isNull);
+
+      final half = FileTransferTask.fromJson(<String, dynamic>{
+        'taskId': 't2',
+        'name': 'b.bin',
+        'remotePath': '/b.bin',
+        'transferredBytes': 150,
+        'totalBytes': 100,
+      });
+      expect(half.progress, 1.0);
+    });
+
+    test('文件条目负大小 / 负时间戳回落 null', () {
+      final entry = FileEntry.fromJson(<String, dynamic>{
+        'name': 'f',
+        'path': '/f',
+        'size': -3,
+        'modifiedAt': -1,
+      });
+      expect(entry.size, isNull);
+      expect(entry.modifiedAt, isNull);
+    });
+
+    test('剪贴板 / 通知负时间戳回落 0', () {
+      final clip = ClipboardEntry.fromJson(<String, dynamic>{
+        'timestamp': -999,
+        'deviceId': 1,
+      });
+      expect(clip.timestamp, 0);
+
+      final note = DeviceNotification.fromJson(<String, dynamic>{
+        'timestamp': -5,
+        'deviceId': 1,
+        'appName': 1,
+        'title': 2,
+      });
+      expect(note.timestamp, 0);
+    });
+
+    test('媒体播放位置 / 时长为负或非有限时回落 null', () {
+      final media = MediaState.fromJson(<String, dynamic>{
+        'positionMs': -400,
+        'durationMs': double.nan,
+      });
+      expect(media.positionMs, isNull);
+      expect(media.durationMs, isNull);
+    });
+
+    test('蓝牙电量与 CPU 占用钳到 0–100', () {
+      final bt = BluetoothDevice.fromJson(<String, dynamic>{
+        'name': 'h',
+        'address': 'aa:bb',
+        'batteryPercent': 250,
+      });
+      expect(bt.batteryPercent, 100);
+
+      final proc = ProcessEntry.fromJson(<String, dynamic>{
+        'name': 'p',
+        'cpuPercent': 140,
+        'memoryMb': -4,
+      });
+      expect(proc.cpuPercent, 100);
+      expect(proc.memoryMb, 0);
+    });
+
+    test('系统摘要负活跃连接数回落 null', () {
+      final summary = SystemSummary.fromJson(<String, dynamic>{
+        'activeConnections': -3,
+        'uptimeMs': -2,
+      });
+      expect(summary.activeConnections, isNull);
+      expect(summary.uptimeMs, 0);
+    });
   });
   group('音频 / 视频规范协商', () {
     test('音频编码取交集，无交集回落 pcm16', () {

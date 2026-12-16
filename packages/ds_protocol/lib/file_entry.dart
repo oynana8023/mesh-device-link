@@ -44,10 +44,8 @@ class FileEntry {
         name: asStringOrEmpty(json['name']),
         path: asStringOrEmpty(json['path']),
         isDir: asBoolOr(json['isDir'], false),
-        size: json['size'] is num ? (json['size'] as num).toInt() : null,
-        modifiedAt: json['modifiedAt'] is num
-            ? (json['modifiedAt'] as num).toInt()
-            : null,
+        size: asNullableNonNegativeInt(json['size']),
+        modifiedAt: asNullableNonNegativeInt(json['modifiedAt']),
         mimeType: asStringOrNull(json['mimeType']),
       );
 }

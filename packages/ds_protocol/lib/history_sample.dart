@@ -16,7 +16,7 @@ class HistoryPoint {
       };
 
   factory HistoryPoint.fromJson(Map<String, dynamic> json) => HistoryPoint(
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         value: asNumOr(json['value'], 0).toDouble(),
       );
 }

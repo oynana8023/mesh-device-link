@@ -228,14 +228,11 @@ class PeripheralStreamSession {
             : null,
         reconnectAttempts:
             asNumOr(json['reconnectAttempts'], 0).toInt().clamp(0, 100000),
-        lastDisconnectedAt: json['lastDisconnectedAt'] is num
-            ? (json['lastDisconnectedAt'] as num).toInt()
-            : null,
+        lastDisconnectedAt:
+            asNullableNonNegativeInt(json['lastDisconnectedAt']),
         peerId: asStringOrNull(json['peerId']),
         errorMessage: asStringOrNull(json['errorMessage']),
-        startedAt: json['startedAt'] is num
-            ? (json['startedAt'] as num).toInt()
-            : null,
+        startedAt: asNullableNonNegativeInt(json['startedAt']),
       );
 }
 
@@ -315,20 +312,12 @@ class AudioStreamSpec {
       };
 
   factory AudioStreamSpec.fromJson(Map<String, dynamic> json) {
-    final sampleRate = (json['sampleRate'] is num
-            ? (json['sampleRate'] as num).toInt()
-            : 44100)
-        .clamp(8000, 192000);
-    final channels =
-        (json['channels'] is num ? (json['channels'] as num).toInt() : 1)
-            .clamp(1, 2);
-    final bitDepth =
-        (json['bitDepth'] is num ? (json['bitDepth'] as num).toInt() : 16)
-            .clamp(8, 32);
-    final targetBufferMs = (json['targetBufferMs'] is num
-            ? (json['targetBufferMs'] as num).toInt()
-            : 120)
-        .clamp(20, 1000);
+    final sampleRate =
+        asNumOr(json['sampleRate'], 44100).toInt().clamp(8000, 192000);
+    final channels = asNumOr(json['channels'], 1).toInt().clamp(1, 2);
+    final bitDepth = asNumOr(json['bitDepth'], 16).toInt().clamp(8, 32);
+    final targetBufferMs =
+        asNumOr(json['targetBufferMs'], 120).toInt().clamp(20, 1000);
     return AudioStreamSpec(
       sampleRate: sampleRate,
       channels: channels,
@@ -421,17 +410,11 @@ class VideoStreamSpec {
       };
 
   factory VideoStreamSpec.fromJson(Map<String, dynamic> json) {
-    final width = (json['width'] is num ? (json['width'] as num).toInt() : 1280)
-        .clamp(16, 4096);
-    final height =
-        (json['height'] is num ? (json['height'] as num).toInt() : 720)
-            .clamp(16, 4096);
-    final fps =
-        (json['fps'] is num ? (json['fps'] as num).toInt() : 30).clamp(1, 120);
-    final bitrateKbps = (json['bitrateKbps'] is num
-            ? (json['bitrateKbps'] as num).toInt()
-            : 2000)
-        .clamp(64, 20000);
+    final width = asNumOr(json['width'], 1280).toInt().clamp(16, 4096);
+    final height = asNumOr(json['height'], 720).toInt().clamp(16, 4096);
+    final fps = asNumOr(json['fps'], 30).toInt().clamp(1, 120);
+    final bitrateKbps =
+        asNumOr(json['bitrateKbps'], 2000).toInt().clamp(64, 20000);
     return VideoStreamSpec(
       width: width,
       height: height,
@@ -513,12 +496,10 @@ class StreamQualityStats {
       jitterMs:
           asNumOr(json['jitterMs'], 0).toDouble().clamp(0, 10000).toDouble(),
       packetLoss: clamp01(asNumOr(json['packetLoss'], 0)),
-      rttMs: json['rttMs'] is num ? (json['rttMs'] as num).toInt() : null,
+      rttMs: asNullableNonNegativeInt(json['rttMs']),
       bufferDepthMs: asNumOr(json['bufferDepthMs'], 0).toInt().clamp(0, 5000),
-      batteryPct: json['batteryPct'] is num
-          ? (json['batteryPct'] as num).toInt().clamp(0, 100)
-          : null,
-      updatedAt: asNumOr(json['updatedAt'], 0).toInt(),
+      batteryPct: asNullablePercent(json['batteryPct'])?.toInt(),
+      updatedAt: asNonNegativeInt(json['updatedAt'], 0),
     );
   }
 }

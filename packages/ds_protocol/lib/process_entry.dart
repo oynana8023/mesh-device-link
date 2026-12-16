@@ -42,9 +42,9 @@ class ProcessEntry {
 
   factory ProcessEntry.fromJson(Map<String, dynamic> json) => ProcessEntry(
         name: asStringOrNull(json['name']) ?? '',
-        pid: (json['pid'] is num ? (json['pid'] as num).toInt() : null),
-        cpuPercent: asNumOr(json['cpuPercent'], 0).toDouble(),
-        memoryMb: asNumOr(json['memoryMb'], 0).toDouble(),
+        pid: asNullableNonNegativeInt(json['pid']),
+        cpuPercent: asPercent(json['cpuPercent'], 0),
+        memoryMb: asNonNegativeDouble(json['memoryMb'], 0),
         foreground: asBoolOr(json['foreground'], false),
         packageName: asStringOrNull(json['packageName']),
       );

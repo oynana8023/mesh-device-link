@@ -134,9 +134,7 @@ class PeerDevice {
             ? PermissionSet.fromJson(
                 json['permissions'] as Map<String, dynamic>)
             : PermissionSet.defaults(),
-        lastHeartbeatAt: json['lastHeartbeatAt'] is num
-            ? (json['lastHeartbeatAt'] as num).toInt()
-            : null,
+        lastHeartbeatAt: asNullableNonNegativeInt(json['lastHeartbeatAt']),
         channel: decodeEnum(
           ChannelMode.values,
           asStringOrNull(json['channel']),

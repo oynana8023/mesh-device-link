@@ -29,15 +29,9 @@ class SystemSummary {
       };
 
   factory SystemSummary.fromJson(Map<String, dynamic> json) => SystemSummary(
-        uptimeMs: asNumOr(json['uptimeMs'], 0).toInt(),
-        loadAverage1m: (json['loadAverage1m'] is num
-            ? (json['loadAverage1m'] as num).toDouble()
-            : null),
-        loadAverage5m: (json['loadAverage5m'] is num
-            ? (json['loadAverage5m'] as num).toDouble()
-            : null),
-        activeConnections: (json['activeConnections'] is num
-            ? (json['activeConnections'] as num).toInt()
-            : null),
+        uptimeMs: asNonNegativeInt(json['uptimeMs'], 0),
+        loadAverage1m: asNullableFiniteDouble(json['loadAverage1m']),
+        loadAverage5m: asNullableFiniteDouble(json['loadAverage5m']),
+        activeConnections: asNullableNonNegativeInt(json['activeConnections']),
       );
 }

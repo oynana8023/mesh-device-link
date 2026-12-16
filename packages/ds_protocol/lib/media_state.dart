@@ -54,12 +54,8 @@ class MediaState {
         artist: asStringOrNull(json['artist']),
         hasNext: asBoolOr(json['hasNext'], false),
         hasPrevious: asBoolOr(json['hasPrevious'], false),
-        positionMs: (json['positionMs'] is num
-            ? (json['positionMs'] as num).toInt()
-            : null),
-        durationMs: (json['durationMs'] is num
-            ? (json['durationMs'] as num).toInt()
-            : null),
+        positionMs: asNullableNonNegativeInt(json['positionMs']),
+        durationMs: asNullableNonNegativeInt(json['durationMs']),
         muted: asBoolOr(json['muted'], false),
       );
 }

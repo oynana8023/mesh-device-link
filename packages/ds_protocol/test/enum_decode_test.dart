@@ -30,4 +30,62 @@ void main() {
       expect(decodeEnum(Permission.values, null, fallback), fallback);
     });
   });
+
+  group('asNonNegativeInt 非负整数守卫', () {
+    test('合法非负整数返回原值', () {
+      expect(asNonNegativeInt(42, 0), 42);
+      expect(asNonNegativeInt(0, 7), 0);
+    });
+
+    test('负值 / 非有限 / null / 类型不符回落 fallback', () {
+      expect(asNonNegativeInt(-3, 7), 7);
+      expect(asNonNegativeInt(double.nan, 7), 7);
+      expect(asNonNegativeInt(double.infinity, 7), 7);
+      expect(asNonNegativeInt(null, 7), 7);
+      expect(asNonNegativeInt('5', 7), 7);
+    });
+  });
+
+  group('asNullableNonNegativeInt 可空非负整数', () {
+    test('合法非负整数返回原值，其余返回 null', () {
+      expect(asNullableNonNegativeInt(42), 42);
+      expect(asNullableNonNegativeInt(-1), null);
+      expect(asNullableNonNegativeInt(double.nan), null);
+      expect(asNullableNonNegativeInt(null), null);
+      expect(asNullableNonNegativeInt('x'), null);
+    });
+  });
+
+  group('asNonNegativeDouble 非负浮点', () {
+    test('合法非负返回原值，负值 / 非有限回落 fallback', () {
+      expect(asNonNegativeDouble(3.5, 0), 3.5);
+      expect(asNonNegativeDouble(-2, 0), 0);
+      expect(asNonNegativeDouble(double.nan, 1.5), 1.5);
+    });
+  });
+
+  group('asNullableFiniteDouble 可空有限浮点', () {
+    test('有限数返回原值，非有限返回 null', () {
+      expect(asNullableFiniteDouble(-2.5), -2.5);
+      expect(asNullableFiniteDouble(double.nan), null);
+      expect(asNullableFiniteDouble(double.infinity), null);
+      expect(asNullableFiniteDouble(null), null);
+    });
+  });
+
+  group('asPercent / asNullablePercent 百分比钳制', () {
+    test('越界钳到 0–100，非法回落', () {
+      expect(asPercent(150, 0), 100);
+      expect(asPercent(-40, 0), 0);
+      expect(asPercent(55, 0), 55);
+      expect(asPercent(double.nan, 12), 12);
+    });
+
+    test('可空百分比非法返回 null', () {
+      expect(asNullablePercent(200), 100);
+      expect(asNullablePercent(-10), 0);
+      expect(asNullablePercent(double.nan), null);
+      expect(asNullablePercent(null), null);
+    });
+  });
 }
