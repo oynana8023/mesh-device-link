@@ -759,8 +759,9 @@
 
 **边界 / 待办**：
 - 资源回滚收尾（✅ 已修复，commit `a8727a7`）：`StartAudioCapture` 原在 `client->Start()` 失败时局部指针已 Release、成员 `capture_client_/audio_capture_/capture_format_` 未清空形成悬垂，后续 `StopAudioCapture` 会二次 Release；改为启动成功后再登记成员，失败路径成员保持 null。渲染回放路径复核无同类悬垂。
+- COM 句柄规范收尾（✅ 已修复，commit `f732a48`）：渲染 / 采集 / 主音量三处 `GetDefaultAudioEndpoint` 失败分支在 `device` 已填充时未 `Release`，按 COM 规范补 `if (device != nullptr) device->Release();`；其余枚举 / 激活 / 混音格式失败路径逐级释放复核完备。
 - 格式匹配缺口：WASAPI 端点混音格式可能为 IEEE float32，而对端当前推 PCM16，直接写字节会失真/噪声；采样率 / 声道 / 位深随编码协商（M-D）阶段收尾，本轮代码注释与台账已标注。
-- 采集范围为 loopback 系统回放声；麦克风物理端点（eCapture）采集尚未落地，当前 `startMicCapture` 通道复用 loopback 回采。
+- 采集范围为 loopback 系统回放声；麦克风物理端点（eCapture）已按 `source` 参数化（见 13.ai T3），Dart 侧端点选择尚未透传。
 - Android 真机音频回传 / 外放待验（#304 规格透传已落地，见 13.ah）。
 - 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023。
 
