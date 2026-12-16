@@ -65,7 +65,7 @@ class PairingRequest {
           asStringOrNull(json['deviceType']),
           DeviceType.unknown,
         ),
-        createdAt: asNumOr(json['createdAt'], 0).toInt(),
+        createdAt: asNonNegativeInt(json['createdAt'], 0),
         status: decodeEnum(
           PairingStatus.values,
           asStringOrNull(json['status']),

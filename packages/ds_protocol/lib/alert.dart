@@ -71,7 +71,7 @@ class AlertRule {
         threshold: asNumOr(json['threshold'], 0).toDouble(),
         enabled: asBoolOr(json['enabled'], true),
         message: asStringOrNull(json['message']) ?? '',
-        cooldownMs: asNumOr(json['cooldownMs'], 300000).toInt(),
+        cooldownMs: asNonNegativeInt(json['cooldownMs'], 300000),
       );
 }
 

@@ -73,7 +73,7 @@ class Packet {
         ),
         deviceId: asStringOrEmpty(json['deviceId']),
         peerId: asStringOrNull(json['peerId']),
-        timestamp: asNumOr(json['timestamp'], 0).toInt(),
+        timestamp: asNonNegativeInt(json['timestamp'], 0),
         requestId: asStringOrEmpty(json['requestId']),
         payload: json['payload'] is Map
             ? (json['payload'] as Map).cast<String, dynamic>()

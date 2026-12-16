@@ -568,6 +568,23 @@ void main() {
       expect(entry.isDir, false);
     });
 
+    test('信封 / 配对请求 / 告警冷却负时间戳与负时长回落', () {
+      final packet = Packet.fromJson(<String, dynamic>{'timestamp': -7});
+      expect(packet.timestamp, 0);
+
+      final pairing = PairingRequest.fromJson(<String, dynamic>{
+        'createdAt': -12,
+        'deviceType': 1,
+      });
+      expect(pairing.createdAt, 0);
+
+      final rule = AlertRule.fromJson(<String, dynamic>{
+        'key': 'cpu',
+        'cooldownMs': -5,
+      });
+      expect(rule.cooldownMs, 300000);
+    });
+
     test('文件传输任务负字节归一，进度钳到 0–1', () {
       final task = FileTransferTask.fromJson(<String, dynamic>{
         'taskId': 't1',
