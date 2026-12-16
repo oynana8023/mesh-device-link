@@ -21,7 +21,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { URL } = require('url');
 
-const PORT = Number(process.env.PORT || 8760);
+const PORT = envInt('PORT', 8760, 1, 65535);
 const HEARTBEAT_TTL_MS = 30 * 1000;
 const LONG_POLL_MS = 25 * 1000;
 const CLEANUP_INTERVAL_MS = 15 * 1000;
@@ -39,11 +39,23 @@ const MAX_INFO_VALUE_LENGTH = 128;
 /** 单条中继消息 payload 序列化字节上限；超出拒绝投递，防止大载荷在收件箱累积。 */
 const MAX_MESSAGE_PAYLOAD_BYTES = 64 * 1024;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
-const MAX_PEERS = Number(process.env.RELAY_MAX_PEERS || 256);
+const MAX_PEERS = envInt('RELAY_MAX_PEERS', 256, 1);
 /** 速率限流：固定窗口内每来源最大请求数；可由 RELAY_RATE_LIMIT 覆盖。 */
-const RATE_LIMIT_MAX = Number(process.env.RELAY_RATE_LIMIT || 300);
+const RATE_LIMIT_MAX = envInt('RELAY_RATE_LIMIT', 300, 1);
 /** 限流窗口（毫秒）；可由 RELAY_RATE_WINDOW_MS 覆盖。 */
-const RATE_LIMIT_WINDOW_MS = Number(process.env.RELAY_RATE_WINDOW_MS || 60 * 1000);
+const RATE_LIMIT_WINDOW_MS = envInt('RELAY_RATE_WINDOW_MS', 60 * 1000, 1000);
+
+/**
+ * 环境变量整数解析：缺省 / 空串回落 fallback；非有限数（NaN、Infinity）或
+ * 低于下限 / 高于上限时回落 fallback，避免脏配置让容量、限流、端口上限失效。
+ */
+function envInt(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || (max != null && n > max)) return fallback;
+  return Math.floor(n);
+}
 
 /** 环境变量真值解析：1/true/yes/on（忽略大小写与空白）视为开启。 */
 function isTruthy(value) {
@@ -491,3 +503,4 @@ module.exports.createRateLimiter = createRateLimiter;
 module.exports.payloadByteSize = payloadByteSize;
 module.exports.normalizeInfo = normalizeInfo;
 module.exports.MAX_MESSAGE_PAYLOAD_BYTES = MAX_MESSAGE_PAYLOAD_BYTES;
+module.exports.envInt = envInt;

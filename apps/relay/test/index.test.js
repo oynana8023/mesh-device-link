@@ -22,6 +22,7 @@ const {
   payloadByteSize,
   normalizeInfo,
   MAX_MESSAGE_PAYLOAD_BYTES,
+  envInt,
 } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
@@ -539,4 +540,23 @@ test('速率限流：超阈值请求返回 429，已放行请求不受影响', a
     assert.equal(third.status, 429);
     assert.match(third.json.error, /rate limit/);
   }, { rateLimitPerWindow: 2, rateLimitWindowMs: 60_000 });
+});
+
+test('envInt 缺省 / 非有限 / 越界回落 fallback，合法值保留', () => {
+  delete process.env.RELAY_TEST_INT;
+  assert.equal(envInt('RELAY_TEST_INT', 256, 1), 256);
+
+  process.env.RELAY_TEST_INT = 'abc';
+  assert.equal(envInt('RELAY_TEST_INT', 256, 1), 256);
+
+  process.env.RELAY_TEST_INT = '-5';
+  assert.equal(envInt('RELAY_TEST_INT', 256, 1), 256);
+
+  process.env.RELAY_TEST_INT = '70000';
+  assert.equal(envInt('RELAY_TEST_INT', 8760, 1, 65535), 8760);
+
+  process.env.RELAY_TEST_INT = '480';
+  assert.equal(envInt('RELAY_TEST_INT', 256, 1), 480);
+
+  delete process.env.RELAY_TEST_INT;
 });
