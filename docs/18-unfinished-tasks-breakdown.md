@@ -913,7 +913,7 @@
 - **传输选型（5.2）**：现状媒体走独立 TCP 37023；记录 TCP 队头阻塞取舍，未来低延迟路径（UDP/RTP 或 WebRTC + STUN/ICE/DTLS/SRTP）须真机测到 UDP 可达性与 NAT 类型后再评估，不在云端落地。
 - **来源清单（7）**：本轮核对过的官方文档与开源仓库 URL 集中列出；B站/抖音二次解读未作选型依据。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed（本轮无代码改动，基线复核）。
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed（本轮无代码改动，基线复核）。CI analyze / build-android / build-desktop 三流水线对 `8f0dbb6` 均 success。
 
 **边界 / 待办**：
 - 文档只沉淀 API 路径、生命周期与选型结论；原生采集 / 编码 / 加密实现仍须在真机或原生编译环境落地，云端不可复现项保持 `unsupported`。
