@@ -540,9 +540,13 @@ void MeshPlatformHandler::ReleaseAudioRenderer() {
   audio_ready_ = false;
 }
 
-bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
+bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
+                                            std::string& message) {
   std::lock_guard<std::mutex> lock(capture_mutex_);
   if (capture_running_) return true;
+
+  // source == "mic" 采物理麦克风（eCapture）；其余采渲染端点 loopback 系统回放声。
+  const bool useMic = source == "mic";
 
   IMMDeviceEnumerator* enumerator = nullptr;
   HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -553,12 +557,12 @@ bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
     return false;
   }
 
-  // loopback 采集默认渲染端点的回环声（系统正在播放的声音）。
   IMMDevice* device = nullptr;
-  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  const EDataFlow flow = useMic ? eCapture : eRender;
+  hr = enumerator->GetDefaultAudioEndpoint(flow, eConsole, &device);
   if (FAILED(hr)) {
     enumerator->Release();
-    message = "无默认音频渲染端点";
+    message = useMic ? "无默认录音麦克风端点" : "无默认音频渲染端点";
     return false;
   }
 
@@ -581,8 +585,10 @@ bool MeshPlatformHandler::StartAudioCapture(std::string& message) {
     return false;
   }
 
-  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                           AUDCLNT_STREAMFLAGS_LOOPBACK, 0, 0, format, nullptr);
+  const DWORD streamFlags =
+      useMic ? 0u : AUDCLNT_STREAMFLAGS_LOOPBACK;
+  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, streamFlags, 0, 0, format,
+                          nullptr);
   if (FAILED(hr)) {
     CoTaskMemFree(format);
     client->Release();
@@ -738,8 +744,16 @@ void MeshPlatformHandler::HandleMethodCall(
     // 启动失败回执 unsupported，不伪造可运行采集。
     const bool starting = method == "startSystemAudioCapture" || method == "startMicCapture";
     if (starting) {
+      // source 为 "mic" 采物理麦克风；缺省 / 其余值采 loopback 系统回放声。
+      std::string source;
+      if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        auto it = args->find(flutter::EncodableValue("source"));
+        if (it != args->end()) {
+          if (const auto* s = std::get_if<std::string>(&it->second)) source = *s;
+        }
+      }
       std::string message;
-      bool ok = StartAudioCapture(message);
+      bool ok = StartAudioCapture(source, message);
       result->Success(flutter::EncodableMap{
           {"success", ok},
           {"errorCode", ok ? "" : "unsupported"},

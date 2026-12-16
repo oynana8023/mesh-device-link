@@ -60,8 +60,9 @@ class MeshPlatformHandler {
   // 释放 WASAPI 渲染资源；重复调用安全。
   void ReleaseAudioRenderer();
 
-  // 启动 loopback 采集线程；失败回填 message 并返回 false。
-  bool StartAudioCapture(std::string& message);
+  // 启动采集线程；source 为 "mic" 时采物理麦克风（eCapture），其余采
+  // 渲染端点 loopback 系统回放声；失败回填 message 并返回 false。
+  bool StartAudioCapture(const std::string& source, std::string& message);
   // 停止采集线程并释放采集资源；重复调用安全。
   void StopAudioCapture();
   // 采集线程主循环：读包 → 组 PCM 字节列表 → 经 onAudioFrame 回传 Dart。

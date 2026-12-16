@@ -47,10 +47,13 @@ Future<void> main() async {
     // 待侧车编码器落地后再补，未就绪不声明。
     supportedAudioEncodings: baselineAudioEncodings.toList(),
     supportedVideoEncodings: baselineVideoEncodings.toList(),
-    // 外设复用角色：待原生采集 / 播放（AudioRecord / AudioTrack / CameraX /
-    // 虚拟设备）落地后在此声明本机支持的角色；未落地前保持空，卡片禁用，
-    // 不把未接通的外设暴露为可用入口。
-    peripheralRoles: const [],
+    // 外设复用角色：仅声明原生骨架已接通真实代码路径的音频角色
+    // （麦克风 AudioRecord 采集 / 喇叭 AudioTrack 外放）；摄像头 / 收音机 /
+    // 副屏管线未落地，保持不声明，卡片禁用，不造假可用入口。
+    peripheralRoles: const [
+      PeripheralRole.microphone,
+      PeripheralRole.speaker,
+    ],
   );
   final channel = relay == null
       ? null
