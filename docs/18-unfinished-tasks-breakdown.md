@@ -845,7 +845,7 @@
 - 本轮改动仅为防御性一致性加固；现有模型自身守卫齐全，当前脏输入不会触发解析异常，catch 分支面向未来字段演进兜底。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
-### 16. 第六轮云端收口：权限兜底收紧 + relay info 收敛 + 阻塞项联网调研参考（#318）
+### 16. 第六轮云端收口：权限兜底收紧 + relay info 收敛 + 阻塞项联网调研参考（#318，commit `b8663bd`）
 
 **背景**：继续把纯 Dart / Node / 协议可独立闭环项落地；对必须原生 / 真机的阻塞项，联网核对官方文档与成熟开源项目，沉淀结构化参考与落地路线（见 [22 · 阻塞项联网调研参考](22-blocked-references.md)）。
 
@@ -854,7 +854,7 @@
 - **relay info 标量收敛（#318）**：`normalizeInfo` 原先仅校验为普通对象即整体透传，嵌套对象 / 数组 / 超长串会随 `/peers` 在设备间分发；改为逐字段只保留字符串 / 数字 / 布尔标量，对象 / 数组丢弃，字符串截断到 `MAX_INFO_VALUE_LENGTH`（128）。补嵌套字段丢弃与超长截断用例。
 - **阻塞项联网调研沉淀（#318）**：核对 Android MediaProjection / Camera2、Microsoft DXGI Desktop Duplication / Windows.Graphics.Capture、scrcpy 工程文档、pub.dev 加密包元数据，整理为 docs/22：M-B 音频源选型与抖动缓冲 / 重采样；M-C 三端采集对象生命周期与释放顺序、解码渲染路径；M-D 编解码路线与 E2EE 选型（主选 `cryptography`、兜底 `pointycastle`，密钥托管 Keystore / DPAPI，禁止手写弱加密）。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 171 全绿；relay 25 pass / 0 fail；desktop 测试 6；format 0 changed。
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 171 全绿；relay 25 pass / 0 fail；desktop 测试 6；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `b8663bd` 均 success。
 
 **边界 / 待办**：
 - 本轮权限与 relay 加固为防御性收口；现状 31 条命令均已映射、info 标量化不影响既有合法字段。
