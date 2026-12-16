@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 95、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
+> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 28；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -987,7 +987,7 @@
 - 协议信封 / 帧编解码 / 权限映射 / 目录校验 / 二进制编解码 / 入站分发 / 命令调度 / 各子域存储沿用上几轮收口结论；代码内已无裸 `is num` 跳过有限值守卫的解码路径（工具函数自身除外）。
 - 中继入站校验、响应体归一、限流 / 容量沿用上几轮结论，本轮复核无回退。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 95、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 28 pass / 0 fail；format 1 changed（排版归一）。CI analyze / build-android / build-desktop 三流水线对 `fa03106` 均 success。
+**验证基线**：五包 analyze 0 issue；ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 28 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `fa03106`、补漏 commit `13a14f6` 均 success。
 
 **边界 / 待办**：
 - 本轮改动为解码边界归一，不改变既有合法消息的处理口径；时间戳以 Unix 毫秒非负为语义，不做未来时间戳拦截（沿用心跳可信度既有口径）。
