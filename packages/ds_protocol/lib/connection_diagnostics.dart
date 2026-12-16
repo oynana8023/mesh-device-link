@@ -3,6 +3,7 @@
 library;
 
 import 'channel.dart';
+import 'enum_decode.dart';
 
 /// 诊断问题严重级别。
 enum DiagnosticSeverity { info, warn, error, ok }
@@ -32,8 +33,8 @@ class DiagnosticIssue {
 
   factory DiagnosticIssue.fromJson(Map<String, dynamic> json) =>
       DiagnosticIssue(
-        code: json['code'] as String? ?? '',
-        message: json['message'] as String? ?? '',
+        code: asStringOrNull(json['code']) ?? '',
+        message: asStringOrNull(json['message']) ?? '',
         severity: DiagnosticSeverity.values.firstWhere(
             (s) => s.name == json['severity'],
             orElse: () => DiagnosticSeverity.info),
@@ -116,15 +117,15 @@ class ConnectionDiagnostics {
 
   factory ConnectionDiagnostics.fromJson(Map<String, dynamic> json) =>
       ConnectionDiagnostics(
-        peerId: json['peerId'] as String? ?? '',
-        peerSeen: json['peerSeen'] as bool? ?? false,
-        peerOnline: json['peerOnline'] as bool? ?? false,
+        peerId: asStringOrNull(json['peerId']) ?? '',
+        peerSeen: asBoolOr(json['peerSeen'], false),
+        peerOnline: asBoolOr(json['peerOnline'], false),
         channel: ChannelMode.values.firstWhere(
           (c) => c.name == json['channel'],
           orElse: () => ChannelMode.unknown,
         ),
-        hasControlChannel: json['hasControlChannel'] as bool? ?? false,
-        lastError: json['lastError'] as String?,
+        hasControlChannel: asBoolOr(json['hasControlChannel'], false),
+        lastError: asStringOrNull(json['lastError']),
         issues: (json['issues'] is List ? json['issues'] as List : const [])
             .whereType<Map<String, dynamic>>()
             .map(DiagnosticIssue.fromJson)

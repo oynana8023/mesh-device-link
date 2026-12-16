@@ -1019,5 +1019,31 @@ void main() {
       expect(mixed.issues, hasLength(1));
       expect(mixed.issues.single.code, 'ok');
     });
+
+    test('ConnectionDiagnostics 脏布尔/字符串字段回落默认，不抛异常', () {
+      final dirty = ConnectionDiagnostics.fromJson(const {
+        'peerId': 42,
+        'peerSeen': 1,
+        'peerOnline': 'yes',
+        'hasControlChannel': 0,
+        'lastError': 123,
+        'channel': 7,
+      });
+      expect(dirty.peerId, '');
+      expect(dirty.peerSeen, false);
+      expect(dirty.peerOnline, false);
+      expect(dirty.hasControlChannel, false);
+      expect(dirty.lastError, isNull);
+      expect(dirty.channel, ChannelMode.unknown);
+
+      final issueDirty = DiagnosticIssue.fromJson(const {
+        'code': 9,
+        'message': 8,
+        'severity': 5,
+      });
+      expect(issueDirty.code, '');
+      expect(issueDirty.message, '');
+      expect(issueDirty.severity, DiagnosticSeverity.info);
+    });
   });
 }

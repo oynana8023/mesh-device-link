@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 73、ds_sensor 10、ds_control 121、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 74、ds_sensor 10、ds_control 121、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
