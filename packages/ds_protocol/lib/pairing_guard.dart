@@ -19,10 +19,12 @@ class PairingGuard {
   final int Function() _now;
 
   PairingGuard({
-    this.maxAttempts = 5,
-    this.lockout = const Duration(minutes: 2),
+    int maxAttempts = 5,
+    Duration lockout = const Duration(minutes: 2),
     int Function()? now,
-  }) : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+  })  : maxAttempts = maxAttempts < 1 ? 1 : maxAttempts,
+        lockout = lockout.isNegative ? Duration.zero : lockout,
+        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   int get failures => _failures;
 

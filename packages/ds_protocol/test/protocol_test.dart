@@ -845,6 +845,26 @@ void main() {
       t += 31000;
       expect(g.isLocked, false);
     });
+
+    test('maxAttempts 0 / 负值归一为 1，首次失败即锁定', () {
+      for (final bad in [0, -3]) {
+        final g = PairingGuard(maxAttempts: bad, now: () => 1000);
+        expect(g.failures, 0);
+        g.recordFailure();
+        expect(g.isLocked, true, reason: 'maxAttempts=$bad 应归一为 1');
+      }
+    });
+
+    test('lockout 负值归一为零时长，锁定后立即过期', () {
+      var t = 1000;
+      final g = PairingGuard(
+          maxAttempts: 1,
+          lockout: const Duration(milliseconds: -50),
+          now: () => t);
+      g.recordFailure();
+      expect(g.isLocked, false);
+      expect(g.remainingLockout, isNull);
+    });
   });
 
   group('配对扫码载荷', () {
