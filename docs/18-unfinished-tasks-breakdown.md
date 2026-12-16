@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 174、relay 27；analyze 0 issue。
+> 基线（已运行）：ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 27；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -937,4 +937,22 @@
 
 **边界 / 待办**：
 - 本轮改动为入参边界归一与校验收紧，不改变既有合法消息的处理口径；直连解析当前按 IPv4 `host:port` 处理，IPv6 字面量地址解析属后续增强。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 21. 第十轮云端收口：快捷动作逐条解码收敛 + relay kind 字符串归一（#323，commit `087abc0`）
+
+**背景**：继续从纯 Dart / Node / 协议可独立闭环路径做健壮性收口；本轮聚焦持久化列表解码的单条容错，以及中继信封类型字段的脏类型归一。
+
+**本轮落地**：
+- **快捷动作逐条解码收敛（#323）**：`SettingsStore.loadQuickActions` 原先用 `.map(QuickAction.fromJson)` 一次性映射，单条脏条目若在解码期抛错会中断整个映射、连累其余合法动作；改为逐条 try/catch 循环，坏条目跳过、好条目保留，缺 id / 缺 label 的条目过滤。补用例：混合合法、缺 id、缺 label 三条时仅保留合法动作。
+- **relay kind 字符串归一（#323）**：`/signal`、`/relay` 投递时 `kind` 若为对象 / 数字 / 空串 / 空白，原先原样塞进消息信封；归一为「非空字符串沿用，否则按路径回落默认 `signal` / `relay`」。补用例：`{}`、`5`、`''`、`'   '`、`null` 五类脏 kind 全部回落 `signal`，合法 `telemetry` 保持原值。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 持久化：`AppSettings.fromJson` 布尔回落、字符串过滤、List whereType 守卫完备；`PlainSecretStore` 读写异常收敛为空值 / 静默成功；审计 / 收件 / 遥测为内存态，容量裁剪与只读视图沿用上几轮结论。
+- 协议信封：`Packet.fromJson` 枚举回落、数值有限值守卫、payload Map 兜底完备；代码内无裸数值解析路径。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175 全绿；relay 27 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `087abc0` 均 success。
+
+**边界 / 待办**：
+- 本轮改动为解码容错与类型归一，不改变既有合法消息的处理口径；审计 / 收件 / 遥测的持久化落盘属后续阶段，当前为内存态。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
