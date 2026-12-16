@@ -2483,6 +2483,10 @@ class MeshRepository extends ChangeNotifier {
     for (final entry in _peripheralControllers.entries) {
       final session = entry.value.session;
       if (session.direction != PeripheralStreamDirection.source) continue;
+      if (session.state == PeripheralStreamState.stopped ||
+          session.state == PeripheralStreamState.error) {
+        continue;
+      }
       if (session.role != PeripheralRole.microphone &&
           session.role != PeripheralRole.speaker) {
         continue;
@@ -2502,6 +2506,10 @@ class MeshRepository extends ChangeNotifier {
     for (final entry in _peripheralControllers.entries) {
       final session = entry.value.session;
       if (session.direction != PeripheralStreamDirection.source) continue;
+      if (session.state == PeripheralStreamState.stopped ||
+          session.state == PeripheralStreamState.error) {
+        continue;
+      }
       if (session.role != PeripheralRole.camera &&
           session.role != PeripheralRole.extendedScreen) {
         continue;
