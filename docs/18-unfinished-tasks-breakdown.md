@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 74、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 170、relay 24；analyze 0 issue。
+> 基线（已运行）：ds_protocol 74、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 171、relay 24；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -826,5 +826,23 @@
 - 桌面蓝牙枚举仍阻塞在 WinRT / WMI 未接入（`getBluetooth` 回空列表）；桌面通知 / 媒体会话原生侧车尚未实现，采集器保持空态。
 - 摄像头 / 屏幕采集 / 视频解码渲染仍属 M-C 真机阶段；云端 Linux 不可复现 Camera2、MediaProjection、Desktop Duplication、MF 管线，未接通前一律回 `unsupported`。
 - 进程启停 / 会话控制（锁屏 / 注销 / 睡眠 / 重启 / 唤醒）属 `dangerousCommands`，真机验收前不进入落地目录；云端不写入未授权高危动作。
+
+### 15. 第五轮云端健壮性扫描 · 列表型入站解析逐条兜底（#317）
+
+**背景**：继续从纯 Dart / Node / 协议可独立闭环路径做健壮性收口；先全量复核协议模型 `fromJson`、控制通道、音视频二进制编解码、持久化、relay 服务端与桌面 cpp 亮度兜底链路的脏输入守卫。
+
+**本轮落地**：
+- **列表型入站 handler 逐条 try 兜底（#317）**：`_handleProcesses` / `_handleBluetooth` / `_handleDisplays` 原先 `.map((e) => Model.fromJson(e.cast<String, dynamic>()))` 批量解析，单条脏条目若在未来模型字段变化时抛类型异常，会导致整批列表被丢弃。对齐既有单条 handler（剪贴板 / 通知 / 媒体 / 摘要）的 try 口径，改为逐条解析、异常条目跳过、合法条目正常入库；非 Map 元素仍由 `whereType<Map>()` 前置过滤。补 1 条回归测试：进程 / 蓝牙 / 显示器三类消息混入字符串、数字与不完整 Map 脏元素时不抛异常，合法条目正确入库。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 协议模型：`peer_session` / `capability` / `device_info` / `peripheral_stream` / `packet` / `mesh_message` / `system_summary` / `file_entry` / `file_transfer` / `media_state` / `display_info` 等数值与对象字段均先 `is num` / `is Map` / `is List` 守卫再取值，枚举经 `decodeEnum` 回落默认，未见未守卫裸转。
+- 二进制编解码：音频 / 视频帧解码器对魔数、版本、载荷上限、半包等待、编码索引越界回落均有守卫；`BinaryStreamChannel` 订阅 / controller 关闭有 `isClosed` 守卫与 onError 转发；文本帧解码器有长度上限与 `FormatException` 归一化。
+- 服务端与持久化：relay 有请求体体积上限、收件箱上限、鉴权、限流、容量上限与主 try/catch；`settings_store` 读写整体 try/catch 回落默认；`PlainSecretStore` 读写清异常收敛为空值 / 静默成功。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 74、ds_sensor 10、ds_control 123、ds_ui 30、ds_app 171 全绿；relay 24 pass / 0 fail；desktop 测试 6；format 0 changed。
+
+**边界 / 待办**：
+- 本轮改动仅为防御性一致性加固；现有模型自身守卫齐全，当前脏输入不会触发解析异常，catch 分支面向未来字段演进兜底。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
 
 

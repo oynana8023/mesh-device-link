@@ -665,6 +665,54 @@ void main() {
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
+  test('列表型入站消息混入脏元素时跳过坏条目，合法条目正常入库', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.processes,
+      'payload': {
+        'processes': [
+          'not-a-map',
+          123,
+          const ProcessEntry(name: '系统界面', pid: 1).toJson(),
+        ],
+      },
+    });
+    expect(repo.processesOf('p1').single.name, '系统界面');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.bluetooth,
+      'payload': {
+        'bluetooth': [
+          {'name': '脏条目'},
+          const BluetoothDevice(
+                  name: '耳机',
+                  address: 'AA:BB',
+                  kind: BluetoothKind.headset,
+                  connected: true)
+              .toJson(),
+        ],
+      },
+    });
+    expect(repo.bluetoothOf('p1').where((d) => d.name == '耳机').length, 1);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {
+        'displays': [
+          'x',
+          const DisplayInfo(id: 'd1', name: '主屏', primary: true).toJson(),
+        ],
+      },
+    });
+    expect(repo.displaysOf('p1').single.name, '主屏');
+  });
+
   test('业务消息经收件箱分发入库：剪贴板/通知/媒体/显示器/摘要', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

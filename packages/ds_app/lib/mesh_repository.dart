@@ -1669,10 +1669,14 @@ class MeshRepository extends ChangeNotifier {
     }
     final raw = payload['processes'];
     if (raw is! List) return;
-    final processes = raw
-        .whereType<Map>()
-        .map((e) => ProcessEntry.fromJson(e.cast<String, dynamic>()))
-        .toList();
+    final processes = <ProcessEntry>[];
+    for (final e in raw.whereType<Map>()) {
+      try {
+        processes.add(ProcessEntry.fromJson(e.cast<String, dynamic>()));
+      } catch (_) {
+        // 脏条目跳过：避免单条坏数据导致整批进程列表被丢弃。
+      }
+    }
     replaceProcesses(from, processes);
   }
 
@@ -1683,10 +1687,14 @@ class MeshRepository extends ChangeNotifier {
     }
     final raw = payload['bluetooth'];
     if (raw is! List) return;
-    final devices = raw
-        .whereType<Map>()
-        .map((e) => BluetoothDevice.fromJson(e.cast<String, dynamic>()))
-        .toList();
+    final devices = <BluetoothDevice>[];
+    for (final e in raw.whereType<Map>()) {
+      try {
+        devices.add(BluetoothDevice.fromJson(e.cast<String, dynamic>()));
+      } catch (_) {
+        // 脏条目跳过：避免单条坏数据导致整批蓝牙列表被丢弃。
+      }
+    }
     replaceBluetooth(from, devices);
   }
 
@@ -1867,10 +1875,14 @@ class MeshRepository extends ChangeNotifier {
     }
     final raw = payload['displays'];
     if (raw is! List) return;
-    final displays = raw
-        .whereType<Map>()
-        .map((e) => DisplayInfo.fromJson(e.cast<String, dynamic>()))
-        .toList();
+    final displays = <DisplayInfo>[];
+    for (final e in raw.whereType<Map>()) {
+      try {
+        displays.add(DisplayInfo.fromJson(e.cast<String, dynamic>()));
+      } catch (_) {
+        // 脏条目跳过：避免单条坏数据导致整批显示器列表被丢弃。
+      }
+    }
     replaceDisplays(from, displays);
   }
 
