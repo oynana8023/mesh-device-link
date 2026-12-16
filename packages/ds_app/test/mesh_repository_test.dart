@@ -21,6 +21,20 @@ PeerDevice _peer(String id) => PeerDevice(
     );
 
 void main() {
+  test('host:port 解析与端口越界拒绝', () {
+    expect(MeshRepository.splitHostPort('192.168.1.20:37022'),
+        ('192.168.1.20', 37022));
+    expect(MeshRepository.splitHostPort('10.0.0.1:8080'), ('10.0.0.1', 8080));
+    // 端口越界 / 非数字 / 缺冒号 / 空输入一律拒绝。
+    expect(MeshRepository.splitHostPort('1.2.3.4:0'), isNull);
+    expect(MeshRepository.splitHostPort('1.2.3.4:65536'), isNull);
+    expect(MeshRepository.splitHostPort('1.2.3.4:-1'), isNull);
+    expect(MeshRepository.splitHostPort('1.2.3.4:abc'), isNull);
+    expect(MeshRepository.splitHostPort('no-port'), isNull);
+    expect(MeshRepository.splitHostPort(null), isNull);
+    expect(MeshRepository.splitHostPort(''), isNull);
+  });
+
   test('会话增删与权限授予/撤销', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

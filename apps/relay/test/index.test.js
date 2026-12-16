@@ -20,6 +20,7 @@ const {
   isPeerCapacityReached,
   createRateLimiter,
   payloadByteSize,
+  normalizeInfo,
   MAX_MESSAGE_PAYLOAD_BYTES,
 } = require('../src/index.js');
 
@@ -182,6 +183,21 @@ test('info 仅保留标量字段，嵌套对象/数组丢弃，超长串截断',
       note: 'x'.repeat(128),
     });
   });
+});
+
+test('normalizeInfo：布尔/有限数保留，NaN/Infinity 与嵌套脏类型丢弃', () => {
+  const out = normalizeInfo({
+    name: 'C',
+    online: true,
+    score: 7,
+    nan: Number.NaN,
+    inf: Number.POSITIVE_INFINITY,
+    negInf: Number.NEGATIVE_INFINITY,
+    nested: { a: 1 },
+    tags: ['a'],
+    nil: null,
+  });
+  assert.deepEqual(out, { name: 'C', online: true, score: 7 });
 });
 
 test('消息投入对端收件箱，拉取后取走，身份与载荷回写', async () => {

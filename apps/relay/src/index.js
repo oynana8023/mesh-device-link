@@ -133,7 +133,9 @@ function normalizeInfo(info) {
   for (const [key, value] of Object.entries(info)) {
     if (typeof value === 'string') {
       out[key] = value.slice(0, MAX_INFO_VALUE_LENGTH);
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
+    } else if (typeof value === 'boolean') {
+      out[key] = value;
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
       out[key] = value;
     }
   }
@@ -480,4 +482,5 @@ module.exports.redactAuthorization = redactAuthorization;
 module.exports.isPeerCapacityReached = isPeerCapacityReached;
 module.exports.createRateLimiter = createRateLimiter;
 module.exports.payloadByteSize = payloadByteSize;
+module.exports.normalizeInfo = normalizeInfo;
 module.exports.MAX_MESSAGE_PAYLOAD_BYTES = MAX_MESSAGE_PAYLOAD_BYTES;

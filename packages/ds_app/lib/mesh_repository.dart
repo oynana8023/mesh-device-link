@@ -470,7 +470,7 @@ class MeshRepository extends ChangeNotifier {
   /// 解析失败或已存在通道时静默跳过，交由本机监听侧等待入站。
   void maybeConnectDirect(PeerDevice peer) {
     if (_disposed || _channel != null || _directLink != null) return;
-    final hostPort = _splitHostPort(peer.address);
+    final hostPort = splitHostPort(peer.address);
     if (hostPort == null) return;
     if (localDeviceId.compareTo(peer.deviceId) >= 0) return;
 
@@ -479,14 +479,14 @@ class MeshRepository extends ChangeNotifier {
     client.start();
   }
 
-  /// 解析 `host:port` 直连地址；非法格式返回 null。
-  (String, int)? _splitHostPort(String? address) {
+  /// 解析 `host:port` 直连地址；非法格式或端口越界（非 1–65535）返回 null。
+  static (String, int)? splitHostPort(String? address) {
     if (address == null || address.isEmpty) return null;
     final idx = address.lastIndexOf(':');
     if (idx <= 0 || idx == address.length - 1) return null;
     final host = address.substring(0, idx);
     final port = int.tryParse(address.substring(idx + 1));
-    if (host.isEmpty || port == null) return null;
+    if (host.isEmpty || port == null || port < 1 || port > 65535) return null;
     return (host, port);
   }
 
@@ -497,7 +497,7 @@ class MeshRepository extends ChangeNotifier {
   /// 返回 false。已有直连链路被替换；建链成败由直连状态回调回灌。
   bool connectToHost(String address) {
     if (_disposed) return false;
-    final hostPort = _splitHostPort(address.trim());
+    final hostPort = splitHostPort(address.trim());
     if (hostPort == null) return false;
     final client = P2pTcpLink.client(host: hostPort.$1, port: hostPort.$2);
     attachDirectLink(client);
@@ -2332,7 +2332,7 @@ class MeshRepository extends ChangeNotifier {
     final key = _peripheralKey(peerId, controller.session.role);
     if (_streamChannels[key] != null) return;
 
-    final hostPort = _splitHostPort(_sessionOf(peerId)?.device.address);
+    final hostPort = splitHostPort(_sessionOf(peerId)?.device.address);
     // 仅中继可达：没有直连地址，媒体 TCP 通道无从建立。
     if (hostPort == null) return;
 

@@ -22,8 +22,9 @@ String? asStringOrNull(Object? value) => value is String ? value : null;
 /// 安全读取字符串字段：值为 null 或类型不符时回落空串。
 String asStringOrEmpty(Object? value) => value is String ? value : '';
 
-/// 安全读取数值字段：值为 null 或类型不符时回落 [fallback]。
-num asNumOr(Object? value, num fallback) => value is num ? value : fallback;
+/// 安全读取数值字段：值为 null / 类型不符 / 非有限数（NaN、Infinity）时回落 [fallback]。
+num asNumOr(Object? value, num fallback) =>
+    value is num && value.isFinite ? value : fallback;
 
 /// 安全读取布尔字段：值为 null 或类型不符时回落 [fallback]。
 bool asBoolOr(Object? value, bool fallback) => value is bool ? value : fallback;
