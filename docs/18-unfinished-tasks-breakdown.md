@@ -730,6 +730,7 @@
 - 多角色并发复用同一监听套接字的多路分派尚未做：当前一条会话对应一条媒体通道，`listen` 独占绑定 37023；mic + camera 并发的 server 多路分派随原生采集落地阶段补齐。
 - 原生采集/回放：Windows WASAPI 渲染回放已落地（#303 部分，见 13.ag），采集 loopback 线程未动工；Android AudioRecord/AudioTrack 双向骨架贯通待真机（#304）。云端 Linux 不可交叉编译 Windows exe、不可真机复现，原生行为靠 CI build-desktop 编译兜底 + 真机回执。
 - 编码本体（Opus/AAC/H.264）、抖动缓冲/乱序重排、自适应码率待 M-B/M-D 阶段。
+- 上行帧分发兜底（✅ 已修复，commit `3405974`）：`handleNativeAudioFrame` / `handleNativeVideoFrame` 遍历 source 会话时跳过 `stopped` / `error` 终态会话，避免条目移除滞后导致残留帧误推通道并计入采样；sink 桥接订阅随 `_detachStreamChannel` cancel 释放，复核无残留。
 
 
 
