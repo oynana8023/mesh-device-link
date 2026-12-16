@@ -11,7 +11,7 @@
 | A-01 | 控制链路真机闭环（发现/直连/配对/采集/命令回执） | Dart 链路与会话层完整；真机网络与回包待验证 | Android 真机 + Windows PC | 阶段0/阶段1 | 部分阻塞 | P1 |
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
 | B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架 + 规格透传落地；编码/抖动缓冲/真机联调未通 | Android 真机 | 阶段5 M-B | 部分阻塞 | P1 |
-| B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 回放已落地；麦克风端点未做 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
+| B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 渲染回放 + 物理麦 eCapture 采集已落地；Dart 侧端点选择透传与真机音质/资源释放待验 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
 | C-01 | Android Camera2 摄像头预览帧循环 | 桥接占位；ImageReader 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；VirtualDisplay 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-03 | Windows Desktop Duplication 屏幕采集 | 占位；桌面复制会话未实现 | Windows 编译环境 | 阶段5 M-C | 阻塞 | P2 |
@@ -21,7 +21,7 @@
 | D-03 | 串流断线重连与通道重建续流 | 状态机守卫在；重建后续流待联调 | 双端联调 | 阶段5 M-D | 阻塞 | P2 |
 | D-04 | 真实端到端加密（密钥交换 + 对称加密） | `PlainCipher` 透传占位；密钥体系未接 | 双端 | 阶段4 | 阻塞 | P1 |
 | E-01 | Windows 蓝牙枚举 | 返回空列表；WinRT/WMI 未接入 | Windows 编译环境 | 阶段5/近期 | 阻塞 | P2 |
-| E-02 | Windows 受控命令真实 Win32 执行 | 全回 unsupported；命令映射未落地 | Windows 编译环境 | 阶段5/近期 | 阻塞 | P2 |
+| E-02 | Windows 受控命令真实 Win32 执行 | 已落地 11 项：媒体五键 / 主音量 / 亮度（WMI+DDC）/ 指针四件；进程/会话/外设等其余命令仍回 unsupported | Windows 编译环境 | 阶段5/近期 | 部分阻塞 | P2 |
 | E-03 | Android 通知/剪贴板/媒体真机读数核对 | Dart 出口在；授权后真机条目待核对 | Android 真机 | 阶段3 | 待验证 | P2 |
 | E-04 | 辅助功能/设备管理员类输入命令 | 命令枚举在；特殊权限与真实执行未验收 | Android 真机 | 阶段5 | 阻塞 | P3 |
 | E-05 | 原生加密存储后端（Keystore/DPAPI） | `SecretStore` 明文兜底；加密后端未实现 | 双端 | 阶段4 | 阻塞 | P1 |
@@ -220,11 +220,11 @@
 
 ### E-02 Windows 受控命令真实执行
 
-**现状**：桌面侧车命令分发全回 `unsupported`；`supportedCommands` 为空。
+**现状**：桌面侧车已落地 11 项命令并真实执行回 success——媒体五键（播放/暂停、切歌、停止、静音切换，WM_APPCOMMAND 广播前台会话）、主音量（Core Audio 端点音量）、屏幕亮度（WMI 内置面板 + DDC/CI 外接屏兜底）、指针四件（pointerMove/Tap/Scroll/Drag，SendInput / SetCursorPos 相对位移模型）；`desktopImplementedCommands` 目录与 cpp 分发一致。其余涉 COM/WMI 的进程管理、会话控制、外设、文本输入等命令仍回 `unsupported`，不返回假成功。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
-| E-02.1 | 按命令名映射真实 Win32 API（音量/亮度/显示/进程等） | Windows 编译环境 | 已落地命令真实执行并回 success |
+| E-02.1 | 按命令名映射真实 Win32 API（进程/会话/显示/文本输入等剩余命令） | Windows 编译环境 | 新增命令真实执行并回 success，目录同步登记 |
 | E-02.2 | 未落地命令保持 unsupported，不返回假成功 | Windows 编译环境 | 回执口径与 Android 一致 |
 | E-02.3 | 能力声明按已落地命令下发，未落地不进对端面板 | 双端 | 能力面一致性对齐（F-05） |
 
