@@ -860,7 +860,7 @@
 - 本轮权限与 relay 加固为防御性收口；现状 31 条命令均已映射、info 标量化不影响既有合法字段。
 - docs/22 只沉淀 API 路径、生命周期与选型结论，原生采集 / 编码 / 加密实现仍须在真机或原生编译环境落地；云端不可复现项保持 `unsupported`。
 
-### 17. 第七轮云端收口：时间戳可信度 + 缓冲容量下界 + 消息载荷上限（#319，commit 待回填）
+### 17. 第七轮云端收口：时间戳可信度 + 缓冲容量下界 + 消息载荷上限（#319，commit `4c7c707`）
 
 **背景**：继续从纯 Dart / Node / 协议可独立闭环路径做健壮性收口；本轮聚焦两类输入侧隐患——对端包内可被伪造的时间戳（未来心跳导致永不超时），以及容量 / 载荷缺少下界或独立上限导致的内存膨胀面。
 
@@ -874,7 +874,7 @@
 - 二进制编解码：音视频帧解码器魔数、版本、载荷上限、半包等待、编码索引越界回落守卫齐全；文本帧解码器有长度上限与 `FormatException` 归一化。
 - 应用仓库 / 持久化：入站分发 payload 非 Map 兜底空对象、未知 kind 走 default 审计；命令经 dispatcher 统一权限 / 参数 / 执行 / 审计，native 回执归一化；`settings_store` / `secret_store` 读写异常整体收敛为空值 / 默认配置。
 
-**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 172 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。
+**验证基线**：五包 analyze 0 issue；ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 172 全绿；relay 26 pass / 0 fail；desktop 测试 6；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `4c7c707` 均 success。
 
 **边界 / 待办**：
 - 本轮改动均为防御性一致性加固，不改变既有合法消息的处理口径；时间戳可信判定仅作用于发现 / 中继在线状态，真机会话心跳仍待 M-A 闭环验证。
