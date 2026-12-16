@@ -811,7 +811,7 @@
 - T4 相机帧采集 / 编码 / 渲染属 M-C 真机阶段；云端不可验 ImageFormat、尺寸选择与 YUV 编码。
 - 五角色中 `radio`（FM 无通用 Android API）、`extendedScreen`（MediaProjection 授权 + VirtualDisplay）仍为占位，语义待拍板。
 
-### 14. 桌面采集器接线对齐 + 原生回放停止对称 + 侧车 TODO 按官方流程结构化（#316，commit `b6c6306`）
+### 14. 桌面采集器接线对齐 + 原生回放停止对称 + 侧车 TODO 按官方流程结构化（#316，commit `1fd9078`）
 
 **背景**：按“联网查参考实现补全侧车骨架”，先盘点两端车已落地方法与 Dart 通道契约；云端可编译可验证部分落地，原生未接通管线保持诚实 `unsupported`，不伪造成功回执。
 
