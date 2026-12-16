@@ -29,7 +29,9 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.view.KeyEvent
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -737,8 +739,36 @@ class MainActivity : FlutterActivity() {
     speakerTrack = null
   }
 
-  /// 启动摄像头预览采集：校验相机授权；真实 Camera2 ImageReader 预览
-  /// 帧循环待真机落地，当前回 unsupported，不伪造可运行采集。
+  /// 枚举本机后置 / 前置摄像头数量，供真机诊断；不打开相机设备、不占用摄像头。
+  private fun describeCameras(): String {
+    return try {
+      val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+      val ids = manager.cameraIdList
+      if (ids.isEmpty()) return "未检测到摄像头"
+      var back = 0
+      var front = 0
+      for (id in ids) {
+        val facing = manager.getCameraCharacteristics(id)
+          .get(CameraCharacteristics.LENS_FACING)
+        when (facing) {
+          CameraMetadata.LENS_FACING_BACK -> back++
+          CameraMetadata.LENS_FACING_FRONT -> front++
+        }
+      }
+      buildString {
+        append("检测到 ${ids.size} 颗摄像头")
+        if (back > 0) append("（后置 $back")
+        if (front > 0) append(if (back > 0) "，前置 $front" else "（前置 $front")
+        append("）")
+      }
+    } catch (_: Exception) {
+      "相机状态查询失败"
+    }
+  }
+
+  /// 启动摄像头预览采集：校验相机授权并枚举本机相机；真实 Camera2
+  /// openCamera + ImageReader 帧循环与编码上行待真机落地，当前回 unsupported，
+  /// 不伪造可运行采集。
   private fun startCameraCapture(result: MethodChannel.Result) {
     if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
@@ -746,9 +776,10 @@ class MainActivity : FlutterActivity() {
       return
     }
     cameraCapturing = true
-    // TODO(真机): Camera2 打开相机 + ImageReader 取预览帧，编码后经
-    // onVideoFrame 上行；云端无法验证相机管线，暂回 unsupported。
-    result.success(unsupported("摄像头预览采集尚未接入（Camera2 管线待落地）"))
+    // TODO(真机): Camera2 启动 HandlerThread → openCamera → ImageReader
+    // (YUV_420_888) 建 CaptureSession → setRepeatingRequest 取预览帧，编码后
+    // 经 onVideoFrame 上行；云端无法验证相机管线，暂不打开相机设备。
+    result.success(unsupported("摄像头预览采集尚未接入（Camera2 管线待落地）；${describeCameras()}"))
   }
 
   /// 停止摄像头采集；重复调用安全。
