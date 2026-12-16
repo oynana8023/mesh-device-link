@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 76、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 173、relay 26；analyze 0 issue。
+> 基线（已运行）：ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 174、relay 27；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -919,3 +919,22 @@
 - 文档只沉淀 API 路径、生命周期与选型结论；原生采集 / 编码 / 加密实现仍须在真机或原生编译环境落地，云端不可复现项保持 `unsupported`。
 - 未决决策项（物理麦/系统声是否拆独立角色、收音机语义、通知/剪贴板增量上行、配对默认档位、默认中继地址、防火墙规则打包、剪贴板自动写入）维持台账待拍板状态，未擅自改默认值。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控）。
+
+### 20. 第九轮云端收口：数值有限值守卫归一 + 直连端口范围校验（#322，commit `5eae5ba`）
+
+**背景**：继续从纯 Dart / Node / 协议可独立闭环路径做健壮性收口；本轮聚焦入站脏数值（NaN / Infinity）与网络端口入参两类边界，与前几轮帧缓冲、时间戳、容量下界的有限值守卫口径对齐。
+
+**本轮落地**：
+- **协议数值读取有限值守卫（#322）**：`enum_decode.dart` 的 `asNumOr` 原先仅判 `value is num`，NaN / Infinity 会被当作合法数值透传到遥测、时间戳、尺寸等字段；改为 `value is num && value.isFinite`，非有限数回落 fallback。补 `enum_decode_test.dart`：合法有限数返回原值、null/字符串/布尔/列表回落、NaN/±Infinity 回落；并覆盖 `decodeEnum` 未知/空名称回落。
+- **中继 info 数值有限值守卫（#322）**：relay `normalizeInfo` 原先 `typeof value === 'number' || typeof value === 'boolean'` 原样保留，NaN / Infinity 脏数值会留在 peers 内存；number 分支加 `Number.isFinite` 守卫（布尔分支单独保留），非有限数丢弃；`normalizeInfo` 导出供单测。补用例：布尔/有限数保留，NaN/±Infinity 与嵌套对象/数组/null 丢弃。
+- **直连端口范围校验（#322）**：`MeshRepository.splitHostPort` 原先 `int.tryParse` 通过即放行，0 / 65536 / 负端口等非法值会透传到 `Socket.connect` / `ServerSocket.bind`；限定端口 1–65535，越界返回 null；解析抽为公开静态纯函数便于单测隔离（不触网）。补 `host:port` 解析用例：合法地址放行，端口 0 / 65536 / -1 / 非数字 / 缺冒号 / 空输入一律拒绝。
+
+**扫描结论（未发现新的可复现硬伤）**：
+- 命令参数校验：音量/亮度/饱和度 0–100、指针位移 finiteNum、按键/方向枚举、剪贴板非空、快捷键结构、定时动作正延时均已守卫；代码内无裸 `int.parse` / `double.parse` 未 tryParse 的异常路径。
+- 协议/权限/目录、二进制编解码、入站分发、命令调度、各子域存储沿用上几轮收口结论，本轮复核无回退。
+
+**验证基线**：五包 analyze 0 issue；ds_protocol 80、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 174 全绿；relay 27 pass / 0 fail；format 0 changed。CI analyze / build-android / build-desktop 三流水线对 `5eae5ba` 均 success。
+
+**边界 / 待办**：
+- 本轮改动为入参边界归一与校验收紧，不改变既有合法消息的处理口径；直连解析当前按 IPv4 `host:port` 处理，IPv6 字面量地址解析属后续增强。
+- 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
