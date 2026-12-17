@@ -1,0 +1,48 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_control/ds_control.dart';
+import 'package:ds_protocol/ds_protocol.dart';
+
+StreamQualityStats _stats({double loss = 0, double jitter = 0}) =>
+    StreamQualityStats(packetLoss: loss, jitterMs: jitter);
+
+void main() {
+  group('自适应档位建议', () {
+    test('poor：从均衡档降一档到低码率', () {
+      final rec = recommendAdaptive(_stats(loss: 0.1), StreamTier.medium);
+      expect(rec.action, AdaptAction.downgrade);
+      expect(rec.targetTier, StreamTier.low);
+    });
+
+    test('poor：已是最低档则保持低码率', () {
+      final rec = recommendAdaptive(_stats(jitter: 100), StreamTier.low);
+      expect(rec.action, AdaptAction.keep);
+      expect(rec.targetTier, StreamTier.low);
+    });
+
+    test('fair：维持当前档', () {
+      final rec = recommendAdaptive(_stats(loss: 0.02), StreamTier.medium);
+      expect(rec.action, AdaptAction.keep);
+      expect(rec.targetTier, StreamTier.medium);
+    });
+
+    test('good：从均衡档升一档到高码率', () {
+      final rec = recommendAdaptive(_stats(), StreamTier.medium);
+      expect(rec.action, AdaptAction.upgrade);
+      expect(rec.targetTier, StreamTier.high);
+    });
+
+    test('good：已是最高档则保持', () {
+      final rec = recommendAdaptive(_stats(), StreamTier.high);
+      expect(rec.action, AdaptAction.keep);
+      expect(rec.targetTier, StreamTier.high);
+    });
+
+    test('建议目标参数随档位对齐（低码率档降帧率/分辨率/加深缓冲）', () {
+      final low = StreamTier.low;
+      expect(low.bitrateKbps, lessThan(StreamTier.high.bitrateKbps));
+      expect(low.maxFps, lessThan(StreamTier.high.maxFps));
+      expect(low.maxWidth, lessThan(StreamTier.high.maxWidth));
+      expect(low.bufferDepthMs, greaterThan(StreamTier.high.bufferDepthMs));
+    });
+  });
+}

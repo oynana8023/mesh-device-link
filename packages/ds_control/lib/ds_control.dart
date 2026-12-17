@@ -16,6 +16,8 @@ export 'audio_stream_codec.dart';
 export 'video_stream_codec.dart';
 export 'binary_stream_channel.dart';
 export 'media_tcp_channel.dart';
+export 'jitter_buffer.dart';
+export 'adaptive_quality.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {
