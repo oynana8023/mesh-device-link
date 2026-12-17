@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 130、ds_ui 30、ds_app 175、relay 29；analyze 0 issue。
+> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 130、ds_ui 30、ds_app 175、relay 30；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -1029,3 +1029,18 @@
 **边界 / 待办**：
 - 本轮只收紧入站校验与发现地址归一，不改变合法参数的处理口径；上限取值覆盖真实手势 / 定时 / PID 场景，未对二进制媒体流帧时间戳做整帧丢弃（端到端自绘侧车，发送端不产负时间戳）。
 - 剩余缺口仍为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM；M-B AudioRecord/AudioTrack + WASAPI；M-C Camera2/MediaProjection/Desktop Duplication；M-D 编解码 / E2EE；M-E 工程收尾），云端 Linux 不可替代，未接通管线一律回 `unsupported`。
+
+### 26. relay 消息 kind 标签限长截断（#328，commit `5407b8e`）
+
+**背景**：中继收件箱按 `kind` 分类标签在在线设备间重复分发；此前 `kind` 仅判非空字符串，未限长，超长标签会随收件箱膨胀并在分发时重复占用带宽。
+
+**本轮落地（纯 Node 中继层，云端可闭环）**：
+- 新增 `MAX_KIND_LENGTH = 32`：入站 `kind` 非字符串或空白回落默认（`/relay` → `relay`，`/signal` → `signal`）；合法字符串超长按前 32 字符截断，不带超长串进收件箱。
+- 复核其余入站面：`deviceId/from/to` 走 `validId`（非空 + 128 长度）；`payload` 走 64 KiB 上限；`info` 标量归一 + 128 截断；命令权限映射 31 条对 31 枚举；平台目录 `validatePlatformCatalog()` 覆盖全枚举；未知入站 kind 在应用层记审计不崩溃；回执 `errorCode` 为字符串常量类，口径一致。
+- **测试**：补 1 例超长 kind 截断断言（64 字符 → 前 32 字符）；导出 `MAX_KIND_LENGTH` 供单测。
+
+**验证基线**：ds_protocol 96、ds_sensor 11、ds_control 130、ds_ui 30、ds_app 175 全绿；relay 30 pass / 0 fail（+1）；五包 analyze 0 issue；format 0 changed。CI analyze / build-android / build-desktop 对 `5407b8e` 均 success。
+
+**边界 / 待办**：
+- 本轮只收紧中继标签长度，不改变合法 kind 的分类口径；截断只作用于中继层标签，不截断业务 `payload`（payload 大小仍由 64 KiB 上限兜底）。
+- 剩余缺口仍为原生 / 真机阻塞项，云端 Linux 不可替代；未接通管线一律回 `unsupported`，不伪造成功回执。
