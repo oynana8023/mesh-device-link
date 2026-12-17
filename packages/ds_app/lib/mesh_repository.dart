@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
@@ -64,6 +65,7 @@ class MeshRepository extends ChangeNotifier {
     SecureCipher? cipher,
     PairingGuard? pairingGuard,
     ErrorReporter? errorReporter,
+    Future<ServerSocket> Function(int port)? mediaServerBinder,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
@@ -74,6 +76,7 @@ class MeshRepository extends ChangeNotifier {
         _localType = localType,
         _settingsStore = settingsStore,
         _localExecutor = localExecutor,
+        _mediaServerBinder = mediaServerBinder,
         _cipher = cipher ?? const PlainCipher(),
         _pairingGuard = pairingGuard ?? PairingGuard(),
         _settings = settings ?? const AppSettings() {
@@ -138,6 +141,9 @@ class MeshRepository extends ChangeNotifier {
   final MethodChannel? _platformBridge;
   final CommandExecutor? _localExecutor;
   final SettingsStore? _settingsStore;
+
+  /// 媒体监听套接字工厂；测试注入桩以复用并断言 bind 次数，默认真实绑定。
+  final Future<ServerSocket> Function(int port)? _mediaServerBinder;
 
   /// 端到端加解密实现；默认透传，接入真实加密后端后注入替换。
   final SecureCipher _cipher;
@@ -302,6 +308,12 @@ class MeshRepository extends ChangeNotifier {
 
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
+
+  /// 服务端常驻媒体监听套接字：媒体端口只 bind 一次，多角色会话复用同一
+  /// 监听；订阅只挂一份，入站连接按 [_pendingServerChannels] 顺序分派。
+  ServerSocket? _mediaServer;
+  StreamSubscription<Socket>? _mediaServerSub;
+  final List<MediaTcpChannel> _pendingServerChannels = [];
 
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
@@ -2356,8 +2368,7 @@ class MeshRepository extends ChangeNotifier {
               audioCodec: audioCodec,
               videoCodec: videoCodec,
             )
-          : await MediaTcpChannel.listen(
-              port: mediaTcpPort,
+          : await _listenReusableMediaChannel(
               kind: kind,
               audioCodec: audioCodec,
               videoCodec: videoCodec,
@@ -2371,12 +2382,54 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 服务端常驻媒体监听：媒体端口只 bind 一次，多角色会话复用同一监听套接字，
+  /// 避免为每条会话重复绑定 37023 触发同端口重复 bind 冲突。
+  Future<MediaTcpChannel> _listenReusableMediaChannel({
+    required StreamFrameKind kind,
+    required AudioEncoding audioCodec,
+    required VideoEncoding videoCodec,
+  }) async {
+    final binder = _mediaServerBinder;
+    if (_mediaServer == null) {
+      final server = binder != null
+          ? await binder(mediaTcpPort)
+          : await ServerSocket.bind(
+              InternetAddress.anyIPv4,
+              mediaTcpPort,
+              shared: true,
+            );
+      _mediaServer = server;
+      _mediaServerSub = server.listen(_acceptInboundMediaSocket);
+    }
+    final channel = MediaTcpChannel.fromServer(
+      _mediaServer!,
+      kind: kind,
+      audioCodec: audioCodec,
+      videoCodec: videoCodec,
+    );
+    _pendingServerChannels.add(channel);
+    return channel;
+  }
+
+  /// 统一 accept 分派：入站 socket 按等待顺序接入待接入通道；无匹配会话则关闭。
+  void _acceptInboundMediaSocket(Socket socket) {
+    if (_pendingServerChannels.isEmpty) {
+      socket.close();
+      return;
+    }
+    final channel = _pendingServerChannels.removeAt(0);
+    channel.attachInboundSocket(socket);
+  }
+
   /// 解绑会话对应的码流通道：取消媒体桥接订阅并关闭通道。
   Future<void> _detachStreamChannel(String key) async {
     final sub = _sinkBridgeSubs.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
-    if (channel != null) await channel.close();
+    if (channel != null) {
+      _pendingServerChannels.remove(channel);
+      await channel.close();
+    }
   }
 
   /// 取会话对应的码流通道；未挂载返回 null。
@@ -2814,6 +2867,11 @@ class MeshRepository extends ChangeNotifier {
       unawaited(sub.cancel());
     }
     _sinkBridgeSubs.clear();
+    _pendingServerChannels.clear();
+    unawaited(_mediaServerSub?.cancel());
+    unawaited(_mediaServer?.close());
+    _mediaServer = null;
+    _mediaServerSub = null;
     _streamSamples.clear();
     _relayRegistered = false;
     _relayFailures = 0;

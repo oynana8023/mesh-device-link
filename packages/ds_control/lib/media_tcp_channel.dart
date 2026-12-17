@@ -81,7 +81,11 @@ class MediaTcpChannel implements StreamChannel {
     AudioEncoding audioCodec = AudioEncoding.pcm16,
     VideoEncoding videoCodec = VideoEncoding.h264,
   }) async {
-    final server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
+    final server = await ServerSocket.bind(
+      InternetAddress.anyIPv4,
+      port,
+      shared: true,
+    );
     final channel = MediaTcpChannel._(
       kind: kind,
       audioCodec: audioCodec,
@@ -96,24 +100,25 @@ class MediaTcpChannel implements StreamChannel {
   /// 复用外部常驻监听套接字接受首个连接。
   ///
   /// 供仓库在媒体端口常驻一个 [ServerSocket]，避免每条会话重复绑定端口；
-  /// 当前一条会话对应一条媒体通道，server 流由本通道订阅。多角色并发复用
-  /// 同一监听套接字的多路分派，随原生采集落地阶段补齐。
+  /// 本通道不自行订阅 server，入站连接由仓库统一 accept 后经
+  /// [attachInboundSocket] 分派接入，保证同一监听套接字只被订阅一次。
   static MediaTcpChannel fromServer(
     ServerSocket server, {
     required StreamFrameKind kind,
     AudioEncoding audioCodec = AudioEncoding.pcm16,
     VideoEncoding videoCodec = VideoEncoding.h264,
   }) {
-    final channel = MediaTcpChannel._(
+    return MediaTcpChannel._(
       kind: kind,
       audioCodec: audioCodec,
       videoCodec: videoCodec,
       server: server,
       ownedServer: false,
     );
-    channel._bindServer(server);
-    return channel;
   }
+
+  /// 服务端统一分派：把 accept 到的入站 socket 接入本通道。
+  void attachInboundSocket(Socket socket) => _attachSocket(socket);
 
   void _bindServer(ServerSocket server) {
     _serverSub = server.listen(_attachSocket);

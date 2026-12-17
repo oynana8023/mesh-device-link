@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -1855,6 +1856,43 @@ void main() {
 
     await repo.stopPeripheral();
     expect(repo.peripheralSession, isNull);
+  });
+
+  test('媒体通道：服务端多角色复用同一监听套接字，不重复绑定端口', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    var binds = 0;
+    final repo = MeshRepository(
+      localDeviceId: 'b',
+      channel: channel,
+      mediaServerBinder: (port) async {
+        binds++;
+        return ServerSocket.bind(InternetAddress.loopbackIPv4, 0, shared: true);
+      },
+    );
+    repo.upsertPeer(PeerSession(
+      device: _peer('a').copyWith(address: '127.0.0.1:37022'),
+      status: ConnectionStatus.connected,
+    ));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'a',
+    );
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'a',
+    );
+
+    // `_ensureMediaChannel` 经 unawaited 异步建链，等待其完成后再断言挂载结果。
+    await Future.delayed(const Duration(milliseconds: 120));
+
+    // 两条会话复用同一监听套接字，媒体端口只 bind 一次，避免同端口重复 bind 冲突。
+    expect(binds, 1);
+    expect(repo.streamChannelOf('a', PeripheralRole.microphone), isNotNull);
+    expect(repo.streamChannelOf('a', PeripheralRole.speaker), isNotNull);
+    repo.dispose();
   });
 
   test('外设码流通道：挂载后可取回，重复挂载关闭旧通道，停止会话释放', () async {
