@@ -995,3 +995,18 @@
 **边界 / 待办**：
 - 本轮改动为解码边界归一，不改变既有合法消息的处理口径；时间戳以 Unix 毫秒非负为语义，不做未来时间戳拦截（沿用心跳可信度既有口径）。
 - 剩余缺口全部为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM 根因；M-B AudioRecord/AudioTrack + WASAPI 真机音质 / 抖动缓冲 / 重采样；M-C Camera2/MediaProjection/Desktop Duplication 采集解码渲染；M-D 真实编解码 / 自适应续流 + E2EE 与加密存储；M-E Windows 能力 / 真机读数 / 监控），云端 Linux 不可复现，未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 24. M-C 视频 / 副屏真机复测清单成册（#326，commit `2b6b840`）
+
+**背景**：补齐与 M-A（docs/20）、M-B（docs/21）同口径的真机勾选表，使 M-C 采集 / 解码渲染 / 副屏触摸回传在真机上机时有可执行的判定口径与留证清单。
+
+**本轮落地（纯文档，无代码改动）**：
+- **新增 `docs/23-m-c-video-real-device-checklist.md`**：按现状边界 → 上机准备 → 视频通道建立 → Android 摄像头（Camera2）→ Android 屏幕/副屏（MediaProjection）→ Windows 桌面采集（Desktop Duplication）→ 双端解码渲染与触摸回传 → 资源释放 → 已知缺口留证 → 回填口径组织；每条标注预期现象、失败回传、台账编号与释放顺序 / 令牌约束等边界。
+- **交叉引用补齐**：台账 §4 C 组顶部接入 docs/23 与 docs/22 第 3 节；兼容矩阵 §6 补三份真机清单指引；docs/22 顶部清单引用补 docs/23。
+- **口径核对**：清单引用的角色（`extendedScreen`）、规格字段（`VideoStreamSpec` width/height/fps/encoding/bitrateKbps）、裸帧基线（`rawYuv`）与 `platform_capability.dart` / `peripheral_stream.dart` 现状一致；视频采集命令未入落地目录，清单按占位 `unsupported` 口径描述。
+
+**验证基线**：代码侧无改动；relay 29 pass / 0 fail；五包 analyze 沿用上轮基线（ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175）。文档相对链接目标均存在，无断链。
+
+**边界 / 待办**：
+- 本清单只沉淀真机验收口径，不写入不可运行的原生采集 / 解码实现；M-C 各子项仍属原生阻塞，待真机环境按表核销。
+- M-D（编解码 / E2EE）与 M-E（工程收尾）的真机联调项与 B/C 清单重叠，未单独成册；后续如需可按同口径补 D 组安全 / 编解码验收表。
