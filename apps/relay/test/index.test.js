@@ -249,6 +249,25 @@ test('kind 非字符串 / 空白时回落默认类型，不把脏类型带进信
   });
 });
 
+test('超长 kind 标签截断到上限，不带超长串进收件箱', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    await post(base, '/register', { deviceId: 'dev-b' });
+    const longKind = 'k'.repeat(64);
+    const delivered = await post(base, '/signal', {
+      from: 'dev-a',
+      to: 'dev-b',
+      kind: longKind,
+      payload: { v: 1 },
+    });
+    assert.equal(delivered.json.delivered, true);
+    const inbox = await get(base, '/signal?deviceId=dev-b');
+    const msg = inbox.json.messages[0];
+    assert.equal(msg.kind.length, 32);
+    assert.equal(msg.kind, 'k'.repeat(32));
+  });
+});
+
 test('收件箱超出上限时丢弃最旧条目，保留最新 N 条', async () => {
   await withServer(async (base) => {
     await post(base, '/register', { deviceId: 'dev-a' });

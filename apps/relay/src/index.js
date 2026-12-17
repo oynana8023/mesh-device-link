@@ -36,6 +36,8 @@ const MAX_INBOX = 200;
 const MAX_ID_LENGTH = 128;
 /** info 内单个字符串值最大长度，防止超长串在 peers 间重复分发。 */
 const MAX_INFO_VALUE_LENGTH = 128;
+/** 消息 kind 分类标签最大长度，防止超长标签随收件箱重复分发。 */
+const MAX_KIND_LENGTH = 32;
 /** 单条中继消息 payload 序列化字节上限；超出拒绝投递，防止大载荷在收件箱累积。 */
 const MAX_MESSAGE_PAYLOAD_BYTES = 64 * 1024;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
@@ -428,12 +430,12 @@ function createServer(options = {}) {
           return sendJson(res, 413, { error: 'message payload too large' });
         }
         const requestedKind = bodyObj.kind;
-        const kind =
-          typeof requestedKind === 'string' && requestedKind.trim().length > 0
-            ? requestedKind
-            : pathname === '/relay'
-              ? 'relay'
-              : 'signal';
+        let kind =
+          typeof requestedKind === 'string' ? requestedKind.trim() : '';
+        if (kind.length > MAX_KIND_LENGTH) kind = kind.slice(0, MAX_KIND_LENGTH);
+        if (kind.length === 0) {
+          kind = pathname === '/relay' ? 'relay' : 'signal';
+        }
         const delivered = deliver(to, {
           from,
           kind,
@@ -503,4 +505,5 @@ module.exports.createRateLimiter = createRateLimiter;
 module.exports.payloadByteSize = payloadByteSize;
 module.exports.normalizeInfo = normalizeInfo;
 module.exports.MAX_MESSAGE_PAYLOAD_BYTES = MAX_MESSAGE_PAYLOAD_BYTES;
+module.exports.MAX_KIND_LENGTH = MAX_KIND_LENGTH;
 module.exports.envInt = envInt;
