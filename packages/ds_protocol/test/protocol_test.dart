@@ -147,6 +147,23 @@ void main() {
       expect(restored.entries.first.name, 'a.pdf');
     });
 
+    test('目录清单脏条目过滤：非 List 回落空、非 Map 条目丢弃、缺省路径回落根', () {
+      final empty =
+          DirListing.fromJson(<String, dynamic>{'entries': 'not-a-list'});
+      expect(empty.entries, isEmpty);
+      expect(empty.path, '/');
+
+      final mixed = DirListing.fromJson(<String, dynamic>{
+        'entries': [
+          'not-a-map',
+          {'name': 'ok', 'path': '/ok', 'isDir': false},
+          42,
+        ],
+      });
+      expect(mixed.entries.length, 1);
+      expect(mixed.entries.single.name, 'ok');
+    });
+
     test('文件传输任务往返一致', () {
       const task = FileTransferTask(
         taskId: 't-1',

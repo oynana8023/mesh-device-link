@@ -813,6 +813,102 @@ void main() {
     expect(repo.transfers.single.progress, closeTo(0.25, 1e-9));
   });
 
+  test('未授权时文件目录 / 传输任务不入库并记 denied 审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileList,
+      'payload': const DirListing(
+        path: '/',
+        entries: [FileEntry(name: '文档', path: '/文档', isDir: true)],
+      ).toJson(),
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileTransfer,
+      'payload': const FileTransferTask(
+        taskId: 't1',
+        name: 'a.mp4',
+        remotePath: '/a.mp4',
+        direction: TransferDirection.download,
+      ).toJson(),
+    });
+
+    expect(repo.dirOf('p1'), isNull);
+    expect(repo.transfers, isEmpty);
+    final denied = repo.audits.where((a) => a.result == AuditResult.denied);
+    expect(denied.length, 2);
+  });
+
+  test('授权后文件目录 / 传输入库；空任务 ID 丢弃；同 ID 增量替换', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.grantPermission('p1', Permission.fileRead);
+    repo.grantPermission('p1', Permission.fileCopy);
+
+    // 空任务 ID 属脏数据，丢弃不入队。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileTransfer,
+      'payload': const FileTransferTask(
+        taskId: '',
+        name: '脏.mp4',
+        remotePath: '/脏.mp4',
+        direction: TransferDirection.download,
+      ).toJson(),
+    });
+    expect(repo.transfers, isEmpty);
+
+    // 首条任务入库。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileTransfer,
+      'payload': const FileTransferTask(
+        taskId: 't1',
+        name: 'a.mp4',
+        remotePath: '/a.mp4',
+        direction: TransferDirection.download,
+        status: TransferStatus.queued,
+        transferredBytes: 0,
+        totalBytes: 400,
+      ).toJson(),
+    });
+    expect(repo.transfers.single.taskId, 't1');
+
+    // 同 ID 第二次上报增量替换进度，不产生重复条目。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileTransfer,
+      'payload': const FileTransferTask(
+        taskId: 't1',
+        name: 'a.mp4',
+        remotePath: '/a.mp4',
+        direction: TransferDirection.download,
+        status: TransferStatus.transferring,
+        transferredBytes: 100,
+        totalBytes: 400,
+      ).toJson(),
+    });
+    expect(repo.transfers.length, 1);
+    expect(repo.transfers.single.status, TransferStatus.transferring);
+    expect(repo.transfers.single.progress, closeTo(0.25, 1e-9));
+
+    // 目录清单回填到对应对端。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileList,
+      'payload': const DirListing(
+        path: '/',
+        entries: [FileEntry(name: '文档', path: '/文档', isDir: true)],
+      ).toJson(),
+    });
+    expect(repo.dirOf('p1')?.entries.single.name, '文档');
+  });
+
   test('未授权时剪贴板 / 通知不入库并记 denied 审计', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

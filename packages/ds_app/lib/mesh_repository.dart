@@ -1945,6 +1945,8 @@ class MeshRepository extends ChangeNotifier {
     } catch (_) {
       return;
     }
+    // 空任务 ID 无法被后续增量更新 / 追踪，属脏数据，丢弃不入队。
+    if (task.taskId.isEmpty) return;
     upsertTransfer(task);
   }
 
