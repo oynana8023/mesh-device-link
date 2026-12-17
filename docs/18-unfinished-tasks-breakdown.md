@@ -230,6 +230,70 @@
 | E-02.2 | 未落地命令保持 unsupported，不返回假成功 | Windows 编译环境 | 回执口径与 Android 一致 |
 | E-02.3 | 能力声明按已落地命令下发，未落地不进对端面板 | 双端 | 能力面一致性对齐（F-05） |
 
+### E-02b 命令落地对照地图（31 条全枚举，云端静态核对）
+
+> 口径：✅ = 已在对应侧车真实落地并登记进 `mobileImplementedCommands` / `desktopImplementedCommands`；— = 目录未声明，下发后侧车回 `unsupported`。权限列为所需权限位；⚠️高危 = 未审批不得进入任一落地目录。核对基线：ds_protocol 目录校验 `validatePlatformCatalog()` 无错误。
+
+| 命令 | Android | Windows | 权限 / 风险 |
+|---|---|---|---|
+| volumeSet | ✅ | ✅ | controlVolume |
+| displayBrightnessSet | ✅ | ✅ | controlDisplay |
+| displaySaturationSet | — | — | controlDisplay |
+| displayPower | — | — | controlDisplay |
+| processLaunch | — | — | ⚠️高危 controlProcess |
+| processTerminate | — | — | ⚠️高危 controlProcess |
+| systemSleep | — | — | ⚠️高危 powerSleep |
+| systemRestart | — | — | ⚠️高危 powerRestart |
+| systemWake | — | — | ⚠️高危 powerWake |
+| flashlightToggle | ✅ | — | controlPhoneFlash |
+| ringPhone | ✅ | — | controlPhoneLocator |
+| capturePhoto | — | — | ⚠️高危 controlPhoneCamera |
+| peripheralStart | — | — | controlPeripheral |
+| peripheralStop | — | — | controlPeripheral |
+| mediaPlayPause | ✅ | ✅ | controlMedia |
+| mediaNext | ✅ | ✅ | controlMedia |
+| mediaPrevious | ✅ | ✅ | controlMedia |
+| mediaStop | ✅ | ✅ | controlMedia |
+| mediaMuteToggle | ✅ | ✅ | controlMedia |
+| systemLock | — | — | ⚠️高危 controlSession |
+| systemLogoff | — | — | ⚠️高危 controlSession |
+| sendShortcut | — | ✅ | controlInput |
+| runQuickAction | — | — | controlInput |
+| scheduleAction | — | — | controlInput |
+| clipboardPush | — | — | clipboardSync |
+| displaySwitch | — | — | controlDisplaySwitch |
+| pointerMove | — | ✅ | controlInput |
+| pointerTap | — | ✅ | controlInput |
+| pointerScroll | — | ✅ | controlInput |
+| pointerDrag | — | ✅ | controlInput |
+| keyText | — | ✅ | controlInput |
+
+**统计**：双侧落地 7 条；仅 Android 2 条（flashlightToggle / ringPhone）；仅 Windows 6 条（sendShortcut、pointerMove/Tap/Scroll/Drag、keyText）；双侧未落地 16 条。
+
+**双侧未落地 16 条分组（所需原生 API / 权限为借鉴方向，真机验收前不写入落地目录）**：
+
+| 类别 | 命令 | 借鉴的原生方向 | 侧车落点 | 阻塞 / 约束 |
+|---|---|---|---|---|
+| 显示调节 | displaySaturationSet | Windows 无全局软件饱和度接口（GPU 颜色管理 / 显示器 OSD/ICC）；Android 不暴露全局饱和度设置 | 两侧车分发分支 | 系统 API 不开放，回落 unsupported；勿伪落地调节 |
+| 显示调节 | displayPower | Android 普通应用不可强制熄屏（`DevicePolicyManager.lockNow` 需设备管理员，关屏需 admin/root）；Windows 可走显示器息屏消息 | 两侧车分发分支 | 特殊权限 / 系统约束 |
+| 多屏切换 | displaySwitch | Windows `QueryDisplayConfig`/`EnumDisplayDevices` 枚举、`SetDisplayConfig` 切主屏；Android 副屏走 VirtualDisplay | 两侧车分发分支 | Android 副屏管线未落地（C-02/C-04） |
+| 进程控制 | processLaunch | Android `Intent.setPackage` 启动 Activity（组件可见性）；Windows `ShellExecute`/`CreateProcess` | 两侧车分发分支 | ⚠️高危；需应用白名单与可见性核对 |
+| 进程控制 | processTerminate | Android `killProcess`/UsageStats 受限，多需 root；Windows `OpenProcess`+`TerminateProcess` | 两侧车分发分支 | ⚠️高危；非普通应用可越权结束 |
+| 电源 | systemSleep | Windows `SetSuspendState`；Android 无标准休眠 API | 两侧车分发分支 | ⚠️高危；需电源权限与二次确认 |
+| 电源 | systemRestart | Windows `InitiateSystemShutdownEx`（`SE_SHUTDOWN_NAME`）；Android 需 root/系统签名 | 两侧车分发分支 | ⚠️高危；重启后自启回连待 F-07 |
+| 电源 | systemWake | 本机被 WoL 唤醒，非被控端执行命令；中继网关 `infra/wol-gateway` 承接 | 中继 / 网关侧 | 命令语义与被控端执行不同，勿在侧车实现 |
+| 会话 | systemLock | Windows `LockWorkStation`；Android `DevicePolicyManager.lockNow`（设备管理员） | 两侧车分发分支 | ⚠️高危；Android 需特殊授权 |
+| 会话 | systemLogoff | Windows `ExitWindowsEx(EWX_LOGOFF)`；Android 无对应用户注销 | Windows 侧车分支 | ⚠️高危；Android 无落点 |
+| 拍照回传 | capturePhoto | 相机会话 `takePicture` + 图片回传通道（归 M-C） | 两侧车分发分支 | ⚠️高危；采集与回传通道未落地 |
+| 外设信令 | peripheralStart / peripheralStop | 会话层登记待接纳 / 停止；原生采集 / 回放由接纳后的 `_nativeStartSource` 承接 | 仓库会话层（已在） | 原生音频 / 视频管线归 M-B / M-C |
+| 输入 / 快捷动作 | runQuickAction | Android `Intent`（应用 / 网址）；Windows `ShellExecute`（脚本须明确白名单） | 两侧车分发分支 | 命令参数安全与白名单待设计 |
+| 输入 / 快捷动作 | scheduleAction | 端侧定时器 + 调度器，到期触发；受后台任务 / 省电策略约束 | 侧车 + 调度层 | 后台保活与任务约束待真机 |
+| 剪贴板（命令预留） | clipboardPush | 实际剪贴板同步走 `MeshMessageKind.clipboard` 消息通道（见 E-03），命令通道无下发调用点 | 暂不入目录 | 预留枚举；若后续命令化再补权限验收与目录登记 |
+
+**仅单侧落地的说明**：
+- Android 独有 flashlightToggle / ringPhone：Windows 无对应手电 / 响铃语义，目录不登记。
+- Windows 独有 sendShortcut / pointer 四件 / keyText：Android 跨应用注入需无障碍服务（AccessibilityService）与设备管理员授权，属 E-04 真机权限阻塞，未在 Kotlin 侧伪落地。
+
 ### E-03 Android 通知/剪贴板/媒体真机读数核对
 
 **现状**：Dart 读取出口与桥接在；通知使用权、前台读取后真机条目待核对。
