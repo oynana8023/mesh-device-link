@@ -12,8 +12,8 @@
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
 | B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架 + 规格透传落地；编码/抖动缓冲/真机联调未通 | Android 真机 | 阶段5 M-B | 部分阻塞 | P1 |
 | B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 渲染回放 + 物理麦 eCapture 采集已落地；Dart 侧端点选择透传与真机音质/资源释放待验 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
-| C-01 | Android Camera2 摄像头预览帧循环 | 桥接占位；ImageReader 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
-| C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；VirtualDisplay 帧循环未实现 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
+| C-01 | Android Camera2 摄像头预览帧循环 | Camera2 骨架已接通：HandlerThread + ImageReader(640×480,YUV_420_888) + openCamera + CaptureSession + 重复请求，帧经 onVideoFrame 上行裸帧，本地 compileDebugKotlin 通过；真机画面/YUV 三平面布局/前后摄切换/分辨率协商/编码待验收 | Android 真机 | 阶段5 M-C | 部分阻塞 | P2 |
+| C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；落地规格已回填 docs/22（前台服务组件/授权回调/WindowMetrics 尺寸/Callback 释放/令牌约束）；VirtualDisplay 帧循环与服务组件待真机落地 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-03 | Windows Desktop Duplication 屏幕采集 | 占位；桌面复制会话未实现 | Windows 编译环境 | 阶段5 M-C | 阻塞 | P2 |
 | C-04 | 双端视频解码渲染 + 副屏触摸回传 | 渲染桥接入骨；纹理/Surface 显示与坐标回传未打通 | 双端联调 | 阶段5 M-C | 阻塞 | P2 |
 | D-01 | 真实音视频编解码器接入（Opus/AAC、H.264/H.265） | 仅 PCM16/rawYuv 裸帧；协商骨架在 | 侧车 + 双端 | 阶段5 M-D | 阻塞 | P2 |
@@ -122,11 +122,11 @@
 - **C-gap-3（入参校验，P3，✅ 已落地）**：参数类型/枚举校验已在 dispatcher `_validateArgs` 覆盖（button ∈ left/right/middle、phase ∈ start/move/end、dx/dy 数值、keyText 非空）；协议口径已定为 relative 增量模型——dx/dy 为相对像素增量（非归一化绝对坐标），注释写入 `command.dart`。校验路径由分类完整性测试间接覆盖。
 - **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放路径仍无断言，待原生补停止方法后补齐。
 
-**原生侧未通（阻塞待真机/Windows）**：Camera2/MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放。
+**原生侧未通（阻塞待真机/Windows）**：MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放；Camera2 采集骨架已接通（裸帧上行，画面/布局/编码待真机验收）。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
-| C-01.1 | Camera2 + `ImageReader` 预览帧循环 → 编码 → 通道；授权缺失/相机占用给明确回执 | Android 真机 | 摄像头帧可上行；启停释放相机 |
+| C-01.1 | Camera2 + `ImageReader` 预览帧循环 → 编码 → 通道；授权缺失/相机占用给明确回执（骨架已落地：裸帧上行，编码待 M-D） | Android 真机 | 摄像头帧可上行；启停释放相机 |
 | C-01.2 | 重复启停相机资源核对，无预览残留 | Android 真机 | 相机会话释放干净 |
 
 ### C-02 Android MediaProjection 副屏帧循环

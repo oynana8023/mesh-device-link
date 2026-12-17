@@ -63,10 +63,12 @@
 ### 3.1 Android 摄像头采集（C-01）
 
 官方路径（Camera2）：
-1. 权限校验（`CAMERA`）；`CameraManager` 枚举后置/前置（当前骨架 `describeCameras()` 已落地，未打开设备）。
+1. 权限校验（`CAMERA`）；`CameraManager` 枚举后置/前置（`describeCameras()` 诊断与 `findCameraId()` 前后摄选取已落地）。
 2. 打开 `CameraDevice`；按目标规格选择 `ImageReader`，格式 `YUV_420_888`，设置 `OnImageAvailableListener`。
 3. 构建 `CaptureSession`，把 `ImageReader.Surface` 加入目标，`setRepeatingRequest` 启动预览帧循环。
 4. 帧数据经 YUV → 编码格式转换后交编码器上行。
+
+**当前落地状态**：第 1–3 步骨架已接通（`HandlerThread` + `ImageReader(640×480,YUV_420_888)` + `openCamera` + `CaptureSession` + 重复请求，帧经 `onVideoFrame` 上行 `rawYuv` 裸帧；断开 / 出错 / 配置失败逆序回滚并回执 `unsupported`），本地 `compileDebugKotlin` 通过。真机画面、YUV 三平面 `rowStride`/`pixelStride` 布局、前后摄切换、分辨率 / 帧率协商、H.264 / H.265 编码待验收（编码归属 M-D / D-01）。
 
 **生命周期与释放顺序**（停止 / 解绑 / 销毁时逆序）：
 `stopRepeating()` → 关闭 `CaptureSession` → 关闭 `CameraDevice` → 关闭 `ImageReader` → 释放后台线程；任一对象初始化失败需回滚已分配的半成品，回执 `unsupported`，不假占用相机。
