@@ -274,10 +274,10 @@ bool MapKeyToVk(const std::string& key, WORD& vk) {
   } else if (k == "right") {
     vk = VK_RIGHT;
   } else if (k.size() == 2 && k[0] == 'f' && k[1] >= '1' && k[1] <= '9') {
-    vk = VK_F1 + (k[1] - '1');
+    vk = static_cast<WORD>(VK_F1 + (k[1] - '1'));
   } else if (k == "f10" || k == "f11" || k == "f12") {
     const int n = k[1] - '0';
-    vk = VK_F1 + n - 1;
+    vk = static_cast<WORD>(VK_F1 + n - 1);
   } else {
     return false;
   }
@@ -305,10 +305,10 @@ bool SendShortcut(bool ctrl, bool alt, bool shift, bool meta,
     return false;
   }
   std::vector<WORD> mods;
-  if (ctrl) mods.push_back(VK_CONTROL);
-  if (alt) mods.push_back(VK_MENU);
-  if (shift) mods.push_back(VK_SHIFT);
-  if (meta) mods.push_back(VK_LWIN);
+  if (ctrl) mods.push_back(static_cast<WORD>(VK_CONTROL));
+  if (alt) mods.push_back(static_cast<WORD>(VK_MENU));
+  if (shift) mods.push_back(static_cast<WORD>(VK_SHIFT));
+  if (meta) mods.push_back(static_cast<WORD>(VK_LWIN));
 
   for (WORD m : mods) KeyEvent(m, true);
   KeyEvent(vk, true);
