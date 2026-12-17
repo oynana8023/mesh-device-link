@@ -50,6 +50,7 @@ void main() {
           DeviceCommand.pointerScroll,
           DeviceCommand.pointerDrag,
           DeviceCommand.sendShortcut,
+          DeviceCommand.keyText,
         }),
       );
     });

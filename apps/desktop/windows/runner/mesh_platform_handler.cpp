@@ -296,6 +296,48 @@ void KeyEvent(WORD vk, bool down) {
   SendInput(1, &input, sizeof(INPUT));
 }
 
+// 向当前前台窗口注入一段 Unicode 文本（SendInput KEYEVENTF_UNICODE）。
+// UTF-8 先转 UTF-16；非 BMP 字符按代理对两个码元依次注入。文本为空 / 转换失败
+// 返回 false 并写入说明；注入被 UIPI / 前台窗口拦截同样回执失败，不假成功。
+bool SendUnicodeText(const std::string& utf8, std::string& message) {
+  if (utf8.empty()) {
+    message = "待输入文本为空";
+    return false;
+  }
+  const int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
+  if (wlen <= 1) {
+    message = "文本编码转换失败";
+    return false;
+  }
+  std::wstring wide(static_cast<size_t>(wlen - 1), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, wide.data(), wlen);
+
+  std::vector<INPUT> inputs;
+  inputs.reserve(wide.size() * 2);
+  for (const wchar_t ch : wide) {
+    INPUT down{};
+    down.type = INPUT_KEYBOARD;
+    down.ki.wVk = 0;
+    down.ki.wScan = static_cast<WORD>(ch);
+    down.ki.dwFlags = KEYEVENTF_UNICODE;
+    inputs.push_back(down);
+
+    INPUT up{};
+    up.type = INPUT_KEYBOARD;
+    up.ki.wVk = 0;
+    up.ki.wScan = static_cast<WORD>(ch);
+    up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+    inputs.push_back(up);
+  }
+  const UINT sent =
+      SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+  if (sent != inputs.size()) {
+    message = "文本注入被系统拦截（UIPI / 前台窗口）";
+    return false;
+  }
+  return true;
+}
+
 // 发送组合快捷键：先按修饰键 → 按主键 → 抬主键 → 逆序抬修饰键。
 bool SendShortcut(bool ctrl, bool alt, bool shift, bool meta,
                   const std::string& key, std::string& message) {
@@ -1090,6 +1132,25 @@ void MeshPlatformHandler::HandleMethodCall(
           {"success", ok},
           {"errorCode", ok ? "" : "invalid-arg"},
           {"message", ok ? "快捷键已发送" : shortcutMessage}});
+      return;
+    }
+
+    // 向当前前台窗口注入一段文本（IME 安全，不走按键映射）。
+    if (command == "keyText") {
+      const std::string text = stringArg("text");
+      if (text.empty()) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "输入文本不能为空"}});
+        return;
+      }
+      std::string textMessage;
+      const bool ok = SendUnicodeText(text, textMessage);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"errorCode", ok ? "" : "invalid-arg"},
+          {"message", ok ? "文本已输入" : textMessage}});
       return;
     }
 

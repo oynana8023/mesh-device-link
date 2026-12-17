@@ -36,6 +36,7 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.pointerScroll,
   DeviceCommand.pointerDrag,
   DeviceCommand.sendShortcut,
+  DeviceCommand.keyText,
 };
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。
