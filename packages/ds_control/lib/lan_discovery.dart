@@ -341,8 +341,10 @@ class LanDiscovery {
         : <String, dynamic>{};
     infoMap['deviceId'] = peerId;
     final ts =
-        asNumOr(body['ts'], DateTime.now().millisecondsSinceEpoch).toInt();
-    final tcpPort = asNumOr(body['tcpPort'], defaultTcpPort).toInt();
+        asNonNegativeInt(body['ts'], DateTime.now().millisecondsSinceEpoch);
+    final rawPort = asNumOr(body['tcpPort'], defaultTcpPort).toInt();
+    final tcpPort =
+        (rawPort >= 1 && rawPort <= 65535) ? rawPort : defaultTcpPort;
     final host = address.contains(':')
         ? address.substring(0, address.lastIndexOf(':'))
         : address;

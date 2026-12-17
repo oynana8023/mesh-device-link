@@ -39,11 +39,11 @@ const MAX_INFO_VALUE_LENGTH = 128;
 /** 单条中继消息 payload 序列化字节上限；超出拒绝投递，防止大载荷在收件箱累积。 */
 const MAX_MESSAGE_PAYLOAD_BYTES = 64 * 1024;
 /** 在线设备数默认上限，防止 peers Map 失控膨胀；可由 RELAY_MAX_PEERS 覆盖。 */
-const MAX_PEERS = envInt('RELAY_MAX_PEERS', 256, 1);
+const MAX_PEERS = envInt('RELAY_MAX_PEERS', 256, 1, 1024);
 /** 速率限流：固定窗口内每来源最大请求数；可由 RELAY_RATE_LIMIT 覆盖。 */
-const RATE_LIMIT_MAX = envInt('RELAY_RATE_LIMIT', 300, 1);
+const RATE_LIMIT_MAX = envInt('RELAY_RATE_LIMIT', 300, 1, 1000000);
 /** 限流窗口（毫秒）；可由 RELAY_RATE_WINDOW_MS 覆盖。 */
-const RATE_LIMIT_WINDOW_MS = envInt('RELAY_RATE_WINDOW_MS', 60 * 1000, 1000);
+const RATE_LIMIT_WINDOW_MS = envInt('RELAY_RATE_WINDOW_MS', 60 * 1000, 1000, 3600000);
 
 /**
  * 环境变量整数解析：缺省 / 空串回落 fallback；非有限数（NaN、Infinity）或

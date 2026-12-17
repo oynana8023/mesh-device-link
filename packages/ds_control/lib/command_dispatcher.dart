@@ -31,6 +31,16 @@ const Set<DeviceCommand> noParamCommands = {
   DeviceCommand.systemLogoff,
 };
 
+/// 指针 / 滚轮单次位移绝对值上限（像素）。真实手势单次增量远小于此；
+/// 拒绝有限但量级荒谬（如 1e200）的位移透传到原生注入层。
+const double pointerDeltaLimit = 100000;
+
+/// 定时动作最大延时：24 小时（毫秒）。超出视为脏参数，不排入超长定时器。
+const int maxScheduleDelayMs = 86400000;
+
+/// 可识别的进程号上限：对齐 Linux `pid_max` 常见上限，拒绝荒谬大 PID。
+const int maxPid = 4194304;
+
 /// 命令调度器：权限校验 → 参数校验 → 执行 → 回执 + 审计。
 ///
 /// 协议层禁止远程关机；关机命令根本不在枚举内，调度器不提供透传入口。
@@ -114,8 +124,10 @@ class CommandDispatcher {
           _ => null,
         };
 
-    /// 指针 / 位移类数值：必须为有限数，拒绝 NaN / Infinity 透传到原生注入。
-    bool finiteNum(Object? v) => v is num && v.isFinite;
+    /// 指针 / 位移类数值：必须为有限数且绝对值不超上限，
+    /// 拒绝 NaN / Infinity 以及量级荒谬的位移透传到原生注入。
+    bool deltaOk(Object? v) =>
+        v is num && v.isFinite && v.abs() <= pointerDeltaLimit;
 
     String? asString(String key) => switch (args[key]) {
           final String v when v.trim().isNotEmpty => v.trim(),
@@ -142,7 +154,7 @@ class CommandDispatcher {
         }
       case DeviceCommand.processTerminate:
         final pid = asNum('pid');
-        final hasTarget = (pid != null && pid > 0) ||
+        final hasTarget = (pid != null && pid > 0 && pid <= maxPid) ||
             asString('package') != null ||
             asString('name') != null;
         if (!hasTarget) return '结束进程缺少有效 pid / 包名 / 应用名';
@@ -190,13 +202,15 @@ class CommandDispatcher {
         }
       case DeviceCommand.scheduleAction:
         final delay = asNum('delayMs');
-        if (delay == null || delay <= 0) return '定时动作需给出正的延时（毫秒）';
+        if (delay == null || delay <= 0 || delay > maxScheduleDelayMs) {
+          return '定时动作需给出 0–24 小时内的正延时（毫秒）';
+        }
         if (args['action'] == null) return '定时动作缺少要执行的动作';
       case DeviceCommand.displaySwitch:
         final id = args['displayId'];
         if (id is! String || id.isEmpty) return '切换显示器缺少显示器标识';
       case DeviceCommand.pointerMove:
-        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
+        if (!deltaOk(args['dx']) || !deltaOk(args['dy'])) {
           return '指针移动缺少位移 dx / dy';
         }
       case DeviceCommand.pointerTap:
@@ -210,7 +224,7 @@ class CommandDispatcher {
           return '双击标记 doubleTap 需为布尔值';
         }
       case DeviceCommand.pointerScroll:
-        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
+        if (!deltaOk(args['dx']) || !deltaOk(args['dy'])) {
           return '滚轮滚动缺少 dx / dy 滚动量';
         }
       case DeviceCommand.pointerDrag:
@@ -224,7 +238,7 @@ class CommandDispatcher {
             !const {'start', 'move', 'end'}.contains(phase)) {
           return '拖拽阶段需为 start / move / end';
         }
-        if (!finiteNum(args['dx']) || !finiteNum(args['dy'])) {
+        if (!deltaOk(args['dx']) || !deltaOk(args['dy'])) {
           return '拖拽缺少位移 dx / dy';
         }
       case DeviceCommand.keyText:

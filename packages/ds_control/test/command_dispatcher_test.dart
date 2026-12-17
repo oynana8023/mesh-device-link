@@ -192,6 +192,18 @@ void main() {
     expect(noAction.errorCode, CommandError.invalidArg);
   });
 
+  test('定时延时超过 24 小时被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final tooLong = await repo.dispatch(
+      DeviceCommand.scheduleAction,
+      {'delayMs': 86400001, 'action': 'sleep'},
+      'r11b',
+    );
+    expect(tooLong.errorCode, CommandError.invalidArg);
+  });
+
   test('快捷动作缺动作标识与目标被拒绝', () async {
     final repo = _dispatcher(
       PermissionSet.defaults().grant(Permission.controlInput),
@@ -277,6 +289,18 @@ void main() {
     expect(bad.errorCode, CommandError.invalidArg);
     expect(badPid.errorCode, CommandError.invalidArg);
     expect(ok.success, true);
+  });
+
+  test('进程号超上限被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlProcess),
+    );
+    final bad = await repo.dispatch(
+      DeviceCommand.processTerminate,
+      {'pid': 99999999},
+      'r23b',
+    );
+    expect(bad.errorCode, CommandError.invalidArg);
   });
 
   test('外设类型非法被拒绝，合法外设通过', () async {
@@ -409,6 +433,24 @@ void main() {
         await repo.dispatch(DeviceCommand.pointerScroll, {'dy': -2}, 'b7');
     expect(move.errorCode, CommandError.invalidArg);
     expect(scroll.errorCode, CommandError.invalidArg);
+  });
+
+  test('指针对角位移超上限被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final big = await repo.dispatch(
+      DeviceCommand.pointerMove,
+      {'dx': 100001, 'dy': 1},
+      'b6b',
+    );
+    final negBig = await repo.dispatch(
+      DeviceCommand.pointerScroll,
+      {'dx': 1, 'dy': -200000},
+      'b6c',
+    );
+    expect(big.errorCode, CommandError.invalidArg);
+    expect(negBig.errorCode, CommandError.invalidArg);
   });
 
   test('指针拖拽合法通过，按键 / 位移非法被拒绝', () async {

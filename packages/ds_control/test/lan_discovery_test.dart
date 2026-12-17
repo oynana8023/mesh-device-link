@@ -54,6 +54,39 @@ void main() {
     expect(peer!.address, '192.168.1.20:39000');
   });
 
+  test('越界 / 非法 tcpPort 回落到默认直连端口', () {
+    for (final badPort in [0, 65536, -1, 99999, 'abc']) {
+      final peer = LanDiscovery.parseAnnounce(
+        _announce({
+          'type': 'announce',
+          'deviceId': 'dev-b',
+          'info': {'displayName': 'Android 手机'},
+          'tcpPort': badPort,
+          'ts': 1700000000000,
+        }),
+        '192.168.1.20:37911',
+        'dev-a',
+      );
+      expect(peer, isNotNull);
+      expect(peer!.address, '192.168.1.20:37022', reason: '脏端口 $badPort');
+    }
+  });
+
+  test('负时间戳回落到当前时间，不进入负 lastHeartbeatAt', () {
+    final peer = LanDiscovery.parseAnnounce(
+      _announce({
+        'type': 'announce',
+        'deviceId': 'dev-b',
+        'info': {'displayName': 'Android 手机'},
+        'ts': -1000,
+      }),
+      '192.168.1.20:37911',
+      'dev-a',
+    );
+    expect(peer, isNotNull);
+    expect(peer!.lastHeartbeatAt, greaterThanOrEqualTo(0));
+  });
+
   test('本机包 / 非法 JSON / 缺字段 / 非宣告类型均被忽略', () {
     // 本机自身宣告不计入对端。
     expect(
