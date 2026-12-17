@@ -84,6 +84,16 @@
 - 一次 `createScreenCaptureIntent()` 返回的 intent 令牌**只能用于一次** `getMediaProjection()`；同一 `MediaProjection` 实例也只能 `createVirtualDisplay()` 一次。
 - 重复把同一 intent 传给 `getMediaProjection()`，或在同一 projection 实例上重复 `createVirtualDisplay()`，Android 14+ 直接抛 `SecurityException`。
 - 每次重新开始采集必须重新走 `createScreenCaptureIntent()` → 授权弹窗 → 新令牌；侧车启停时不得复用旧令牌。
+- 未注册 `MediaProjection.Callback` 就调用 `createVirtualDisplay()`，抛 `IllegalStateException`。
+
+**组件落地清单（真机环境照做，云端不写半成品服务）**：
+1. **授权回调注册**：在 Activity（`FlutterActivity` 继承 `ComponentActivity`）用 `registerForActivityResult(ActivityResultContracts.StartActivityForResult())` 注册 launcher；`RESULT_OK` 且 `data != null` 时，`mediaProjectionManager.getMediaProjection(resultCode, data)` 取令牌；用户拒绝 / 取消回执 `unsupported`，不建会话。
+2. **前台服务组件**：新建 `MeshMediaProjectionService`（`exported=false`），Manifest 声明 `<service android:foregroundServiceType="mediaProjection">`；服务 `onStartCommand` 内 `startForeground(通知ID, 通知, FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)`，并持有 `MediaProjection` / `VirtualDisplay` / `ImageReader` 引用。缺服务类型在 Android 14+ 抛 `MissingForegroundServiceTypeException`。
+3. **令牌传递**：Activity 取到令牌后 `startForegroundService` 拉起服务，令牌在同进程内交服务持有；投影会话归属服务，避免 Activity 重建 / 退后台后投影被系统回收。
+4. **尺寸 / 密度**：`WindowManager.getMaximumWindowMetrics().getBounds()` 取宽高（API 30；更低版本用 Jetpack `WindowMetricsCalculator.computeMaximumWindowMetrics(activity)`）；密度取 `Configuration.densityDpi`，勿用已废弃的 `Display#getRealMetrics()/getRealSize()`。
+5. **帧 Surface**：`ImageReader.Surface`（`YUV_420_888`）或编码器输入 Surface 作为 `createVirtualDisplay` 目标；帧循环经 `onVideoFrame` 上行，`acquireLatestImage()` 后必须 `close()`。
+6. **停止 / 回调释放**：`Callback.onStop()`（状态栏 chip 停止、锁屏、另一投影会话开始、进程被杀触发）内逆序释放 `VirtualDisplay` → `ImageReader` → 投影令牌 → 停前台服务；`onCapturedContentResize()` 在旋转 / 单应用选区变化时重建 VirtualDisplay 与 Surface 尺寸，避免信箱黑边。
+7. **合规与体验**：通知渠道需随服务创建；Android 15 QPR1+ 状态栏有显著投影 chip 与自动停止；单应用窗口共享由 `MediaProjectionConfig` 选择，默认排除状态栏 / 导航栏 / 通知。
 
 ### 3.3 Windows 桌面采集（C-03）
 

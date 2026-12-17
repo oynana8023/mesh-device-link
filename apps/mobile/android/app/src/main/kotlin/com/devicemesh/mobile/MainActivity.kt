@@ -32,6 +32,16 @@ import android.view.KeyEvent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureRequest
+import android.media.Image
+import android.media.ImageReader
+import android.graphics.ImageFormat
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import java.nio.ByteBuffer
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -69,9 +79,19 @@ class MainActivity : FlutterActivity() {
   /// 回放轨道规格：首帧由 Dart 协商 spec 透传，缺省回落 44.1kHz / 单声道 / 16bit。
   private var speakerSpec: AudioSpecConfig = AudioSpecConfig(44100, 1, 16)
 
-  /// 摄像头采集标志；真实 Camera2 预览管线待真机落地。
+  /// 摄像头采集标志；Camera2 预览管线在本侧车接通，真机画面 / 编码待验收。
   @Volatile
   private var cameraCapturing = false
+
+  /// Camera2 后台线程与 Handler：相机回调与帧读取均在该线程，避免阻塞主线程。
+  private var cameraThread: HandlerThread? = null
+  private var cameraHandler: Handler? = null
+  private var cameraDevice: CameraDevice? = null
+  private var cameraSession: CameraCaptureSession? = null
+  private var cameraReader: ImageReader? = null
+
+  /// 待回执的调用：openCamera / 会话配置为异步，回调内再回包，避免挂起不回包。
+  private var cameraPendingResult: MethodChannel.Result? = null
 
   /// 副屏屏幕采集标志；真实 MediaProjection 投影管线待真机落地。
   @Volatile
@@ -223,7 +243,10 @@ class MainActivity : FlutterActivity() {
 
         // 摄像头采集：启动 / 停止预览帧采集，帧经 onVideoFrame 上行；
         // 渲染：对端视频帧写入渲染管线（当前管线待落地，回 unsupported）
-        "startCameraCapture" -> startCameraCapture(result)
+        "startCameraCapture" -> startCameraCapture(
+          result,
+          call.argument<Map<String, Any?>>("spec"),
+        )
         "stopCameraCapture" -> {
           stopCameraCapture()
           result.success(true)
@@ -766,33 +789,157 @@ class MainActivity : FlutterActivity() {
     }
   }
 
-  /// 启动摄像头预览采集：校验相机授权并枚举本机相机；真实 Camera2
-  /// openCamera + ImageReader 帧循环与编码上行待真机落地，当前回 unsupported，
-  /// 不伪造可运行采集。
-  private fun startCameraCapture(result: MethodChannel.Result) {
+  /// 按前后摄朝向选取相机 ID；指定朝向不可用时回落列表首颗。
+  private fun findCameraId(manager: CameraManager, facing: Int): String? {
+    for (id in manager.cameraIdList) {
+      val f = manager.getCameraCharacteristics(id)
+        .get(CameraCharacteristics.LENS_FACING)
+      if (f == facing) return id
+    }
+    return manager.cameraIdList.firstOrNull()
+  }
+
+  /// 把 YUV_420_888 图像三平面紧凑复制为裸帧字节。
+  /// 注意：平面 rowStride / pixelStride 与具体机型相关，真机验收时核对 YUV 布局；
+  /// 当前上行 rawYuv 裸帧，尚未接 H.264 / H.265 编码器（归属 M-D）。
+  private fun imageToYuvBytes(image: Image): ByteArray {
+    val planes = image.planes
+    val chunks = planes.map { plane ->
+      val buf: ByteBuffer = plane.buffer
+      val bytes = ByteArray(buf.remaining())
+      buf.get(bytes)
+      bytes
+    }
+    val total = chunks.sumOf { it.size }
+    val out = ByteArray(total)
+    var offset = 0
+    for (chunk in chunks) {
+      System.arraycopy(chunk, 0, out, offset, chunk.size)
+      offset += chunk.size
+    }
+    return out
+  }
+
+  /// 释放相机会话 / 设备 / ImageReader / 后台线程；逆序释放，重复调用安全。
+  private fun releaseCamera() {
+    try { cameraSession?.stopRepeating() } catch (_: Exception) { }
+    cameraSession?.close()
+    cameraSession = null
+    cameraDevice?.close()
+    cameraDevice = null
+    cameraReader?.close()
+    cameraReader = null
+    cameraThread?.quitSafely()
+    cameraThread = null
+    cameraHandler = null
+    cameraCapturing = false
+  }
+
+  /// 启动摄像头预览采集（Camera2）。
+  /// 接通 openCamera → CaptureSession → 预览帧循环；权限缺失 / 设备被占用 /
+  /// 初始化失败均回滚半成品并回执 unsupported，不假占用相机。帧格式、分辨率
+  /// 与编码为真机验收项；当前上行 rawYuv 裸帧。
+  private fun startCameraCapture(
+    result: MethodChannel.Result,
+    specArgs: Map<String, Any?>?,
+  ) {
     if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
       result.success(unsupported("缺少相机权限，无法采集摄像头"))
       return
     }
+    if (cameraCapturing) {
+      result.success(ok("摄像头已在采集"))
+      return
+    }
+
+    val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val facing = if (specArgs?.get("facing") == "front") {
+      CameraMetadata.LENS_FACING_FRONT
+    } else {
+      CameraMetadata.LENS_FACING_BACK
+    }
+    val cameraId = findCameraId(manager, facing)
+    if (cameraId == null) {
+      result.success(unsupported("未检测到可用摄像头；${describeCameras()}"))
+      return
+    }
+
+    val thread = HandlerThread("dm-camera").also { it.start() }
+    val handler = Handler(thread.looper)
+    val reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2)
+
+    reader.setOnImageAvailableListener({ imageReader ->
+      val image = imageReader.acquireLatestImage() ?: return@setOnImageAvailableListener
+      try {
+        channel.invokeMethod("onVideoFrame", imageToYuvBytes(image))
+      } catch (_: Exception) {
+        // 单帧解析失败不中断采集循环。
+      } finally {
+        image.close()
+      }
+    }, handler)
+
+    cameraThread = thread
+    cameraHandler = handler
+    cameraReader = reader
+    cameraPendingResult = result
     cameraCapturing = true
-    // TODO(真机): Camera2 采集管线，按官方流程落地——
-    // 1. 建 HandlerThread 并 Looper，作为相机回调与帧读取线程；
-    // 2. ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 3)，
-    //    setOnImageAvailableListener 内 acquireLatestImage() 后必须 close()；
-    // 3. cameraManager.openCamera(cameraId, stateCallback, handler) 拿到
-    //    CameraDevice，device.createCaptureSession(surfaces) 建会话；
-    // 4. 以 TEMPLATE_PREVIEW 建 CaptureRequest 并 addTarget(imageReader.surface)，
-    //    session.setRepeatingRequest(...) 取预览帧；
-    // 5. YUV 帧经编码器（H.264/H.265）封装后经 onVideoFrame 上行；
-    // 6. stopCameraCapture / 会话销毁时 closeImageReader、session、device 与线程。
-    // 云端无法验证相机管线，暂不打开相机设备，回 unsupported。
-    result.success(unsupported("摄像头预览采集尚未接入（Camera2 管线待落地）；${describeCameras()}"))
+
+    try {
+      manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+        override fun onOpened(device: CameraDevice) {
+          cameraDevice = device
+          @Suppress("DEPRECATION")
+          device.createCaptureSession(
+            listOf(reader.surface),
+            object : CameraCaptureSession.StateCallback() {
+              override fun onConfigured(session: CameraCaptureSession) {
+                cameraSession = session
+                val builder =
+                  device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                builder.addTarget(reader.surface)
+                try {
+                  session.setRepeatingRequest(builder.build(), null, handler)
+                  cameraPendingResult?.success(ok("摄像头采集已启动（画面待真机验收）"))
+                } catch (e: Exception) {
+                  releaseCamera()
+                  cameraPendingResult?.success(unsupported("预览会话启动失败：${e.message}"))
+                }
+                cameraPendingResult = null
+              }
+
+              override fun onConfigureFailed(session: CameraCaptureSession) {
+                releaseCamera()
+                cameraPendingResult?.success(unsupported("预览会话配置失败"))
+                cameraPendingResult = null
+              }
+            },
+            handler,
+          )
+        }
+
+        override fun onDisconnected(device: CameraDevice) {
+          releaseCamera()
+          cameraPendingResult?.success(unsupported("摄像头已断开"))
+          cameraPendingResult = null
+        }
+
+        override fun onError(device: CameraDevice, error: Int) {
+          releaseCamera()
+          cameraPendingResult?.success(unsupported("摄像头打开失败（错误码 $error）"))
+          cameraPendingResult = null
+        }
+      }, handler)
+    } catch (e: Exception) {
+      releaseCamera()
+      result.success(unsupported("摄像头打开异常：${e.message}"))
+    }
   }
 
   /// 停止摄像头采集；重复调用安全。
   private fun stopCameraCapture() {
-    cameraCapturing = false
+    releaseCamera()
   }
 
   /// 渲染对端视频帧：解码 / 渲染管线待真机落地，当前回 unsupported。
