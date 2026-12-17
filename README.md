@@ -110,6 +110,9 @@ cd apps/relay && npm test
 | [20 · M-A 控制链路真机清单](docs/20-m-a-real-device-checklist.md) | 控制链路上机勾选表与回传材料口径 |
 | [21 · M-B 音频真机清单](docs/21-m-b-audio-real-device-checklist.md) | 音频双向联调上机勾选表 |
 | [22 · 阻塞项联网调研参考](docs/22-blocked-references.md) | 官方 API / 开源项目对照、采集渲染与加密选型路线 |
+| [23 · M-C 视频/副屏真机清单](docs/23-m-c-video-real-device-checklist.md) | 采集、解码渲染与副屏触摸回传上机勾选表 |
+| [24 · M-D 编解码/安全真机清单](docs/24-m-d-codec-security-real-device-checklist.md) | 编码协商、自适应、续流、E2EE、加密存储上机勾选表 |
+| [25 · M-E 工程化收尾真机清单](docs/25-m-e-engineering-real-device-checklist.md) | 蓝牙、读数、自启、文件互访、分包与兼容矩阵上机勾选表 |
 
 ## 红线（架构层强制）
 

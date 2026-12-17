@@ -222,7 +222,7 @@
 
 ### E-02 Windows 受控命令真实执行
 
-**现状**：桌面侧车已落地 11 项命令并真实执行回 success——媒体五键（播放/暂停、切歌、停止、静音切换，WM_APPCOMMAND 广播前台会话）、主音量（Core Audio 端点音量）、屏幕亮度（WMI 内置面板 + DDC/CI 外接屏兜底）、指针四件（pointerMove/Tap/Scroll/Drag，SendInput / SetCursorPos 相对位移模型）；`desktopImplementedCommands` 目录与 cpp 分发一致。其余涉 COM/WMI 的进程管理、会话控制、外设、文本输入等命令仍回 `unsupported`，不返回假成功。
+**现状**：桌面侧车已落地 13 项命令并真实执行回 success——媒体五键（播放/暂停、切歌、停止、静音切换，WM_APPCOMMAND 广播前台会话）、主音量（Core Audio 端点音量）、屏幕亮度（WMI 内置面板 + DDC/CI 外接屏兜底）、指针四件（pointerMove/Tap/Scroll/Drag，SendInput / SetCursorPos 相对位移模型）、组合快捷键（sendShortcut，SendInput 注入修饰键+主键）、文本输入（keyText，SendInput UNICODE 注入前台窗口）；`desktopImplementedCommands` 目录与 cpp 分发一致。其余涉 COM/WMI 的进程管理、会话控制等命令仍回 `unsupported`，不返回假成功。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|

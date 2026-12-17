@@ -4,7 +4,7 @@
 >
 > 口径：
 > - 云端 Linux 环境不可编译 Android / Windows 原生代码，也不可复现摄像头、屏幕采集、WASAPI、编码器与密钥后端；本文**只沉淀 API 路径、对象生命周期与释放顺序、选型结论与落地路线**，不写入不可运行的原生实现。
-> - 未接通管线在侧车一律诚实回 `unsupported`，不伪造成功回执；真机行为以 [20](20-m-a-real-device-checklist.md) / [21](21-m-b-audio-real-device-checklist.md) / [23](23-m-c-video-real-device-checklist.md) 上机勾选为准。
+> - 未接通管线在侧车一律诚实回 `unsupported`，不伪造成功回执；真机行为以 [20](20-m-a-real-device-checklist.md) / [21](21-m-b-audio-real-device-checklist.md) / [23](23-m-c-video-real-device-checklist.md) / [24](24-m-d-codec-security-real-device-checklist.md) / [25](25-m-e-engineering-real-device-checklist.md) 上机勾选为准。
 > - 参考来源：Android Developers（MediaProjection / Camera2 / MediaCodec）、Microsoft Learn（DXGI Desktop Duplication / Windows.Graphics.Capture / WASAPI）、Genymobile scrcpy 工程文档、pub.dev 加密包元数据。
 
 ## 1. 选型结论速查
@@ -132,7 +132,7 @@
 
 ### 4.3 端到端加密（D-04，红线）
 
-**现状**：`SecureCipher` 默认 `PlainCipher` 透传，`isEncrypted=false`；无密钥交换、无对称加密。
+**现状**：`SecureCipher` 默认 `PlainCipher` 透传，`isEncrypted=false`；已落地 AES-256-GCM 会话后端 `AesGcmSessionCipher`（nonce‖密文‖MAC 序列化，单测覆盖往返 / 随机 nonce / 篡改 MAC 拒绝 / 参数校验）与 ECDH 握手 offer/reply 信令骨架（base64 公钥 / salt JSON 往返）。ECDH P-256 纯 Dart 兜底未实现，需平台密码学后端承接密钥协商；链路默认仍透传，真机握手待验。
 
 **选型结论（联网核对 pub.dev）**：
 - 主选 **`cryptography`**（dint.dev 维护，跨 Android/iOS/Linux/macOS/Web/Windows）：提供 AES-GCM、ChaCha20-Poly1305、Ed25519、X25519 等现代原语；`cryptography_flutter` 在 Android / Apple 走系统原生 API。API 面向 AEAD 与密钥协商，最贴合本项目 `SecureCipher` 契约。
@@ -147,7 +147,7 @@
 
 **落地路线（待原生/真机环境）**：
 1. **密钥交换**：配对阶段经 X25519 做公钥协商（或 Ed25519 签名校验对端公钥指纹），拒绝伪造 deviceId / 中间人；明确密钥保管与轮换口径。
-2. **对称加密**：协商出会话密钥后，用 AES-GCM 或 ChaCha20-Poly1305 做带认证标签的 AEAD；密文与标签一起封装进现有二进制帧信封。
+2. **对称加密**：✅ AES-GCM 会话后端已在 Dart 落地（`AesGcmSessionCipher`，密钥外部注入）；协商出会话密钥后替换 `PlainCipher` 接入通道；密文与标签一起封装进现有二进制帧信封。
 3. **密钥托管**：本机长期密钥 / 包装密钥存原生后端——Android Keystore、Windows DPAPI；Dart 侧不落地明文密钥存储。
 4. **红线**：在成熟密码学库与密钥后端落地前，**不手写 AES / 流密码 / 自定义哈希**；弱加密比透传占位更危险。密文不进审计 / 日志（D-04.3）。
 
