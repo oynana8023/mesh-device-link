@@ -119,6 +119,13 @@ melos format
 # 构建 Android（需 Android 环境）
 cd apps/mobile && flutter build apk --release
 
+# Android Kotlin 侧车增量编译预检（不打包 APK，验证原生代码可编译）
+# 需显式指定 JDK17；出口为 HTTPS 代理时，JDK truststore 需信任代理根 CA，
+# 否则 Gradle 拉依赖报 PKIX path building failed。
+export JAVA_HOME=~/jdk17
+export ANDROID_HOME=~/android-sdk
+cd apps/mobile/android && ./gradlew :app:compileDebugKotlin
+
 # 构建 Web
 cd apps/mobile && flutter build web
 
