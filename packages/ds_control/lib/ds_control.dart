@@ -18,6 +18,8 @@ export 'binary_stream_channel.dart';
 export 'media_tcp_channel.dart';
 export 'jitter_buffer.dart';
 export 'adaptive_quality.dart';
+export 'aes_gcm_cipher.dart';
+export 'e2ee_key_exchange.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {
