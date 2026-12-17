@@ -110,6 +110,8 @@
 
 ## 4. C 组 · 视频采集与副屏（M-C）
 
+> 上机逐项勾选表与回传材料口径见 [23 · M-C 视频 / 副屏真机复测清单](23-m-c-video-real-device-checklist.md)；官方 API 与开源对照见 [22 · 阻塞项联网调研参考](22-blocked-references.md) 第 3 节。
+
 ### C-01 Android Camera2 摄像头预览帧循环
 
 **Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：`VideoFrame`/`encodeVideoFrame`/`VideoFrameDecoder`（魔数校验、半包粘包、脏帧/超长丢弃、关键帧 flags、seq/ts 大端、未知编码回落 h264）闭环；`BinaryStreamChannel` 按角色分 video 信封、`keyFrame` 回调、入站 `VideoFrameDecoder` 拆帧并透传 seq；仓库 `handleNativeVideoFrame`（source 视频分流）与 `_wireSinkBridge`（camera/extendedScreen → `renderVideoFrame` 渲染桥接、`videoSpec` 透传）接线；触摸回传 `sendPointerInput` 白名单（pointerMove/Tap/Scroll/Drag + keyText），非输入类命令回 `invalidArg`；质量模型 `StreamQualityStats` 含 fps/bytesPerSec(码率)/jitterMs/packetLoss，仓库采样器真实计算 fps/码率/抖动。

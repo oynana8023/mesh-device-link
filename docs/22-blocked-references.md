@@ -4,7 +4,7 @@
 >
 > 口径：
 > - 云端 Linux 环境不可编译 Android / Windows 原生代码，也不可复现摄像头、屏幕采集、WASAPI、编码器与密钥后端；本文**只沉淀 API 路径、对象生命周期与释放顺序、选型结论与落地路线**，不写入不可运行的原生实现。
-> - 未接通管线在侧车一律诚实回 `unsupported`，不伪造成功回执；真机行为以 [20](20-m-a-real-device-checklist.md) / [21](21-m-b-audio-real-device-checklist.md) 上机勾选为准。
+> - 未接通管线在侧车一律诚实回 `unsupported`，不伪造成功回执；真机行为以 [20](20-m-a-real-device-checklist.md) / [21](21-m-b-audio-real-device-checklist.md) / [23](23-m-c-video-real-device-checklist.md) 上机勾选为准。
 > - 参考来源：Android Developers（MediaProjection / Camera2 / MediaCodec）、Microsoft Learn（DXGI Desktop Duplication / Windows.Graphics.Capture / WASAPI）、Genymobile scrcpy 工程文档、pub.dev 加密包元数据。
 
 ## 1. 选型结论速查
