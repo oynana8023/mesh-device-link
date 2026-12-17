@@ -1642,6 +1642,10 @@ class MeshRepository extends ChangeNotifier {
         _handleDisplays(from, payload);
       case MeshMessageKind.summary:
         _handleSummary(from, payload);
+      case MeshMessageKind.fileList:
+        _handleFileList(from, payload);
+      case MeshMessageKind.fileTransfer:
+        _handleFileTransfer(from, payload);
       default:
         final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(
@@ -1910,6 +1914,38 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     replaceSummary(from, summary);
+  }
+
+  /// 对端目录浏览清单：校验 fileRead 权限后回填本地目录清单。
+  /// 目录遍历 / 原生文件选择仍由侧车承接，本方法只做解析与入库。
+  void _handleFileList(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.fileRead, MeshMessageKind.fileList)) {
+      return;
+    }
+    DirListing listing;
+    try {
+      listing = DirListing.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    loadDir(from, listing);
+  }
+
+  /// 跨设备文件传输任务状态：校验 fileCopy 权限后增量更新任务队列。
+  /// 分片收发 / 断点续传仍由侧车承接，本方法只做解析与入库。
+  void _handleFileTransfer(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.fileCopy, MeshMessageKind.fileTransfer)) {
+      return;
+    }
+    FileTransferTask task;
+    try {
+      task = FileTransferTask.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    upsertTransfer(task);
   }
 
   /// 记录一条收件箱越权审计（业务消息不入库）。

@@ -20,6 +20,12 @@ class MeshMessageKind {
   static const displays = 'displays';
   static const summary = 'summary';
 
+  /// 对端目录浏览清单（只读互访）。
+  static const fileList = 'fileList';
+
+  /// 跨设备文件传输任务状态推送。
+  static const fileTransfer = 'fileTransfer';
+
   const MeshMessageKind._();
 }
 

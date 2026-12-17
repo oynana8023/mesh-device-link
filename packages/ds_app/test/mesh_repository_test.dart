@@ -783,6 +783,34 @@ void main() {
       'payload': const SystemSummary(uptimeMs: 3600000).toJson(),
     });
     expect(repo.summaryOf('p1')?.uptimeMs, 3600000);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileList,
+      'payload': const DirListing(
+        path: '/',
+        entries: [
+          FileEntry(name: '文档', path: '/文档', isDir: true),
+        ],
+      ).toJson(),
+    });
+    expect(repo.dirOf('p1')?.entries.single.name, '文档');
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.fileTransfer,
+      'payload': const FileTransferTask(
+        taskId: 't1',
+        name: 'a.mp4',
+        remotePath: '/a.mp4',
+        direction: TransferDirection.download,
+        status: TransferStatus.transferring,
+        transferredBytes: 100,
+        totalBytes: 400,
+      ).toJson(),
+    });
+    expect(repo.transfers.single.taskId, 't1');
+    expect(repo.transfers.single.progress, closeTo(0.25, 1e-9));
   });
 
   test('未授权时剪贴板 / 通知不入库并记 denied 审计', () {
