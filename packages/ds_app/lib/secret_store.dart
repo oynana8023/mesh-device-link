@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:ds_control/ds_control.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 敏感标识安全存储抽象。
@@ -58,4 +62,48 @@ class PlainSecretStore implements SecretStore {
       // 忽略。
     }
   }
+}
+
+/// 经 AES-256-GCM 加密包装的敏感值存储。
+///
+/// 写入时明文编码后加密、再 base64 落到底层存储；读出时逆向解密。密钥由外部
+/// 注入（会话密钥 / Keystore / DPAPI 派生），密钥托管与原生后端绑定仍是阻塞项，
+/// 本类只负责 Dart 层加解密包装，不把明文写入底层。
+///
+/// 解密失败 / 格式非法时返回 null，不向启动链路抛出。
+class EncryptedSecretStore implements SecretStore {
+  EncryptedSecretStore({
+    required AesGcmSessionCipher cipher,
+    SecretStore? fallback,
+  })  : _cipher = cipher,
+        _fallback = fallback ?? PlainSecretStore();
+
+  final AesGcmSessionCipher _cipher;
+  final SecretStore _fallback;
+
+  @override
+  Future<String?> read(String key) async {
+    final encoded = await _fallback.read(key);
+    if (encoded == null || encoded.isEmpty) return null;
+    try {
+      final sealed = base64Decode(encoded);
+      final plain = await _cipher.open(Uint8List.fromList(sealed));
+      return utf8.decode(plain);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    try {
+      final sealed = await _cipher.seal(Uint8List.fromList(utf8.encode(value)));
+      await _fallback.write(key, base64Encode(sealed));
+    } catch (_) {
+      // 忽略：下次启动回退无值。
+    }
+  }
+
+  @override
+  Future<void> clear(String key) => _fallback.clear(key);
 }
