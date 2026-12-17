@@ -2,7 +2,7 @@
 
 > 承接 `docs/16` 体检报告、`docs/17` 优化流程、`docs/15` 外设落地计划。本文把**尚未落地的任务**逐条拆成可执行 ticket：现状缺口、子步骤、前置依赖、执行环境、验收标准、回归点、阻塞标注。
 > 口径：只记录真实代码现状；Dart 骨架已落地但原生未接通的，明确区分「骨架在」与「原生空」。云端 Linux 无法真机/编译 Windows 项，标注「阻塞/待验证」。
-> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 125、ds_ui 30、ds_app 175、relay 29；analyze 0 issue。
+> 基线（已运行）：ds_protocol 96、ds_sensor 11、ds_control 130、ds_ui 30、ds_app 175、relay 29；analyze 0 issue。
 
 ## 1. 未落地任务总览
 
@@ -1010,3 +1010,22 @@
 **边界 / 待办**：
 - 本清单只沉淀真机验收口径，不写入不可运行的原生采集 / 解码实现；M-C 各子项仍属原生阻塞，待真机环境按表核销。
 - M-D（编解码 / E2EE）与 M-E（工程收尾）的真机联调项与 B/C 清单重叠，未单独成册；后续如需可按同口径补 D 组安全 / 编解码验收表。
+
+### 25. 命令参数与发现地址补范围上限守卫（#327，commit `872ec53`）
+
+**背景**：前几轮协议模型补齐了有限 / 非负 / 百分比守卫，但**入站命令参数**与**局域网发现包**仍只判有限或类型，未给物理合理上限；量级荒谬的有限值（如 1e200 位移、99999 端口、24h 以上延时、超大 PID）会透传到原生注入 / 建链层。
+
+**本轮落地（纯 Dart / Node 校验层，云端可闭环）**：
+- **调度器参数上限**（`command_dispatcher.dart`）：
+  - 指针 / 滚轮 / 拖拽 `dx`/`dy`：有限且绝对值 ≤ `pointerDeltaLimit`（100000 像素），拒绝有限但量级荒谬的位移；
+  - `scheduleAction` 延时：`>0` 且 ≤ `maxScheduleDelayMs`（24 小时），不排超长定时器；
+  - `processTerminate` PID：`>0` 且 ≤ `maxPid`（4194304，对齐 Linux `pid_max` 常见上限）；包名 / 应用名兜底口径不变。
+- **局域网发现包归一**（`lan_discovery.dart`）：`tcpPort` 限 1–65535，越界 / 非有限回落默认直连端口；`ts` 接 `asNonNegativeInt`，负时间戳回落当前时间，不进入负 `lastHeartbeatAt`。
+- **relay 部署整数上限**（`index.js`）：`RELAY_MAX_PEERS` 上限 1024、`RELAY_RATE_LIMIT` 上限 1_000_000、`RELAY_RATE_WINDOW_MS` 上限 3_600_000（1h）；缺省 / 非有限 / 越界仍回落 fallback。
+- **测试**：调度器补 3 例（超 24h 延时、PID 超上限、位移超上限）；发现包补 2 例（脏端口回落默认、负时间戳回落当前）。
+
+**验证基线**：ds_protocol 96、ds_sensor 11、ds_control 130（+5）、ds_ui 30、ds_app 175 全绿；relay 29 pass / 0 fail；五包 analyze 0 issue；format 0 changed。CI analyze / build-android / build-desktop 对 `872ec53` 均 success。
+
+**边界 / 待办**：
+- 本轮只收紧入站校验与发现地址归一，不改变合法参数的处理口径；上限取值覆盖真实手势 / 定时 / PID 场景，未对二进制媒体流帧时间戳做整帧丢弃（端到端自绘侧车，发送端不产负时间戳）。
+- 剩余缺口仍为原生 / 真机阻塞项（M-A 控制链路真机闭环 + UDP EPERM；M-B AudioRecord/AudioTrack + WASAPI；M-C Camera2/MediaProjection/Desktop Duplication；M-D 编解码 / E2EE；M-E 工程收尾），云端 Linux 不可替代，未接通管线一律回 `unsupported`。
