@@ -83,7 +83,7 @@
 
 ### B-01 Android 音频采集与回放链路
 
-**Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：`AudioFrame`/`encodeAudioFrame`/`AudioFrameDecoder`（魔数校验、半包粘包、脏帧/超长丢弃、序号大端）闭环；`BinaryStreamChannel` 按 audio/video 分信封封拆帧；仓库 `handleNativeAudioFrame`（source 采集帧 → 通道 send）与 `_wireSinkBridge`（sink 入站帧 → `playAudioFrame` 桥接）接线；会话挂载/重挂/解绑释放、通道关闭、质量统计（丢包/乱序）、断线重连恢复、规格协商（`AudioStreamSpec` 落参）均有单测。
+**Dart 层现状（已静态审查 + 单测覆盖，云端可验证）**：`AudioFrame`/`encodeAudioFrame`/`AudioFrameDecoder`（魔数校验、半包粘包、脏帧/超长丢弃、序号大端）闭环；`BinaryStreamChannel` 按 audio/video 分信封封拆帧；仓库 `handleNativeAudioFrame`（source 采集帧 → 通道 send）与 `_wireSinkBridge`（sink 入站帧 → `playAudioFrame` 桥接）接线；会话挂载/重挂/解绑释放、通道关闭、质量统计（丢包/乱序）、断线重连恢复、规格协商（`AudioStreamSpec` 落参）均有单测。媒体 TCP 监听套接字（37023）服务端常驻复用：麦/喇叭等多角色会话共用同一监听，统一 accept 后按等待队列分派入站连接，不再为每条会话重复 bind 触发同端口冲突；无匹配会话时连接直接关闭。
 
 **原生侧未通（阻塞待真机）**：`AudioRecord` 真实采集循环、`AudioTrack` 真实回放未接通；编码器当前仅 PCM16，Opus/AAC 编码未落地；抖动缓冲与乱序重排由原生回放轨道负责；重复启停/解绑/退出的原生资源（麦克风、回放轨道）释放待真机核对。
 
