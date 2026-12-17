@@ -34,7 +34,7 @@ void main() {
       );
     });
 
-    test('desktop 目录含已落地媒体键、音量、亮度与指针四件', () {
+    test('desktop 目录含已落地媒体键、音量、亮度、指针四件与组合快捷键', () {
       expect(
         desktopImplementedCommands,
         equals({
@@ -49,6 +49,7 @@ void main() {
           DeviceCommand.pointerTap,
           DeviceCommand.pointerScroll,
           DeviceCommand.pointerDrag,
+          DeviceCommand.sendShortcut,
         }),
       );
     });

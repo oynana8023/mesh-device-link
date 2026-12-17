@@ -229,6 +229,94 @@ bool DragPointer(const std::string& button, const std::string& phase,
   return false;
 }
 
+// ---- 键盘（全局快捷键）注入：SendInput 模拟修饰键 + 主键 ----
+
+// 键名 → 虚拟键码；未识别返回 false。键名大小写不敏感。
+bool MapKeyToVk(const std::string& key, WORD& vk) {
+  if (key.empty()) return false;
+  std::string k;
+  k.reserve(key.size());
+  for (char c : key) k.push_back(c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c);
+
+  if (k.size() == 1) {
+    const char c = k[0];
+    if (c >= 'a' && c <= 'z') {
+      vk = static_cast<WORD>(c - 'a' + 'A');
+      return true;
+    }
+  }
+  if (k == "tab") {
+    vk = VK_TAB;
+  } else if (k == "enter" || k == "return") {
+    vk = VK_RETURN;
+  } else if (k == "esc" || k == "escape") {
+    vk = VK_ESCAPE;
+  } else if (k == "space") {
+    vk = VK_SPACE;
+  } else if (k == "backspace" || k == "back") {
+    vk = VK_BACK;
+  } else if (k == "delete" || k == "del") {
+    vk = VK_DELETE;
+  } else if (k == "home") {
+    vk = VK_HOME;
+  } else if (k == "end") {
+    vk = VK_END;
+  } else if (k == "pageup" || k == "pgup") {
+    vk = VK_PRIOR;
+  } else if (k == "pagedown" || k == "pgdn") {
+    vk = VK_NEXT;
+  } else if (k == "up") {
+    vk = VK_UP;
+  } else if (k == "down") {
+    vk = VK_DOWN;
+  } else if (k == "left") {
+    vk = VK_LEFT;
+  } else if (k == "right") {
+    vk = VK_RIGHT;
+  } else if (k.size() == 2 && k[0] == 'f' && k[1] >= '1' && k[1] <= '9') {
+    vk = VK_F1 + (k[1] - '1');
+  } else if (k == "f10" || k == "f11" || k == "f12") {
+    const int n = k[1] - '0';
+    vk = VK_F1 + n - 1;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// 按下 / 抬起一个虚拟键。
+void KeyEvent(WORD vk, bool down) {
+  INPUT input{};
+  input.type = INPUT_KEYBOARD;
+  input.ki.wVk = vk;
+  input.ki.wScan = 0;
+  input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+  input.ki.time = 0;
+  input.ki.dwExtraInfo = 0;
+  SendInput(1, &input, sizeof(INPUT));
+}
+
+// 发送组合快捷键：先按修饰键 → 按主键 → 抬主键 → 逆序抬修饰键。
+bool SendShortcut(bool ctrl, bool alt, bool shift, bool meta,
+                  const std::string& key, std::string& message) {
+  WORD vk;
+  if (!MapKeyToVk(key, vk)) {
+    message = "未识别的按键：" + key;
+    return false;
+  }
+  std::vector<WORD> mods;
+  if (ctrl) mods.push_back(VK_CONTROL);
+  if (alt) mods.push_back(VK_MENU);
+  if (shift) mods.push_back(VK_SHIFT);
+  if (meta) mods.push_back(VK_LWIN);
+
+  for (WORD m : mods) KeyEvent(m, true);
+  KeyEvent(vk, true);
+  KeyEvent(vk, false);
+  for (auto it = mods.rbegin(); it != mods.rend(); ++it) KeyEvent(*it, false);
+  return true;
+}
+
 // 主音量调节：经 Core Audio 端点音量设主音量标量（0..1）。
 // 主线程已初始化 STA COM，此处不再 CoInitialize/CoUninitialize。
 bool SetMasterVolume(double scalar, std::string& message) {
@@ -959,6 +1047,49 @@ void MeshPlatformHandler::HandleMethodCall(
           {"success", ok},
           {"errorCode", ok ? "" : "invalid-arg"},
           {"message", ok ? "拖拽进行中" : "拖拽指令无效"}});
+      return;
+    }
+
+    // 全局组合快捷键：经 SendInput 注入修饰键 + 主键（Ctrl/Alt/Shift/Win）。
+    if (command == "sendShortcut") {
+      std::string key;
+      bool ctrl = false, alt = false, shift = false, meta = false;
+      const flutter::EncodableMap* chord = nullptr;
+      if (args_map != nullptr) {
+        auto cit = args_map->find(flutter::EncodableValue("chord"));
+        if (cit != args_map->end()) {
+          chord = std::get_if<flutter::EncodableMap>(&cit->second);
+        }
+      }
+      if (chord != nullptr) {
+        auto chordStr = [&](const char* k) -> std::string {
+          auto i = chord->find(flutter::EncodableValue(k));
+          if (i != chord->end()) {
+            if (const auto* s = std::get_if<std::string>(&i->second)) return *s;
+          }
+          return "";
+        };
+        auto chordBool = [&](const char* k) -> bool {
+          auto i = chord->find(flutter::EncodableValue(k));
+          if (i != chord->end()) {
+            if (const auto* b = std::get_if<bool>(&i->second)) return *b;
+          }
+          return false;
+        };
+        key = chordStr("key");
+        ctrl = chordBool("ctrl");
+        alt = chordBool("alt");
+        shift = chordBool("shift");
+        meta = chordBool("meta");
+      } else {
+        key = stringArg("key");
+      }
+      std::string shortcutMessage;
+      bool ok = SendShortcut(ctrl, alt, shift, meta, key, shortcutMessage);
+      result->Success(flutter::EncodableMap{
+          {"success", ok},
+          {"errorCode", ok ? "" : "invalid-arg"},
+          {"message", ok ? "快捷键已发送" : shortcutMessage}});
       return;
     }
 

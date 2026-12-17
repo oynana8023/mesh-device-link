@@ -2529,6 +2529,49 @@ void main() {
     expect(repo.peripheralSessionOf('p1', PeripheralRole.microphone), isNull);
   });
 
+  test('入站外设信令：由会话层承接，不向原生侧车转发 executeCommand', () async {
+    const channelName = 'devicemesh/bridge-signal';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final bridge =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final methods = <String>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      methods.add(call.method);
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    // 刻意不注入 localExecutor，走默认 _executeLocal，验证信令拦截路径。
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: bridge,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.grantPermission('p1', Permission.controlPeripheral);
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.command,
+      'payload': {
+        'command': DeviceCommand.peripheralStart.name,
+        'requestId': 'in-signal-1',
+        'args': {
+          'peripheral': PeripheralRole.microphone.name,
+          'direction': PeripheralStreamDirection.source.name,
+          'sessionId': 'ps-signal-1',
+        },
+      },
+    });
+
+    final inbound = repo.peripheralSessionOf('p1', PeripheralRole.microphone);
+    expect(inbound?.consent, PeripheralConsent.pending);
+    // 会话信令不得被当成原生命令转发到侧车。
+    expect(methods, isNot(contains('executeCommand')));
+  });
+
   test('发起外设会话：本机请求规格与对端声明规格协商落参', () async {
     final peerCapability = DeviceCapability(
       preferredAudioSpec: const AudioStreamSpec(

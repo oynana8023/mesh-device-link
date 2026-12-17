@@ -1955,6 +1955,12 @@ class MeshRepository extends ChangeNotifier {
     DeviceCommand command,
     Map<String, dynamic> args,
   ) async {
+    // 外设会话启停是会话信令：由仓库会话层登记待接纳 / 停止，原生侧车
+    // 无需执行；真实采集 / 回放仍由接纳后的 _nativeStartSource 承接。
+    if (command == DeviceCommand.peripheralStart ||
+        command == DeviceCommand.peripheralStop) {
+      return CommandReceipt.ok();
+    }
     final bridge = _platformBridge;
     if (bridge == null) {
       return CommandReceipt.failed(

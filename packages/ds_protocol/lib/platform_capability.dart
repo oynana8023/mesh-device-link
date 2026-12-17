@@ -21,7 +21,8 @@ const Set<DeviceCommand> mobileImplementedCommands = {
 /// Windows（desktop）已落地命令。
 /// 系统媒体键经 WM_APPCOMMAND 广播到前台媒体会话；主音量经 Core Audio 端点音量；
 /// 屏幕亮度经 WMI 内置面板 + DDC/CI 外接屏兜底；指针四件经 SendInput / SetCursorPos
-/// 注入鼠标（相对位移模型）。其余涉 COM/WMI 的会话控制等命令待后续侧车落地。
+/// 注入鼠标（相对位移模型）；组合快捷键经 SendInput 注入修饰键 + 主键。
+/// 其余涉 COM/WMI 的会话控制、启动应用 / 脚本等命令待后续侧车落地。
 const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.mediaPlayPause,
   DeviceCommand.mediaNext,
@@ -34,6 +35,7 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.pointerTap,
   DeviceCommand.pointerScroll,
   DeviceCommand.pointerDrag,
+  DeviceCommand.sendShortcut,
 };
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。
