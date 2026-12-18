@@ -728,6 +728,94 @@ void main() {
     expect(repo.displaysOf('p1').single.name, '主屏');
   });
 
+  test('未授权时遥测 / 进程 / 蓝牙不入库并记 denied 审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    // 基础档默认含 viewTelemetry，这里撤销以复现未授权。
+    repo.revokePermission('p1', Permission.viewTelemetry);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.telemetry,
+      'payload': const TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [TelemetryMetric(key: 'cpu', value: 10)],
+      ).toJson(),
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.processes,
+      'payload': {
+        'processes': [const ProcessEntry(name: 'app', pid: 1).toJson()],
+      },
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.bluetooth,
+      'payload': {
+        'bluetooth': [
+          const BluetoothDevice(
+                  name: '耳机',
+                  address: 'AA:BB',
+                  kind: BluetoothKind.headset,
+                  connected: true)
+              .toJson(),
+        ],
+      },
+    });
+
+    expect(repo.metricsOf('p1'), isEmpty);
+    expect(repo.processesOf('p1'), isEmpty);
+    expect(repo.bluetoothOf('p1'), isEmpty);
+    final denied = repo.audits.where((a) => a.result == AuditResult.denied);
+    expect(denied.length, 3);
+  });
+
+  test('进程 / 蓝牙入站 payload 非 List 时不替换既有清单', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.processes,
+      'payload': {
+        'processes': [const ProcessEntry(name: 'app', pid: 1).toJson()],
+      },
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.bluetooth,
+      'payload': {
+        'bluetooth': [
+          const BluetoothDevice(
+                  name: '耳机',
+                  address: 'AA:BB',
+                  kind: BluetoothKind.headset,
+                  connected: true)
+              .toJson(),
+        ],
+      },
+    });
+
+    // 脏 payload：字段非 List，handler 直接回落，不清空 / 不替换既有清单。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.processes,
+      'payload': {'processes': 'not-a-list'},
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.bluetooth,
+      'payload': {'bluetooth': 42},
+    });
+
+    expect(repo.processesOf('p1').single.name, 'app');
+    expect(repo.bluetoothOf('p1').single.name, '耳机');
+  });
+
   test('业务消息经收件箱分发入库：剪贴板/通知/媒体/显示器/摘要', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
