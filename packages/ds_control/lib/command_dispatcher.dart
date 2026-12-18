@@ -185,7 +185,7 @@ class CommandDispatcher {
       case DeviceCommand.sendShortcut:
         final chord = args['chord'];
         final key = args['key'];
-        if (chord is! Map && (key is! String || key.isEmpty)) {
+        if (chord is! Map && (key is! String || key.trim().isEmpty)) {
           return '快捷键缺少组合键定义';
         }
         final modifiers = args['modifiers'];
@@ -196,8 +196,9 @@ class CommandDispatcher {
       case DeviceCommand.runQuickAction:
         final id = args['actionId'];
         final target = args['target'];
-        if ((id is! String || id.isEmpty) &&
-            (target is! String || target.isEmpty)) {
+        final idOk = id is String && id.trim().isNotEmpty;
+        final targetOk = target is String && target.trim().isNotEmpty;
+        if (!idOk && !targetOk) {
           return '快捷动作缺少动作标识或目标';
         }
       case DeviceCommand.scheduleAction:
@@ -208,7 +209,10 @@ class CommandDispatcher {
         if (args['action'] == null) return '定时动作缺少要执行的动作';
       case DeviceCommand.displaySwitch:
         final id = args['displayId'];
-        if (id is! String || id.isEmpty) return '切换显示器缺少显示器标识';
+        final trimmed = id is String ? id.trim() : null;
+        if (trimmed == null || trimmed.isEmpty) {
+          return '切换显示器缺少显示器标识';
+        }
       case DeviceCommand.pointerMove:
         if (!deltaOk(args['dx']) || !deltaOk(args['dy'])) {
           return '指针移动缺少位移 dx / dy';

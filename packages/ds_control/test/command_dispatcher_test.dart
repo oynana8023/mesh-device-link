@@ -216,6 +216,18 @@ void main() {
     expect(receipt.errorCode, CommandError.invalidArg);
   });
 
+  test('快捷动作标识为纯空格被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.runQuickAction,
+      {'actionId': '   '},
+      'r12b',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
   test('执行器抛异常兜底为 failed，不向调用方穿透', () async {
     final audits = <AuditEntry>[];
     final repo = CommandDispatcher(
@@ -370,6 +382,18 @@ void main() {
     expect(ok.success, true);
   });
 
+  test('快捷键按键名为纯空格被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.sendShortcut,
+      {'key': '   '},
+      'r27b',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
   test('双击标记非布尔被拒绝', () async {
     final repo = _dispatcher(
       PermissionSet.defaults().grant(Permission.controlInput),
@@ -378,6 +402,39 @@ void main() {
       DeviceCommand.pointerTap,
       {'button': 'left', 'doubleTap': 'yes'},
       'r29',
+    );
+    expect(receipt.errorCode, CommandError.invalidArg);
+  });
+
+  test('亮度越界被参数校验拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlDisplay),
+    );
+    final low = await repo.dispatch(
+        DeviceCommand.displayBrightnessSet, {'brightness': -1}, 'r30');
+    final high = await repo.dispatch(
+        DeviceCommand.displayBrightnessSet, {'brightness': 101}, 'r30b');
+    expect(low.errorCode, CommandError.invalidArg);
+    expect(high.errorCode, CommandError.invalidArg);
+  });
+
+  test('切换显示器缺少显示器标识被拒绝', () async {
+    final repo = _dispatcher(PermissionSet.from(Permission.values));
+    final empty = await repo.dispatch(DeviceCommand.displaySwitch, {}, 'r34');
+    final blank = await repo.dispatch(
+        DeviceCommand.displaySwitch, {'displayId': '  '}, 'r35');
+    expect(empty.errorCode, CommandError.invalidArg);
+    expect(blank.errorCode, CommandError.invalidArg);
+  });
+
+  test('拖拽非法按键被拒绝', () async {
+    final repo = _dispatcher(
+      PermissionSet.defaults().grant(Permission.controlInput),
+    );
+    final receipt = await repo.dispatch(
+      DeviceCommand.pointerDrag,
+      {'button': 'side', 'phase': 'start', 'dx': 0, 'dy': 0},
+      'r36',
     );
     expect(receipt.errorCode, CommandError.invalidArg);
   });
