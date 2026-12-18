@@ -50,4 +50,66 @@ void main() {
     expect(inbox.clipboard.single.deviceId, 'p2');
     expect(inbox.notifications.single.deviceId, 'p2');
   });
+
+  test('剪贴板同源重复条目去重，不同时间戳 / 不同设备保留', () {
+    final inbox = InboxLog();
+    // 重传 / 重连回放：设备、时间戳、内容完全一致，只入一条。
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 100,
+      deviceId: 'p1',
+      kind: ClipboardKind.text,
+      text: 'same',
+    ));
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 100,
+      deviceId: 'p1',
+      kind: ClipboardKind.text,
+      text: 'same',
+    ));
+    expect(inbox.clipboard.length, 1);
+
+    // 不同时间戳的同文本视为新一次复制，保留两条。
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 200,
+      deviceId: 'p1',
+      kind: ClipboardKind.text,
+      text: 'same',
+    ));
+    // 不同设备同时间戳同内容，各自保留。
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 100,
+      deviceId: 'p2',
+      kind: ClipboardKind.text,
+      text: 'same',
+    ));
+    expect(inbox.clipboard.length, 3);
+  });
+
+  test('通知同源重复去重，不同应用 / 标题保留', () {
+    final inbox = InboxLog();
+    inbox.addNotification(const DeviceNotification(
+      timestamp: 100,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '提醒',
+      body: '你好',
+    ));
+    inbox.addNotification(const DeviceNotification(
+      timestamp: 100,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '提醒',
+      body: '你好',
+    ));
+    expect(inbox.notifications.length, 1);
+
+    inbox.addNotification(const DeviceNotification(
+      timestamp: 100,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '新提醒',
+      body: '你好',
+    ));
+    expect(inbox.notifications.length, 2);
+  });
 }
