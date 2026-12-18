@@ -142,6 +142,47 @@ void main() {
     expect(repo.peers.single.status, ConnectionStatus.connected);
   });
 
+  test('命令可用门控：通道/在线/权限/能力同时满足才放行', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final cap =
+        DeviceCapability(supportedCommands: [DeviceCommand.flashlightToggle]);
+    repo.upsertPeer(PeerSession(
+        device: _peer('p1'),
+        capability: cap,
+        status: ConnectionStatus.connected));
+    // 无控制通道：即使在线也禁用。
+    expect(
+        repo.commandAvailable('p1', DeviceCommand.flashlightToggle), isFalse);
+
+    final channel =
+        RelayChannel(deviceId: 'local', sender: (_, __, ___) async {});
+    repo.attachChannel(channel);
+
+    // 通道在、在线，但默认权限集未授予闪光灯权限：禁用。
+    expect(
+        repo.commandAvailable('p1', DeviceCommand.flashlightToggle), isFalse);
+
+    // 授予权限后：权限 AND 能力目录同时满足，放行。
+    repo.grantPermission('p1', Permission.controlPhoneFlash);
+    expect(repo.commandAvailable('p1', DeviceCommand.flashlightToggle), isTrue);
+
+    // 能力目录未声明该命令：即使有权限也禁用。
+    repo.upsertPeer(
+        PeerSession(device: _peer('p2'), status: ConnectionStatus.connected));
+    expect(
+        repo.commandAvailable('p2', DeviceCommand.flashlightToggle), isFalse);
+
+    // 离线会话：禁用。
+    repo.upsertPeer(PeerSession(
+        device: _peer('p3'), status: ConnectionStatus.disconnected));
+    expect(
+        repo.commandAvailable('p3', DeviceCommand.flashlightToggle), isFalse);
+
+    // 未知对端：禁用。
+    expect(repo.commandAvailable('ghost', DeviceCommand.flashlightToggle),
+        isFalse);
+  });
+
   test('无通道下发命令记失败并写入审计', () async {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
@@ -531,6 +572,24 @@ void main() {
     expect(receipt.success, false);
     expect(receipt.errorCode, CommandError.timeout);
     expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.timeout);
+  });
+
+  test('通道投递抛异常归为 failed 并记录最近回执', () async {
+    final channel = RelayChannel(
+      deviceId: 'local',
+      sender: (_, __, ___) async => throw StateError('socket down'),
+    );
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.attachChannel(channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    final receipt =
+        await repo.sendCommand('p1', DeviceCommand.ringPhone, const {});
+
+    expect(receipt.success, false);
+    expect(receipt.errorCode, CommandError.failed);
+    expect(repo.lastReceiptOf('p1')?.errorCode, CommandError.failed);
   });
 
   test('对端不在会话或离线时不投递命令', () async {

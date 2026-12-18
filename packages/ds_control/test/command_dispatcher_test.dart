@@ -574,6 +574,20 @@ void main() {
     expect(bad.errorCode, CommandError.invalidArg);
   });
 
+  test('回执错误码映射到对应 UI 文案，成功不提示', () {
+    expect(receiptMessage(CommandReceipt.ok()), isNull);
+    expect(receiptMessage(CommandReceipt.failed(CommandError.timeout)),
+        contains('超时'));
+    expect(receiptMessage(CommandReceipt.failed(CommandError.denied)),
+        contains('权限不足'));
+    expect(receiptMessage(CommandReceipt.failed(CommandError.unsupported)),
+        contains('不支持'));
+    expect(receiptMessage(CommandReceipt.failed(CommandError.invalidArg, 'x')),
+        contains('参数无效'));
+    expect(receiptMessage(CommandReceipt.failed(CommandError.failed, 'x')),
+        contains('操作失败'));
+  });
+
   test('无参命令空参数放行执行', () async {
     final repo = _dispatcher(PermissionSet.from(Permission.values));
     for (final command in noParamCommands) {
