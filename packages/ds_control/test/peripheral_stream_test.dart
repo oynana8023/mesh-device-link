@@ -107,6 +107,43 @@ void main() {
       c.restore();
       expect(c.state, PeripheralStreamState.idle);
     });
+
+    test('停止终态再失败不翻转、不覆盖终止原因', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.radio,
+        direction: PeripheralStreamDirection.source,
+      );
+      c.stop('用户停止');
+      c.fail('设备被占用');
+      expect(c.state, PeripheralStreamState.stopped);
+      expect(c.session.errorMessage, '用户停止');
+    });
+
+    test('拒绝入站后再次同意不翻回 accepted', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.camera,
+        direction: PeripheralStreamDirection.source,
+        inbound: true,
+      );
+      c.rejectInbound('用户拒绝');
+      c.acceptInbound();
+      expect(c.session.consent, PeripheralConsent.rejected);
+      expect(c.session.state, PeripheralStreamState.stopped);
+    });
+
+    test('协商与激活重复调用不二次刷写状态', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.negotiate();
+      final startedAt = c.session.startedAt;
+      c.negotiate(); // 重复协商被忽略，起始时间不被二次刷新
+      expect(c.session.startedAt, startedAt);
+      c.activate();
+      c.activate(); // 重复激活被忽略
+      expect(c.state, PeripheralStreamState.active);
+    });
   });
 
   group('AudioStreamSpec 序列化与兜底', () {
