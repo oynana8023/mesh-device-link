@@ -81,5 +81,21 @@ void main() {
       expect(offer.publicKey, isEmpty);
       expect(offer.commit, isEmpty);
     });
+
+    test('缺字段与非 String 值回空字节，算法标识缺省回落', () {
+      final offer = KeyExchangeOffer.fromJson(<String, dynamic>{
+        'publicKey': 123,
+        'commit': [1, 2],
+      });
+      expect(offer.sessionId, '');
+      expect(offer.publicKey, isEmpty);
+      expect(offer.commit, isEmpty);
+      expect(offer.algorithm, kE2eeAlgorithm);
+
+      final reply = KeyExchangeReply.fromJson(const {'sessionId': 's'});
+      expect(reply.publicKey, isEmpty);
+      expect(reply.salt, isEmpty);
+      expect(reply.algorithm, kE2eeAlgorithm);
+    });
   });
 }

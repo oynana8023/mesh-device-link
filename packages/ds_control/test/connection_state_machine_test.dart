@@ -77,5 +77,39 @@ void main() {
         false,
       );
     });
+
+    test('全矩阵穷举：非法转移均保持原状态', () {
+      const legal = <ConnectionStatus, Set<ConnectionStatus>>{
+        ConnectionStatus.disconnected: {ConnectionStatus.connecting},
+        ConnectionStatus.connecting: {
+          ConnectionStatus.connected,
+          ConnectionStatus.relay,
+          ConnectionStatus.disconnected,
+        },
+        ConnectionStatus.connected: {
+          ConnectionStatus.relay,
+          ConnectionStatus.disconnected,
+        },
+        ConnectionStatus.relay: {
+          ConnectionStatus.connected,
+          ConnectionStatus.disconnected,
+        },
+      };
+      for (final from in ConnectionStatus.values) {
+        for (final to in ConnectionStatus.values) {
+          final allowed = from == to || legal[from]!.contains(to);
+          expect(
+            ConnectionStateMachine.canTransition(from, to),
+            allowed,
+            reason: '$from → $to 转移合法性不符',
+          );
+          expect(
+            ConnectionStateMachine.transition(from, to),
+            allowed ? to : from,
+            reason: '$from → $to 非法时应保持原状态',
+          );
+        }
+      }
+    });
   });
 }

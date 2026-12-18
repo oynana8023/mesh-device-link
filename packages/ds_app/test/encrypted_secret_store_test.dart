@@ -39,4 +39,31 @@ void main() {
 
     expect(await store.read('bad'), isNull);
   });
+
+  test('读取不存在的键返回 null', () async {
+    final cipher = AesGcmSessionCipher(List<int>.generate(32, (i) => i + 1));
+    final memory = _MemoryStore();
+    final store = EncryptedSecretStore(cipher: cipher, fallback: memory);
+    expect(await store.read('missing'), isNull);
+  });
+
+  test('换密钥后无法解密既有密文，返回 null', () async {
+    final a = AesGcmSessionCipher(List<int>.generate(32, (i) => i + 1));
+    final b = AesGcmSessionCipher(List<int>.generate(32, (i) => i));
+    final memory = _MemoryStore();
+    final sa = EncryptedSecretStore(cipher: a, fallback: memory);
+    await sa.write('token', 'secret-12345');
+    final sb = EncryptedSecretStore(cipher: b, fallback: memory);
+    expect(await sb.read('token'), isNull);
+  });
+
+  test('clear 后底层密文被移除', () async {
+    final cipher = AesGcmSessionCipher(List<int>.generate(32, (i) => i + 1));
+    final memory = _MemoryStore();
+    final store = EncryptedSecretStore(cipher: cipher, fallback: memory);
+    await store.write('token', 'secret-12345');
+    expect(memory.values['token'], isNotNull);
+    await store.clear('token');
+    expect(memory.values.containsKey('token'), isFalse);
+  });
 }
