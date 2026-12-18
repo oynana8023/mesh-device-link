@@ -816,6 +816,76 @@ void main() {
     expect(repo.bluetoothOf('p1').single.name, '耳机');
   });
 
+  test('未授权时媒体 / 显示器 / 摘要不入库并记 denied 审计', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.revokePermission('p1', Permission.viewTelemetry);
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.media,
+      'payload': const MediaState(playing: true, title: '夜曲').toJson(),
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {
+        'displays': [
+          const DisplayInfo(id: 'd1', name: '主屏', primary: true).toJson(),
+        ],
+      },
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.summary,
+      'payload': const SystemSummary(uptimeMs: 3600000).toJson(),
+    });
+
+    expect(repo.mediaOf('p1'), isNull);
+    expect(repo.displaysOf('p1'), isEmpty);
+    expect(repo.summaryOf('p1'), isNull);
+    final denied = repo.audits.where((a) => a.result == AuditResult.denied);
+    expect(denied.length, 3);
+  });
+
+  test('显示器入站非 List 不替换既有清单；空 Map 媒体 / 摘要回落默认态', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {
+        'displays': [
+          const DisplayInfo(id: 'd1', name: '主屏', primary: true).toJson(),
+        ],
+      },
+    });
+    // 非 List 脏 payload：不清空既有显示器清单。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {'displays': 'not-a-list'},
+    });
+    expect(repo.displaysOf('p1').single.name, '主屏');
+
+    // 空 Map 回落默认态：不崩溃、不抛异常。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.media,
+      'payload': const <String, dynamic>{},
+    });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.summary,
+      'payload': const <String, dynamic>{},
+    });
+    expect(repo.mediaOf('p1')?.playing, isFalse);
+    expect(repo.summaryOf('p1')?.uptimeMs, 0);
+  });
+
   test('业务消息经收件箱分发入库：剪贴板/通知/媒体/显示器/摘要', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
