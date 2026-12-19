@@ -73,5 +73,51 @@ void main() {
       expect(session.status, ConnectionStatus.disconnected);
       expect(session.online, false);
     });
+
+    test('脏 capability / peripheral 非 Map 回落 null，不抛异常', () {
+      final session = PeerSession.fromJson(const <String, dynamic>{
+        'device': {
+          'deviceId': 'p1',
+          'info': {'deviceId': 'p1', 'displayName': 'x', 'type': 'android'},
+          'online': true,
+        },
+        'capability': 'not-a-map',
+        'peripheral': 42,
+      });
+      expect(session.capability, isNull);
+      expect(session.peripheral, isNull);
+    });
+
+    test('lastHeartbeatAt 负值 / 非数字回落 null', () {
+      final base = {
+        'device': {'deviceId': 'p1'}
+      };
+      expect(
+        PeerSession.fromJson({...base, 'lastHeartbeatAt': -5}).lastHeartbeatAt,
+        isNull,
+      );
+      expect(
+        PeerSession.fromJson({...base, 'lastHeartbeatAt': 'abc'})
+            .lastHeartbeatAt,
+        isNull,
+      );
+    });
+
+    test('copyWith 部分覆盖保留其余字段，online 翻位生效', () {
+      final session = PeerSession(
+        device: _device(online: false),
+        capability: const DeviceCapability(),
+        status: ConnectionStatus.connected,
+      );
+
+      final updated = session.copyWith(status: ConnectionStatus.relay);
+      expect(updated.status, ConnectionStatus.relay);
+      expect(updated.capability, isNotNull);
+      expect(updated.device.deviceId, 'p1');
+
+      final flipped = updated.copyWith(online: true);
+      expect(flipped.device.online, isTrue);
+      expect(flipped.online, isTrue);
+    });
   });
 }
