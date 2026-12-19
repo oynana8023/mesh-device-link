@@ -22,6 +22,49 @@ void main() {
       expect(revoked.contains(Permission.controlPhoneFlash), false);
     });
 
+    test('撤销不改变原集合（不可变），返回新实例', () {
+      final grants =
+          PermissionSet.defaults().grant(Permission.controlPhoneFlash);
+      final revoked = grants.revoke(Permission.controlPhoneFlash);
+      expect(grants.contains(Permission.controlPhoneFlash), true);
+      expect(revoked.contains(Permission.controlPhoneFlash), false);
+    });
+
+    test('同权限集合相等且哈希一致，不同集合不等', () {
+      final a = PermissionSet.from({Permission.controlVolume});
+      final b = PermissionSet.from({Permission.controlVolume});
+      final c = PermissionSet.from({Permission.controlMedia});
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a, isNot(c));
+    });
+
+    test('values 返回不可变视图，外部修改抛错', () {
+      final grants = PermissionSet.defaults();
+      expect(
+        () => grants.values.add(Permission.controlVolume),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('空权限 JSON 回落默认仅查看遥测', () {
+      final empty = PermissionSet.fromJson({'permissions': []});
+      expect(empty, PermissionSet.defaults());
+      expect(empty.contains(Permission.viewTelemetry), true);
+
+      final nonList = PermissionSet.fromJson({'permissions': 'bad'});
+      expect(nonList, PermissionSet.defaults());
+    });
+
+    test('levelOfSet 按最高位归级：basic / standard / full 混合', () {
+      expect(levelOfSet({Permission.viewTelemetry}), PermissionLevel.basic);
+      expect(
+        levelOfSet({Permission.viewTelemetry, Permission.controlPhoneFlash}),
+        PermissionLevel.standard,
+      );
+      expect(levelOfSet({Permission.controlInput}), PermissionLevel.full);
+    });
+
     test('三级权限归级正确', () {
       expect(permissionsForLevel(PermissionLevel.basic),
           {Permission.viewTelemetry});
@@ -992,6 +1035,27 @@ void main() {
       g.recordFailure();
       expect(g.isLocked, false);
       expect(g.remainingLockout, isNull);
+    });
+
+    test('reset 提前解锁并清空计数', () {
+      var t = 1000;
+      final g = PairingGuard(maxAttempts: 2, now: () => t);
+      g.recordFailure();
+      g.recordFailure();
+      expect(g.isLocked, true);
+      g.reset();
+      expect(g.isLocked, false);
+      expect(g.failures, 0);
+      expect(g.canAttempt, true);
+    });
+
+    test('锁定窗口内 remainingLockout 返回剩余毫秒', () {
+      var t = 1000;
+      final g = PairingGuard(
+          maxAttempts: 1, lockout: const Duration(seconds: 30), now: () => t);
+      g.recordFailure();
+      t += 5000;
+      expect(g.remainingLockout, const Duration(seconds: 25));
     });
   });
 
