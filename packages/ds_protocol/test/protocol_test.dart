@@ -547,6 +547,16 @@ void main() {
       expect(packet.deviceId, '');
       expect(packet.timestamp, 0);
       expect(packet.payload, isEmpty);
+      expect(packet.packetType, PacketType.heartbeat);
+      expect(packet.requestId, '');
+      expect(packet.signature, isNull);
+
+      // 空信封全部回落默认，不抛异常。
+      final empty = Packet.fromJson(const {});
+      expect(empty.packetType, PacketType.heartbeat);
+      expect(empty.deviceId, '');
+      expect(empty.timestamp, 0);
+      expect(empty.payload, isEmpty);
     });
 
     test('遥测信封过滤非 Map 指标项，数值缺失回落 0', () {
@@ -1201,6 +1211,27 @@ void main() {
       expect(issueDirty.code, '');
       expect(issueDirty.message, '');
       expect(issueDirty.severity, DiagnosticSeverity.info);
+    });
+
+    test('解码 helper：NaN/Infinity/负值/非类型回落 fallback，百分比钳 0–100', () {
+      expect(asNumOr(double.nan, 7), 7);
+      expect(asNumOr(double.infinity, 7), 7);
+      expect(asNumOr(3.5, 7), 3.5);
+
+      expect(asNonNegativeInt(-5, 3), 3);
+      expect(asNonNegativeInt(double.nan, 3), 3);
+      expect(asNonNegativeInt(12, 3), 12);
+      expect(asNullableNonNegativeInt(-5), isNull);
+
+      expect(asBoolOr(1, false), false);
+      expect(asBoolOr(true, false), true);
+
+      expect(asPercent(150, 50), 100);
+      expect(asPercent(-20, 50), 0);
+      expect(asNullablePercent(double.nan), isNull);
+
+      expect(decodeEnumOrNull(Permission.values, 'nope'), isNull);
+      expect(decodeEnumOrNull(Permission.values, null), isNull);
     });
   });
 }
