@@ -507,3 +507,7 @@ module.exports.normalizeInfo = normalizeInfo;
 module.exports.MAX_MESSAGE_PAYLOAD_BYTES = MAX_MESSAGE_PAYLOAD_BYTES;
 module.exports.MAX_KIND_LENGTH = MAX_KIND_LENGTH;
 module.exports.envInt = envInt;
+module.exports.validId = validId;
+module.exports.normalizeAddr = normalizeAddr;
+module.exports.safeEqual = safeEqual;
+module.exports.isTruthy = isTruthy;

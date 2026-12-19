@@ -23,6 +23,10 @@ const {
   normalizeInfo,
   MAX_MESSAGE_PAYLOAD_BYTES,
   envInt,
+  validId,
+  normalizeAddr,
+  safeEqual,
+  isTruthy,
 } = require('../src/index.js');
 
 /** 起一个随机端口的隔离实例，执行用例后关闭。 */
@@ -502,6 +506,40 @@ test('容量上限纯函数：未满放行，新设备满员拒绝，已存在�
   assert.equal(isPeerCapacityReached(peers, 2, 'dev-b'), false);
   assert.equal(isPeerCapacityReached(peers, 1, 'dev-b'), true);
   assert.equal(isPeerCapacityReached(peers, 1, 'dev-a'), false);
+});
+
+test('设备标识校验：非空字符串且长度受限，空白 / 超长 / 非字符串拒绝', () => {
+  assert.equal(validId('dev-a'), true);
+  assert.equal(validId('  dev-b  '), true);
+  assert.equal(validId(''), false);
+  assert.equal(validId('   '), false);
+  assert.equal(validId(null), false);
+  assert.equal(validId(123), false);
+  assert.equal(validId('x'.repeat(129)), false);
+  assert.equal(validId('x'.repeat(128)), true);
+});
+
+test('地址规范化：剥离 IPv4-mapped IPv6 前缀，空值回落空串', () => {
+  assert.equal(normalizeAddr('::ffff:192.168.1.1'), '192.168.1.1');
+  assert.equal(normalizeAddr('127.0.0.1'), '127.0.0.1');
+  assert.equal(normalizeAddr(''), '');
+  assert.equal(normalizeAddr(null), '');
+});
+
+test('常量时间比较：等长相等为真，长度或内容不符为假', () => {
+  assert.equal(safeEqual('secret', 'secret'), true);
+  assert.equal(safeEqual('secret', 'wrong'), false);
+  assert.equal(safeEqual('a', 'aa'), false);
+  assert.equal(safeEqual('', ''), true);
+});
+
+test('truthy 环境解析：仅 1/true/yes/on（大小写与首尾空格）为真，其余为假', () => {
+  for (const v of ['1', 'true', 'yes', 'on', 'TRUE', ' Yes ', 'ON']) {
+    assert.equal(isTruthy(v), true, v);
+  }
+  for (const v of ['0', 'false', 'no', 'off', '', '2', 1, 0, null, true]) {
+    assert.equal(isTruthy(v), false, String(v));
+  }
 });
 
 test('在线设备达上限后，新注册返回 503；已存在设备续约仍放行', async () => {
