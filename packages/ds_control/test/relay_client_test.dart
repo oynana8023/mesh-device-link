@@ -68,4 +68,17 @@ void main() {
     expect(RelayClient.decodeRelayBody('[1,2,3]'), isEmpty);
     expect(RelayClient.decodeRelayBody('"str"'), isEmpty);
   });
+
+  test('online 布尔值优先于心跳时间戳：false 即离线', () {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    expect(relayPeerIsOnline({'online': false}, now - 1000), isFalse);
+    expect(relayPeerIsOnline({'online': true}, now - 99999999), isTrue);
+  });
+
+  test('online 非布尔回落 lastSeen：窗口内新鲜在线，超 TTL 离线', () {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    expect(relayPeerIsOnline({'online': 1}, now - 5000), isTrue);
+    expect(relayPeerIsOnline({'online': 'yes'}, now - 60000), isFalse);
+    expect(relayPeerIsOnline({}, null), isFalse);
+  });
 }
