@@ -14,6 +14,13 @@ void main() {
       // 超过上限封顶。
       expect(backoffDelay(9, initial, max, 2), max);
     });
+
+    test('attempt 为负或零时回落初始时长，不放大', () {
+      const initial = Duration(seconds: 1);
+      const max = Duration(seconds: 10);
+      expect(backoffDelay(0, initial, max, 2), initial);
+      expect(backoffDelay(-3, initial, max, 2), initial);
+    });
   });
 
   group('本地回环链路', () {
