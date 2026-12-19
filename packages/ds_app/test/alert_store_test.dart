@@ -58,4 +58,34 @@ void main() {
     expect(store.lastAlertAt('p1:cpu:90'), isNull);
     expect(store.alerts.single.deviceId, 'p1');
   });
+
+  test('同键冷却重复标记覆盖为最新时间', () {
+    final store = AlertStore();
+    store.markAlerted('p1:cpu:90', 1000);
+    store.markAlerted('p1:cpu:90', 3000);
+    expect(store.lastAlertAt('p1:cpu:90'), 3000);
+  });
+
+  test('告警列表返回不可变视图，外部修改抛错', () {
+    final store = AlertStore();
+    store.add(_alert(1, 'p1', 'cpu'));
+    expect(
+      () => store.alerts.add(_alert(2, 'p1', 'mem')),
+      throwsUnsupportedError,
+    );
+  });
+
+  test('removePeer 前缀以冒号分隔，不误删 p10 冷却项', () {
+    final store = AlertStore();
+    store.add(_alert(1, 'p1', 'cpu'));
+    store.add(_alert(2, 'p10', 'mem'));
+    store.markAlerted('p1:cpu:90', 1000);
+    store.markAlerted('p10:mem:80', 2000);
+
+    store.removePeer('p1');
+
+    expect(store.alerts.single.deviceId, 'p10');
+    expect(store.lastAlertAt('p1:cpu:90'), isNull);
+    expect(store.lastAlertAt('p10:mem:80'), 2000);
+  });
 }

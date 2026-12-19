@@ -75,6 +75,31 @@ void main() {
       final id = await store.loadDeviceId();
       expect(backing['secret_device_id'], id);
     });
+
+    test('设置 JSON 非法时 load 回退默认配置', () async {
+      SharedPreferences.setMockInitialValues({'app_settings': 'not-json'});
+      const store = SettingsStore();
+      final loaded = await store.load();
+      expect(loaded.relayToken, '');
+      expect(loaded.relayBaseUrl, '');
+    });
+
+    test('快捷动作顶层非 List 时 load 返空列表', () async {
+      SharedPreferences.setMockInitialValues({'quick_actions': '{"x":1}'});
+      const store = SettingsStore();
+      expect(await store.loadQuickActions(), isEmpty);
+    });
+
+    test('设备 ID 符合 UUID v4 格式：版本位 4、variant 位 8-b', () async {
+      const store = SettingsStore();
+      final id = await store.loadDeviceId();
+      final parts = id.split('-');
+      expect(parts.length, 5);
+      expect(parts[0].length, 8);
+      expect(parts[1].length, 4);
+      expect(parts[2].startsWith('4'), isTrue);
+      expect(['8', '9', 'a', 'b'], contains(parts[3][0]));
+    });
   });
 }
 
