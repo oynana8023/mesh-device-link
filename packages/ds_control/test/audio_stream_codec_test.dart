@@ -255,5 +255,37 @@ void main() {
       expect(frameKindForRole(PeripheralRole.extendedScreen),
           StreamFrameKind.video);
     });
+
+    test('open 重复调用幂等，不二次订阅，仍处于打开态', () async {
+      final inbound = StreamController<List<int>>();
+      final channel = BinaryStreamChannel(inbound: inbound.stream);
+      await channel.open();
+      await channel.open();
+      expect(channel.isOpen, true);
+      await channel.close();
+      await inbound.close();
+    });
+
+    test('attachInbound 晚到接入：打开后接入源不抛错并保持打开态', () async {
+      final inbound = StreamController<List<int>>();
+      final channel = BinaryStreamChannel();
+      await channel.open();
+      channel.inbound.listen((_) {});
+
+      expect(() => channel.attachInbound(inbound.stream), returnsNormally);
+      expect(channel.isOpen, true);
+
+      await channel.close();
+      await inbound.close();
+    });
+
+    test('关闭后出站静默丢弃，不再写出口', () async {
+      var written = 0;
+      final channel = BinaryStreamChannel(writer: (_) => written++);
+      await channel.open();
+      await channel.close();
+      await channel.send(Uint8List.fromList([1, 2]));
+      expect(written, 0);
+    });
   });
 }
