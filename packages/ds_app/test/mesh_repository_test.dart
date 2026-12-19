@@ -418,6 +418,23 @@ void main() {
     repo.dispose();
   });
 
+  test('采集器抛异常时记错误态并释放采集锁，不抛出未捕获错误', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      localCollector: _FailingCollector(),
+    );
+    repo.startLocalPolling(
+      interval: const Duration(milliseconds: 20),
+      collectTimeout: const Duration(milliseconds: 100),
+    );
+    await Future.delayed(const Duration(milliseconds: 120));
+
+    // 单轮采集失败被 catch 记为错误态，携带错误摘要，不向上抛未捕获异常。
+    expect(repo.linkStatus, MeshLinkStatus.error);
+    expect(repo.linkError, isNotNull);
+    repo.dispose();
+  });
+
   test('指标未越阈值时不产生告警', () async {
     final repo = MeshRepository(
       localDeviceId: 'local',
@@ -3267,6 +3284,32 @@ class _HangingCollector implements SensorCollector {
   @override
   Future<List<BluetoothDevice>> collectBluetooth() =>
       _hang.future.then((_) => <BluetoothDevice>[]);
+
+  @override
+  Future<List<DeviceNotification>> collectNotifications() async => const [];
+
+  @override
+  Future<ClipboardEntry?> collectClipboard() async => null;
+
+  @override
+  Future<MediaState?> collectMediaState() async => null;
+}
+
+/// 采集器桩：本机指标采集直接抛错，用于验证采集异常被 catch 记错误态、
+/// 释放采集锁，不向上抛未捕获异常。
+class _FailingCollector implements SensorCollector {
+  @override
+  List<String> supportedKeys() => const [];
+
+  @override
+  Future<List<TelemetryMetric>> collect() =>
+      Future.error(Exception('collect boom'));
+
+  @override
+  Future<List<ProcessEntry>> collectProcesses() async => const [];
+
+  @override
+  Future<List<BluetoothDevice>> collectBluetooth() async => const [];
 
   @override
   Future<List<DeviceNotification>> collectNotifications() async => const [];
