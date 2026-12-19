@@ -856,7 +856,7 @@ void main() {
     expect(denied.length, 3);
   });
 
-  test('进程 / 蓝牙入站 payload 非 List 时不替换既有清单', () {
+  test('进程 / 蓝牙 / 显示器入站 payload 非 List 时不替换既有清单', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
         PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
@@ -882,6 +882,15 @@ void main() {
         ],
       },
     });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {
+        'displays': [
+          const DisplayInfo(id: 'd1', name: '主屏', primary: true).toJson(),
+        ],
+      },
+    });
 
     // 脏 payload：字段非 List，handler 直接回落，不清空 / 不替换既有清单。
     repo.handleInboxMessage({
@@ -894,9 +903,15 @@ void main() {
       'kind': MeshMessageKind.bluetooth,
       'payload': {'bluetooth': 42},
     });
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.displays,
+      'payload': {'displays': 'not-a-list'},
+    });
 
     expect(repo.processesOf('p1').single.name, 'app');
     expect(repo.bluetoothOf('p1').single.name, '耳机');
+    expect(repo.displaysOf('p1').single.name, '主屏');
   });
 
   test('未授权时媒体 / 显示器 / 摘要不入库并记 denied 审计', () {
