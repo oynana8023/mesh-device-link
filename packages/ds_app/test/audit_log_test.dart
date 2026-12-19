@@ -56,4 +56,20 @@ void main() {
     log.clear();
     expect(log.entries, isEmpty);
   });
+
+  test('该对端无 failed 结果时 lastFailedFor 返回 null', () {
+    final log = AuditLog();
+    log.add(_entry(timestamp: 1, target: 'p1', result: AuditResult.success));
+    log.add(_entry(timestamp: 2, target: 'p1', result: AuditResult.denied));
+    expect(log.lastFailedFor('p1'), isNull);
+  });
+
+  test('记录列表返回不可变视图，外部修改抛错', () {
+    final log = AuditLog();
+    log.add(_entry(timestamp: 1));
+    expect(
+      () => log.entries.add(_entry(timestamp: 2)),
+      throwsUnsupportedError,
+    );
+  });
 }

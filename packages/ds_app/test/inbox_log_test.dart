@@ -112,4 +112,54 @@ void main() {
     ));
     expect(inbox.notifications.length, 2);
   });
+
+  test('同时间戳同文本不同剪贴板类型各自保留', () {
+    final inbox = InboxLog();
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 100,
+      deviceId: 'p1',
+      kind: ClipboardKind.text,
+      text: 'same',
+    ));
+    inbox.addClipboard(const ClipboardEntry(
+      timestamp: 100,
+      deviceId: 'p1',
+      kind: ClipboardKind.link,
+      text: 'same',
+    ));
+    expect(inbox.clipboard.length, 2);
+  });
+
+  test('同时间戳同标题不同正文各自保留', () {
+    final inbox = InboxLog();
+    inbox.addNotification(const DeviceNotification(
+      timestamp: 100,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '提醒',
+      body: '正文 A',
+    ));
+    inbox.addNotification(const DeviceNotification(
+      timestamp: 100,
+      deviceId: 'p1',
+      appName: '消息',
+      title: '提醒',
+      body: '正文 B',
+    ));
+    expect(inbox.notifications.length, 2);
+  });
+
+  test('剪贴板与通知视图返回不可变视图，外部修改抛错', () {
+    final inbox = InboxLog();
+    inbox.addClipboard(_clip(1, 'p1'));
+    inbox.addNotification(_note(2, 'p1'));
+    expect(
+      () => inbox.clipboard.add(_clip(2, 'p1')),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => inbox.notifications.add(_note(3, 'p1')),
+      throwsUnsupportedError,
+    );
+  });
 }
