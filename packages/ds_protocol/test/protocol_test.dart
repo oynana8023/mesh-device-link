@@ -1391,4 +1391,70 @@ void main() {
       expect(decodeEnumOrNull(Permission.values, null), isNull);
     });
   });
+
+  group('历史样本模型', () {
+    test('HistoryPoint 往返一致：时间戳 / 数值', () {
+      const point = HistoryPoint(timestamp: 1700000000123, value: 42.5);
+      final restored = HistoryPoint.fromJson(point.toJson());
+
+      expect(restored.timestamp, 1700000000123);
+      expect(restored.value, 42.5);
+    });
+
+    test('HistorySeries 往返保留键 / 标签 / 单位与点序列，values 对齐', () {
+      const series = HistorySeries(
+        key: 'cpu.usage',
+        label: 'CPU',
+        unit: '%',
+        points: [
+          HistoryPoint(timestamp: 1000, value: 30),
+          HistoryPoint(timestamp: 2000, value: 55.5),
+        ],
+      );
+      final restored = HistorySeries.fromJson(series.toJson());
+
+      expect(restored.key, 'cpu.usage');
+      expect(restored.label, 'CPU');
+      expect(restored.unit, '%');
+      expect(restored.points.length, 2);
+      expect(restored.values, [30, 55.5]);
+    });
+
+    test('HistoryPoint 脏时间戳 / 数值回落默认，不抛异常', () {
+      final dirty = HistoryPoint.fromJson(const {
+        'timestamp': -7,
+        'value': 'not-a-number',
+      });
+      expect(dirty.timestamp, 0);
+      expect(dirty.value, 0);
+
+      final missing = HistoryPoint.fromJson(const {});
+      expect(missing.timestamp, 0);
+      expect(missing.value, 0);
+    });
+
+    test('HistorySeries 脏字符串 / 非列表 points 回落默认并过滤脏条目', () {
+      final dirty = HistorySeries.fromJson(const {
+        'key': 123,
+        'label': true,
+        'unit': ['x'],
+        'points': 'not-a-list',
+      });
+      expect(dirty.key, '');
+      expect(dirty.label, isNull);
+      expect(dirty.unit, isNull);
+      expect(dirty.points, isEmpty);
+
+      final mixed = HistorySeries.fromJson(const {
+        'key': 'battery.level',
+        'points': [
+          {'timestamp': 1000, 'value': 80},
+          'dirty-entry',
+          42,
+        ],
+      });
+      expect(mixed.points.length, 1);
+      expect(mixed.values, [80]);
+    });
+  });
 }
