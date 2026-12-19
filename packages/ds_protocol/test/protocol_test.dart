@@ -414,6 +414,41 @@ void main() {
       expect(restored.shortcut!.label, 'ctrl+c');
     });
 
+    test('组合键多修饰键按固定顺序拼接 label', () {
+      const chord = ShortcutChord(
+          ctrl: true, meta: true, shift: true, alt: true, key: 'enter');
+      expect(chord.label, 'ctrl+alt+shift+meta+enter');
+    });
+
+    test('快捷动作脏 JSON：未知 kind 回落 shortcut，shortcut 非 Map 回落 null', () {
+      final action = QuickAction.fromJson(const <String, dynamic>{
+        'id': 42,
+        'label': ['x'],
+        'kind': 'bogus',
+        'shortcut': 'not-a-map',
+        'target': 7,
+      });
+      expect(action.id, '');
+      expect(action.label, '');
+      expect(action.kind, QuickActionKind.shortcut);
+      expect(action.shortcut, isNull);
+      expect(action.target, isNull);
+    });
+
+    test('快捷动作 copyWith 部分覆盖保留其余字段', () {
+      const action = QuickAction(
+        id: 'qa-1',
+        label: '复制',
+        kind: QuickActionKind.shortcut,
+        target: 'x',
+      );
+      final updated = action.copyWith(label: '粘贴', target: 'y');
+      expect(updated.id, 'qa-1');
+      expect(updated.label, '粘贴');
+      expect(updated.kind, QuickActionKind.shortcut);
+      expect(updated.target, 'y');
+    });
+
     test('媒体状态往返一致', () {
       const media = MediaState(
         playing: true,
