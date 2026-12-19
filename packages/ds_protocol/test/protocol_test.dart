@@ -399,6 +399,19 @@ void main() {
       expect(restored.brightnessPercent, 80);
     });
 
+    test('显示器亮度百分比越界钳到 0–100，缺失回落 null', () {
+      final hi = DisplayInfo.fromJson(
+          const {'id': 'd', 'name': 'x', 'brightnessPercent': 250});
+      expect(hi.brightnessPercent, 100);
+
+      final lo = DisplayInfo.fromJson(
+          const {'id': 'd', 'name': 'x', 'brightnessPercent': -10});
+      expect(lo.brightnessPercent, 0);
+
+      final none = DisplayInfo.fromJson(const {'id': 'd', 'name': 'x'});
+      expect(none.brightnessPercent, isNull);
+    });
+
     test('快捷动作与组合键往返一致', () {
       const action = QuickAction(
         id: 'qa-1',
