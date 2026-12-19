@@ -927,6 +927,7 @@ void main() {
       });
       expect(dirty.packetLoss, 1);
       expect(dirty.fps, 0);
+      expect(dirty.jitterMs, 0);
       expect(dirty.batteryPct, 100);
     });
 
@@ -1129,6 +1130,30 @@ void main() {
       expect(audio.isFallback, isFalse);
       final video = VideoStreamSpec.fromJson(const {'encoding': 'h264'});
       expect(video.isFallback, isFalse);
+    });
+
+    test('非法编码回落默认，数值越界按 clamp 收口', () {
+      final audio = AudioStreamSpec.fromJson(const {
+        'encoding': 'bogus',
+        'sampleRate': 1,
+        'channels': 9,
+        'bitDepth': 1,
+      });
+      expect(audio.encoding, AudioEncoding.pcm16);
+      expect(audio.sampleRate, 8000);
+      expect(audio.channels, 2);
+      expect(audio.bitDepth, 8);
+
+      final video = VideoStreamSpec.fromJson(const {
+        'encoding': 'bogus',
+        'width': 1,
+        'height': 1,
+        'fps': 500,
+      });
+      expect(video.encoding, VideoEncoding.h264);
+      expect(video.width, 16);
+      expect(video.height, 16);
+      expect(video.fps, 120);
     });
   });
 
