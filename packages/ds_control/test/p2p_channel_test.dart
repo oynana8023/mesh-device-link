@@ -143,5 +143,39 @@ void main() {
           returnsNormally);
       channel.dispose();
     });
+
+    test('attachSender 晚接发送出口：注入后命令可定向发出并等回执', () async {
+      final channel = P2pDirectChannel(deviceId: 'self');
+      Map<String, dynamic>? payload;
+      channel.attachSender((p, k, pl) async {
+        payload = pl is Map<String, dynamic> ? pl : <String, dynamic>{};
+      });
+
+      final future = channel.sendCommand(
+        DeviceCommand.ringPhone,
+        {},
+        'peer-1',
+      );
+      await Future.delayed(const Duration(milliseconds: 5));
+      final requestId = parseCommandPayload(payload!)!.requestId;
+      channel.handleAck(requestId, CommandReceipt.ok('已响铃'));
+      final receipt = await future;
+      expect(receipt.success, isTrue);
+      channel.dispose();
+    });
+
+    test('dispose 后投递遥测 / 状态静默忽略，不向已关流抛错', () {
+      final channel = P2pDirectChannel(deviceId: 'self');
+      channel.dispose();
+
+      const packet = TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [],
+      );
+      expect(() => channel.emitTelemetry(packet), returnsNormally);
+      expect(
+          () => channel.setStatus(ConnectionStatus.connected), returnsNormally);
+    });
   });
 }

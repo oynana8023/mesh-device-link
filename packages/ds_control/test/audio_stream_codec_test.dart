@@ -287,5 +287,25 @@ void main() {
       await channel.send(Uint8List.fromList([1, 2]));
       expect(written, 0);
     });
+
+    test('入站流错误转发到 inbound 与 inboundPackets，不中断通道', () async {
+      final inbound = StreamController<List<int>>();
+      final channel = BinaryStreamChannel(inbound: inbound.stream);
+      await channel.open();
+
+      Object? inboundError;
+      Object? packetError;
+      channel.inbound.listen((_) {}, onError: (e) => inboundError = e);
+      channel.inboundPackets.listen((_) {}, onError: (e) => packetError = e);
+
+      inbound.addError(StateError('入站断开'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(inboundError, isA<StateError>());
+      expect(packetError, isA<StateError>());
+
+      await channel.close();
+      await inbound.close();
+    });
   });
 }
