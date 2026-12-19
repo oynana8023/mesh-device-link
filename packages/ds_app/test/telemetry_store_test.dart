@@ -56,4 +56,41 @@ void main() {
     // 其他对端保留。
     expect(store.hasTelemetrySeen('p2'), isTrue);
   });
+
+  test('重复上报指标整体替换最新组，历史序列追加多点', () {
+    final store = TelemetryStore();
+    store.pushTelemetry(_packet('p1', 1000));
+    final p2 = const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 2000,
+      metrics: [TelemetryMetric(key: 'cpu.usage', value: 55, unit: '%')],
+    );
+    store.pushTelemetry(p2);
+
+    // 指标快照整体替换，不累积旧组。
+    expect(store.metricsOf('p1').length, 1);
+    expect(store.metricsOf('p1').first.value, 55);
+    // 历史序列按次追加；旧键历史点保留（趋势缓冲不随最新组裁剪）。
+    expect(store.seriesOf('p1', 'cpu.usage').points.length, 2);
+    expect(store.seriesOf('p1', 'mem.mb').points.length, 1);
+  });
+
+  test('指标 / 进程 / 蓝牙返回不可变视图，外部修改不影响内部', () {
+    final store = TelemetryStore();
+    store.pushTelemetry(_packet('p1', 1000));
+    store.replaceProcesses('p1', const [
+      ProcessEntry(
+          name: 'app', pid: 1, cpuPercent: 1, memoryMb: 1, foreground: true),
+    ]);
+
+    expect(
+        () => store
+            .metricsOf('p1')
+            .add(const TelemetryMetric(key: 'x', value: 1)),
+        throwsUnsupportedError);
+    expect(
+        () =>
+            store.processesOf('p1').add(const ProcessEntry(name: 'x', pid: 2)),
+        throwsUnsupportedError);
+  });
 }

@@ -50,4 +50,15 @@ void main() {
     // 其他对端保留。
     expect(store.mediaOf('p2')?.playing, isFalse);
   });
+
+  test('空显示器列表覆盖旧非空快照，视图不可变', () {
+    final store = DeviceStateStore();
+    store.replaceDisplays('p1', const [DisplayInfo(id: 'd', name: '屏')]);
+    store.replaceDisplays('p1', const []);
+    expect(store.displaysOf('p1'), isEmpty);
+
+    final displays = store.displaysOf('p1');
+    expect(() => displays.add(const DisplayInfo(id: 'x', name: 'x')),
+        throwsUnsupportedError);
+  });
 }
