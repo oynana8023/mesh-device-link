@@ -79,6 +79,24 @@ void main() {
         returnsNormally);
   });
 
+  test('AuditErrorReporter 无堆栈时摘要只保留 message，不拼接换行', () {
+    AuditEntry? entry;
+    final reporter = AuditErrorReporter(
+      sink: (e) => entry = e,
+      localDeviceId: 'local',
+    );
+
+    reporter.report(const ErrorReport(
+      message: '纯消息',
+      source: 'platform',
+      timestampMs: 1000,
+    ));
+
+    expect(entry, isNotNull);
+    expect(entry!.summary, '纯消息');
+    expect(entry!.summary, isNot(contains('\n')));
+  });
+
   test('仓库注入自定义通道后，未捕获错误同时走自定义通道与默认审计通道', () {
     final capture = _CaptureReporter();
     final repo = MeshRepository(localDeviceId: 'local', errorReporter: capture);

@@ -20,6 +20,15 @@ void main() {
     expect(monitor.samples, hasLength(1));
   });
 
+  test('samples 返回不可变视图，外部 add 抛错', () {
+    final monitor = PerformanceMonitor();
+    monitor.record(const PerformanceSample(startupMs: 1));
+    expect(
+      () => monitor.samples.add(const PerformanceSample(startupMs: 2)),
+      throwsUnsupportedError,
+    );
+  });
+
   test('空采样器所有维度为 null', () {
     const sampler = NullPerformanceSampler();
     final sample = sampler.sample();
