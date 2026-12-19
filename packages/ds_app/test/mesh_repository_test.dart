@@ -197,6 +197,30 @@ void main() {
     expect(repo.audits.first.result, AuditResult.failed);
   });
 
+  test('入站消息缺 from 或缺 kind 静默返回，不建会话也不记审计', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+
+    await repo.handleInboxMessage({'kind': 'telemetry', 'payload': {}});
+    await repo.handleInboxMessage({'from': 'p1', 'payload': {}});
+
+    expect(repo.peers, isEmpty);
+    expect(repo.audits, isEmpty);
+  });
+
+  test('未知 kind 记一条审计并兜底，payload 非 Map 不抛异常', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+
+    await repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': 'bogus.signal',
+      'payload': 'not-a-map',
+    });
+
+    expect(repo.audits, isNotEmpty);
+    expect(repo.audits.last.action, 'signal:bogus.signal');
+    expect(repo.audits.last.result, AuditResult.success);
+  });
+
   test('遥测进入历史缓冲并形成趋势序列', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
