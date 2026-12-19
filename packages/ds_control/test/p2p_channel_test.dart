@@ -114,5 +114,34 @@ void main() {
       expect(receipt.success, isFalse);
       expect(receipt.errorCode, CommandError.failed);
     });
+
+    test('回执唤醒未知 requestId 与重复回执均静默忽略', () async {
+      Map<String, dynamic>? payload;
+      final channel = P2pDirectChannel(
+        deviceId: 'self',
+        sender: (p, k, pl) async {
+          payload = pl is Map<String, dynamic> ? pl : <String, dynamic>{};
+        },
+      );
+
+      expect(() => channel.handleAck('missing', CommandReceipt.ok()),
+          returnsNormally);
+
+      final future = channel.sendCommand(DeviceCommand.ringPhone, {}, 'peer-1');
+      await Future.delayed(const Duration(milliseconds: 5));
+      final requestId = parseCommandPayload(payload!)!.requestId;
+
+      channel.handleAck(requestId, CommandReceipt.ok());
+      final receipt = await future;
+      expect(receipt.success, isTrue);
+
+      expect(() => channel.handleAck(requestId, CommandReceipt.ok()),
+          returnsNormally);
+      expect(
+          () => channel.handleAck(
+              'missing-again', CommandReceipt.failed(CommandError.failed)),
+          returnsNormally);
+      channel.dispose();
+    });
   });
 }

@@ -48,6 +48,37 @@ void main() {
     channel.dispose();
   });
 
+  test('回执唤醒未知 requestId 与重复回执均静默忽略', () async {
+    Map<String, dynamic>? payload;
+    final channel = RelayChannel(
+      deviceId: 'self',
+      sender: (p, k, pl) async {
+        payload = pl is Map<String, dynamic> ? pl : <String, dynamic>{};
+      },
+    );
+
+    // 不存在的在途命令：静默丢弃，不抛异常。
+    expect(() => channel.handleAck('missing', CommandReceipt.ok()),
+        returnsNormally);
+
+    final future = channel.sendCommand(DeviceCommand.ringPhone, {}, 'peer-1');
+    await Future.delayed(const Duration(milliseconds: 5));
+    final requestId = parseCommandPayload(payload!)!.requestId;
+
+    // 首次回执唤醒在途命令。
+    channel.handleAck(requestId, CommandReceipt.ok());
+    final receipt = await future;
+    expect(receipt.success, isTrue);
+
+    // 重复回执：pending 已移除，静默忽略，不再二次 complete。
+    expect(() => channel.handleAck(requestId, CommandReceipt.ok()),
+        returnsNormally);
+    expect(
+        () => channel.handleAck(
+            'missing-again', CommandReceipt.failed(CommandError.failed)),
+        returnsNormally);
+  });
+
   test('dispose 后投递遥测 / 状态静默忽略，不向已关流抛错', () {
     final channel = RelayChannel(
       deviceId: 'self',
