@@ -325,6 +325,26 @@ void main() {
       expect(restored.language, '');
     });
 
+    test('sharedDirs 非 List 回落空表，非字符串元素被过滤；脏布尔回落默认', () {
+      final nonList = AppSettings.fromJson(const {'sharedDirs': 'not-a-list'});
+      expect(nonList.sharedDirs, isEmpty);
+
+      final mixed = AppSettings.fromJson(const {
+        'sharedDirs': [1, '/a', true, '/b'],
+      });
+      expect(mixed.sharedDirs, ['/a', '/b']);
+
+      // 非布尔值回落默认：autoStart 默认 false，telemetryShare/discoverable 默认 true。
+      final dirtyBool = AppSettings.fromJson(const {
+        'autoStart': 'yes',
+        'telemetryShare': 0,
+        'discoverable': 'x',
+      });
+      expect(dirtyBool.autoStart, isFalse);
+      expect(dirtyBool.telemetryShare, isTrue);
+      expect(dirtyBool.discoverable, isTrue);
+    });
+
     test('配对请求往返一致', () {
       const pair = PairingRequest(
         requestId: 'pr-1',
