@@ -43,4 +43,20 @@ void main() {
     expect(store.dirOf('p1'), isNull);
     expect(store.transfers.single.taskId, 't1');
   });
+
+  test('同对端目录二次浏览整体替换旧清单，不叠加条目', () {
+    final store = FileTransferStore();
+    store.loadDir('p1', const DirListing(path: '/old'));
+    store.loadDir('p1', const DirListing(path: '/new'));
+    expect(store.dirOf('p1')?.path, '/new');
+  });
+
+  test('传输任务返回不可变视图，外部修改抛错', () {
+    final store = FileTransferStore();
+    store.upsertTransfer(_task('t1'));
+    expect(
+      () => store.transfers.add(_task('t2')),
+      throwsUnsupportedError,
+    );
+  });
 }
