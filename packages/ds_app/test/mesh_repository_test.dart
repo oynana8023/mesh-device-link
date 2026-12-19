@@ -1580,6 +1580,28 @@ void main() {
     expect(repo.peers, isEmpty);
   });
 
+  test('配对回执 declined 身份不符时忽略，本机邀请状态保持等待', () async {
+    final channel =
+        RelayChannel(deviceId: 'local', sender: (_, __, ___) async {});
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    await repo.sendPairingInvite('p2');
+    // 伪造拒绝：from=p2，却声称拒绝对端 spoof。
+    repo.handleInboxMessage({
+      'from': 'p2',
+      'kind': MeshMessageKind.pairing,
+      'payload': PairingRequest(
+        requestId: 'pair-y',
+        peerId: 'spoof',
+        displayName: '伪装设备',
+        deviceType: DeviceType.android,
+        status: PairingStatus.declined,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ).toJson(),
+    });
+    expect(repo.outgoingStatusOf('p2'), PairingStatus.pending);
+    expect(repo.peers.map((p) => p.device.deviceId), isNot(contains('spoof')));
+  });
+
   test('邀请投递异常时返回失败，不登记等待态并记审计', () async {
     final channel = RelayChannel(
       deviceId: 'local',
