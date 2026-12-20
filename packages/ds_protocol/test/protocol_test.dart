@@ -278,6 +278,24 @@ void main() {
       expect(rule(AlertComparator.eq).matches(51), false);
     });
 
+    test('告警规则脏 JSON 回落到默认值，不抛异常', () {
+      final rule = AlertRule.fromJson(<String, dynamic>{
+        'key': 123,
+        'comparator': 'not-a-comparator',
+        'threshold': 'hot',
+        'enabled': 'yes',
+        'message': 456,
+        'cooldownMs': -100,
+      });
+
+      expect(rule.key, '');
+      expect(rule.comparator, AlertComparator.gt);
+      expect(rule.threshold, 0.0);
+      expect(rule.enabled, isTrue);
+      expect(rule.message, '');
+      expect(rule.cooldownMs, 300000);
+    });
+
     test('能力声明往返一致', () {
       const cap = DeviceCapability(
         supportedMetrics: ['cpu.usage'],
