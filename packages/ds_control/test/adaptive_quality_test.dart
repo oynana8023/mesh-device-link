@@ -45,4 +45,13 @@ void main() {
       expect(low.bufferDepthMs, greaterThan(StreamTier.high.bufferDepthMs));
     });
   });
+
+  group('档位索引映射', () {
+    test('byIndex 映射 2/1，越界回落低码率档', () {
+      expect(StreamTier.byIndex(2), StreamTier.high);
+      expect(StreamTier.byIndex(1), StreamTier.medium);
+      expect(StreamTier.byIndex(0), StreamTier.low);
+      expect(StreamTier.byIndex(99), StreamTier.low);
+    });
+  });
 }
