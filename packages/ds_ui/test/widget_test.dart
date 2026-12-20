@@ -417,4 +417,28 @@ void main() {
     await tester.tap(find.text('锁屏'), warnIfMissed: false);
     expect(find.text('显示桌面'), findsOneWidget);
   });
+
+  testWidgets('ProcessTile pid 优先否则包名，前后台图标与占用格式化', (tester) async {
+    await tester.pumpWidget(wrap(ProcessTile(
+      name: '浏览器',
+      pid: 1234,
+      cpuPercent: 32.5,
+      memoryMb: 512,
+      foreground: true,
+    )));
+    expect(find.text('PID 1234'), findsOneWidget);
+    expect(find.text('32.5% CPU'), findsOneWidget);
+    expect(find.text('512 MB'), findsOneWidget);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+
+    await tester.pumpWidget(wrap(ProcessTile(
+      name: '后台服务',
+      packageName: 'com.svc',
+      cpuPercent: 2.0,
+      memoryMb: 16,
+      foreground: false,
+    )));
+    expect(find.text('com.svc'), findsOneWidget);
+    expect(find.byIcon(Icons.layers), findsOneWidget);
+  });
 }
