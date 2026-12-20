@@ -128,6 +128,24 @@ void main() {
       expect(restored.packageName, entry.packageName);
     });
 
+    test('进程条目脏 JSON 回落：负 pid / 越界 CPU / 负内存 / 非 bool 前台 / 非串名称', () {
+      final entry = ProcessEntry.fromJson(<String, dynamic>{
+        'name': 1,
+        'pid': -3,
+        'cpuPercent': 180,
+        'memoryMb': -12,
+        'foreground': 'yes',
+        'packageName': 2,
+      });
+
+      expect(entry.name, '');
+      expect(entry.pid, isNull);
+      expect(entry.cpuPercent, 100.0);
+      expect(entry.memoryMb, 0);
+      expect(entry.foreground, isFalse);
+      expect(entry.packageName, isNull);
+    });
+
     test('蓝牙外设往返字段一致', () {
       const device = BluetoothDevice(
         name: '降噪耳机',
@@ -158,6 +176,22 @@ void main() {
       expect(restored.active, session.active);
       expect(restored.peerId, session.peerId);
       expect(restored.startedAt, session.startedAt);
+    });
+
+    test('外设会话脏 JSON 回落到默认值，不抛异常', () {
+      final session = PeripheralSession.fromJson(<String, dynamic>{
+        'sessionId': 123,
+        'role': 'not-a-role',
+        'active': 'yes',
+        'peerId': 456,
+        'startedAt': -100,
+      });
+
+      expect(session.sessionId, '');
+      expect(session.role, PeripheralRole.camera);
+      expect(session.active, isFalse);
+      expect(session.peerId, isNull);
+      expect(session.startedAt, isNull);
     });
 
     test('遥测信封往返指标一致', () {
@@ -237,6 +271,24 @@ void main() {
       expect(restored.action, entry.action);
       expect(restored.result, entry.result);
       expect(restored.channel, entry.channel);
+    });
+
+    test('审计条目脏 JSON 回落：非法结果枚举 / 负时间戳 / 非串标识 / 非串通道', () {
+      final entry = AuditEntry.fromJson(<String, dynamic>{
+        'timestamp': -9,
+        'actorDeviceId': 1,
+        'targetDeviceId': 2,
+        'action': 3,
+        'result': 'bogus',
+        'channel': 4,
+      });
+
+      expect(entry.timestamp, 0);
+      expect(entry.actorDeviceId, '');
+      expect(entry.targetDeviceId, '');
+      expect(entry.action, '');
+      expect(entry.result, AuditResult.failed);
+      expect(entry.channel, 'unknown');
     });
 
     test('告警规则与事件往返一致', () {
@@ -464,6 +516,22 @@ void main() {
 
       final none = DisplayInfo.fromJson(const {'id': 'd', 'name': 'x'});
       expect(none.brightnessPercent, isNull);
+    });
+
+    test('显示器信息脏 JSON 回落：非串标识 / 负尺寸 / 非 bool 主屏', () {
+      final d = DisplayInfo.fromJson(<String, dynamic>{
+        'id': 1,
+        'name': 2,
+        'widthPx': -3,
+        'heightPx': -4,
+        'primary': 'yes',
+      });
+
+      expect(d.id, '');
+      expect(d.name, '');
+      expect(d.widthPx, 0);
+      expect(d.heightPx, 0);
+      expect(d.primary, isFalse);
     });
 
     test('快捷动作与组合键往返一致', () {
@@ -704,6 +772,21 @@ void main() {
 
       final ev = AlertEvent.fromJson({'level': 'nope', 'message': 'm'});
       expect(ev.level, AlertLevel.info);
+
+      final dirtyEv = AlertEvent.fromJson(<String, dynamic>{
+        'timestamp': -5,
+        'deviceId': 1,
+        'key': ['x'],
+        'level': 'nope',
+        'message': true,
+        'value': 'not-a-number',
+      });
+      expect(dirtyEv.timestamp, 0);
+      expect(dirtyEv.deviceId, '');
+      expect(dirtyEv.key, '');
+      expect(dirtyEv.level, AlertLevel.info);
+      expect(dirtyEv.message, '');
+      expect(dirtyEv.value, isNull);
     });
   });
 
@@ -746,6 +829,20 @@ void main() {
       expect(telemetry.metrics.first.key, 'cpu.usage');
     });
 
+    test('遥测指标脏 JSON 回落：非串键 / 非数数值 / 非串单位标签回落默认', () {
+      final m = TelemetryMetric.fromJson(<String, dynamic>{
+        'key': 1,
+        'value': 'hot',
+        'unit': 2,
+        'label': 3,
+      });
+
+      expect(m.key, '');
+      expect(m.value, 0);
+      expect(m.unit, isNull);
+      expect(m.label, isNull);
+    });
+
     test('对端设备身份缺失时兜底为未知设备', () {
       final peer = PeerDevice.fromJson(<String, dynamic>{
         'deviceId': 1,
@@ -754,6 +851,20 @@ void main() {
       expect(peer.deviceId, '');
       expect(peer.info.type, DeviceType.unknown);
       expect(peer.online, false);
+    });
+
+    test('PeerDevice 全脏 JSON 回落：未知通道 / 负心跳 / 非 Map 权限 / 非串地址', () {
+      final peer = PeerDevice.fromJson(<String, dynamic>{
+        'channel': 'bogus',
+        'lastHeartbeatAt': -5,
+        'permissions': [1, 2],
+        'address': 789,
+      });
+
+      expect(peer.channel, ChannelMode.unknown);
+      expect(peer.lastHeartbeatAt, isNull);
+      expect(peer.permissions, PermissionSet.defaults());
+      expect(peer.address, isNull);
     });
 
     test('文件条目字段缺失回落空串与默认值', () {
@@ -775,6 +886,21 @@ void main() {
         'deviceType': 1,
       });
       expect(pairing.createdAt, 0);
+
+      final dirtyPairing = PairingRequest.fromJson(<String, dynamic>{
+        'requestId': 1,
+        'peerId': ['x'],
+        'displayName': true,
+        'deviceType': 'bogus',
+        'status': 'bogus',
+        'channelHint': 7,
+      });
+      expect(dirtyPairing.requestId, '');
+      expect(dirtyPairing.peerId, '');
+      expect(dirtyPairing.displayName, '');
+      expect(dirtyPairing.deviceType, DeviceType.unknown);
+      expect(dirtyPairing.status, PairingStatus.pending);
+      expect(dirtyPairing.channelHint, 'unknown');
 
       final rule = AlertRule.fromJson(<String, dynamic>{
         'key': 'cpu',
@@ -805,6 +931,28 @@ void main() {
       expect(half.progress, 1.0);
     });
 
+    test('文件传输任务脏 JSON 回落：非法方向/状态枚举、非串标识、负时间戳', () {
+      final task = FileTransferTask.fromJson(<String, dynamic>{
+        'taskId': 1,
+        'name': 2,
+        'remotePath': 3,
+        'direction': 'bogus',
+        'status': 'bogus',
+        'error': 4,
+        'startedAt': -2,
+        'finishedAt': -1,
+      });
+
+      expect(task.taskId, '');
+      expect(task.name, '');
+      expect(task.remotePath, '');
+      expect(task.direction, TransferDirection.download);
+      expect(task.status, TransferStatus.queued);
+      expect(task.error, isNull);
+      expect(task.startedAt, isNull);
+      expect(task.finishedAt, isNull);
+    });
+
     test('文件条目负大小 / 负时间戳回落 null', () {
       final entry = FileEntry.fromJson(<String, dynamic>{
         'name': 'f',
@@ -832,6 +980,20 @@ void main() {
       expect(note.timestamp, 0);
     });
 
+    test('剪贴板 / 通知文本字段脏 JSON 回落：非串内容回落 null 或空串', () {
+      final clip = ClipboardEntry.fromJson(<String, dynamic>{
+        'text': 1,
+        'imageRef': 2,
+        'preview': 3,
+      });
+      expect(clip.text, isNull);
+      expect(clip.imageRef, isNull);
+      expect(clip.preview, isNull);
+
+      final note = DeviceNotification.fromJson(<String, dynamic>{'body': 4});
+      expect(note.body, '');
+    });
+
     test('媒体播放位置 / 时长为负或非有限时回落 null', () {
       final media = MediaState.fromJson(<String, dynamic>{
         'positionMs': -400,
@@ -839,6 +1001,24 @@ void main() {
       });
       expect(media.positionMs, isNull);
       expect(media.durationMs, isNull);
+    });
+
+    test('媒体状态脏 JSON 回落：非 bool 标志 / 非串标题歌手回落默认', () {
+      final m = MediaState.fromJson(<String, dynamic>{
+        'playing': 'yes',
+        'hasNext': 'x',
+        'hasPrevious': 'y',
+        'muted': 'z',
+        'title': 1,
+        'artist': 2,
+      });
+
+      expect(m.playing, isFalse);
+      expect(m.hasNext, isFalse);
+      expect(m.hasPrevious, isFalse);
+      expect(m.muted, isFalse);
+      expect(m.title, isNull);
+      expect(m.artist, isNull);
     });
 
     test('蓝牙电量与 CPU 占用钳到 0–100', () {
@@ -858,13 +1038,31 @@ void main() {
       expect(proc.memoryMb, 0);
     });
 
-    test('系统摘要负活跃连接数回落 null', () {
+    test('蓝牙设备脏 JSON 回落：非串名称/地址、非 bool 连接态、非电量数值回落 null', () {
+      final bt = BluetoothDevice.fromJson(<String, dynamic>{
+        'name': 1,
+        'address': 2,
+        'connected': 'yes',
+        'batteryPercent': 'hot',
+      });
+
+      expect(bt.name, '');
+      expect(bt.address, '');
+      expect(bt.connected, isFalse);
+      expect(bt.batteryPercent, isNull);
+    });
+
+    test('系统摘要负活跃连接 / 负运行时长 / 非有限负载回落 null 或 0', () {
       final summary = SystemSummary.fromJson(<String, dynamic>{
         'activeConnections': -3,
         'uptimeMs': -2,
+        'loadAverage1m': 'hot',
+        'loadAverage5m': 1 / 0,
       });
       expect(summary.activeConnections, isNull);
       expect(summary.uptimeMs, 0);
+      expect(summary.loadAverage1m, isNull);
+      expect(summary.loadAverage5m, isNull);
     });
   });
   group('音频 / 视频规范协商', () {
