@@ -73,6 +73,26 @@ void main() {
     });
   });
 
+  group('字符串类型守卫', () {
+    test('asStringOrNull：字符串保留，其余回落 null', () {
+      expect(asStringOrNull('abc'), 'abc');
+      expect(asStringOrNull(''), '');
+      expect(asStringOrNull(null), isNull);
+      expect(asStringOrNull(1), isNull);
+      expect(asStringOrNull(true), isNull);
+      expect(asStringOrNull([]), isNull);
+      expect(asStringOrNull({}), isNull);
+    });
+
+    test('asStringOrEmpty：字符串保留，其余回落空串', () {
+      expect(asStringOrEmpty('x'), 'x');
+      expect(asStringOrEmpty(null), '');
+      expect(asStringOrEmpty(2), '');
+      expect(asStringOrEmpty(false), '');
+      expect(asStringOrEmpty([]), '');
+    });
+  });
+
   group('asPercent / asNullablePercent 百分比钳制', () {
     test('越界钳到 0–100，非法回落', () {
       expect(asPercent(150, 0), 100);
