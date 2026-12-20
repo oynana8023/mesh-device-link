@@ -262,6 +262,22 @@ void main() {
       expect(restored.value, 86);
     });
 
+    test('告警规则五种比较器含边界等于判定', () {
+      AlertRule rule(AlertComparator comparator) => AlertRule(
+          key: 'cpu', comparator: comparator, threshold: 50, message: 'm');
+
+      expect(rule(AlertComparator.gt).matches(51), true);
+      expect(rule(AlertComparator.gt).matches(50), false);
+      expect(rule(AlertComparator.gte).matches(50), true);
+      expect(rule(AlertComparator.gte).matches(49), false);
+      expect(rule(AlertComparator.lt).matches(49), true);
+      expect(rule(AlertComparator.lt).matches(50), false);
+      expect(rule(AlertComparator.lte).matches(50), true);
+      expect(rule(AlertComparator.lte).matches(51), false);
+      expect(rule(AlertComparator.eq).matches(50), true);
+      expect(rule(AlertComparator.eq).matches(51), false);
+    });
+
     test('能力声明往返一致', () {
       const cap = DeviceCapability(
         supportedMetrics: ['cpu.usage'],
@@ -1166,6 +1182,11 @@ void main() {
       expect(PairingPayload.decode('https://example.com'), isNull);
       expect(PairingPayload.decode('dm-mesh://pair?peer=x&code=12'), isNull);
       expect(PairingPayload.decode(''), isNull);
+      // host 段不符、缺 peer、缺 code 均回落 null。
+      expect(
+          PairingPayload.decode('dm-mesh://other?peer=x&code=123456'), isNull);
+      expect(PairingPayload.decode('dm-mesh://pair?code=123456'), isNull);
+      expect(PairingPayload.decode('dm-mesh://pair?peer=x'), isNull);
     });
   });
 
