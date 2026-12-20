@@ -618,6 +618,19 @@ test('envInt 缺省 / 非有限 / 越界回落 fallback，合法值保留', () =
   delete process.env.RELAY_TEST_INT;
 });
 
+test('payloadByteSize：正常对象按序列化字节数，null/undefined 回落，循环引用记 Infinity', () => {
+  assert.equal(
+    payloadByteSize({ a: 1 }),
+    Buffer.byteLength(JSON.stringify({ a: 1 })),
+  );
+  assert.equal(payloadByteSize(null), Buffer.byteLength('null'));
+  assert.equal(payloadByteSize(undefined), Buffer.byteLength('null'));
+
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.equal(payloadByteSize(cyclic), Number.POSITIVE_INFINITY);
+});
+
 test('未知路由返回 404', async () => {
   await withServer(async (base) => {
     const res = await get(base, '/nope');
