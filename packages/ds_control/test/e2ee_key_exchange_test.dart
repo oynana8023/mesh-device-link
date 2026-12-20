@@ -40,6 +40,16 @@ void main() {
       expect(offer.publicKey, isEmpty);
       expect(offer.commit, isEmpty);
     });
+
+    test('sessionId / algorithm 为非字符串脏类型时回落默认值，不抛类型转换异常', () {
+      final offer = KeyExchangeOffer.fromJson(const {
+        'sessionId': 12345,
+        'algorithm': true,
+      });
+
+      expect(offer.sessionId, '');
+      expect(offer.algorithm, kE2eeAlgorithm);
+    });
   });
 
   group('KeyExchangeReply', () {
@@ -63,6 +73,16 @@ void main() {
 
       expect(reply.publicKey, isEmpty);
       expect(reply.salt, isEmpty);
+    });
+
+    test('sessionId / algorithm 为非字符串脏类型时回落默认值，不抛异常', () {
+      final reply = KeyExchangeReply.fromJson(const {
+        'sessionId': ['x'],
+        'algorithm': 99.9,
+      });
+
+      expect(reply.sessionId, '');
+      expect(reply.algorithm, kE2eeAlgorithm);
     });
   });
 }

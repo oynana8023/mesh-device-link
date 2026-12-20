@@ -14,6 +14,11 @@ Uint8List _decodeB64(dynamic value) {
   }
 }
 
+/// 解码 JSON 中的字符串字段；非字符串脏类型（num / bool / Map 等）回落默认值，
+/// 不抛类型转换异常阻断握手链路。
+String _asStringOr(dynamic value, String fallback) =>
+    value is String ? value : fallback;
+
 /// E2EE 密钥交换发起方信令（offer）。
 ///
 /// 发起方生成 P-256 密钥对，公开公钥字节与握手承诺；对端回公钥后双方经
@@ -51,8 +56,8 @@ class KeyExchangeOffer {
 
   factory KeyExchangeOffer.fromJson(Map<String, dynamic> json) =>
       KeyExchangeOffer(
-        sessionId: json['sessionId'] as String? ?? '',
-        algorithm: json['algorithm'] as String? ?? kE2eeAlgorithm,
+        sessionId: _asStringOr(json['sessionId'], ''),
+        algorithm: _asStringOr(json['algorithm'], kE2eeAlgorithm),
         publicKey: _decodeB64(json['publicKey']),
         commit: _decodeB64(json['commit']),
       );
@@ -90,8 +95,8 @@ class KeyExchangeReply {
 
   factory KeyExchangeReply.fromJson(Map<String, dynamic> json) =>
       KeyExchangeReply(
-        sessionId: json['sessionId'] as String? ?? '',
-        algorithm: json['algorithm'] as String? ?? kE2eeAlgorithm,
+        sessionId: _asStringOr(json['sessionId'], ''),
+        algorithm: _asStringOr(json['algorithm'], kE2eeAlgorithm),
         publicKey: _decodeB64(json['publicKey']),
         salt: _decodeB64(json['salt']),
       );
