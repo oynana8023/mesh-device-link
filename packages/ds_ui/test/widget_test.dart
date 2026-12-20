@@ -188,4 +188,32 @@ void main() {
       expect(slider.onChanged, isNotNull);
     }
   });
+
+  testWidgets('responsive 经 MediaQuery 宽度推导四档，含断点边界', (tester) async {
+    WidthBand? band;
+    Future<void> pumpSize(double w, double h) => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(size: Size(w, h)),
+              child: Builder(builder: (ctx) {
+                band = ctx.responsive(AppPlatformKind.mobile).band;
+                return const SizedBox.shrink();
+              }),
+            ),
+          ),
+        ));
+
+    await pumpSize(599, 800);
+    expect(band, WidthBand.compact);
+    await pumpSize(600, 800);
+    expect(band, WidthBand.medium);
+    await pumpSize(839, 800);
+    expect(band, WidthBand.medium);
+    await pumpSize(840, 800);
+    expect(band, WidthBand.expanded);
+    await pumpSize(1199, 800);
+    expect(band, WidthBand.expanded);
+    await pumpSize(1200, 800);
+    expect(band, WidthBand.wide);
+  });
 }
