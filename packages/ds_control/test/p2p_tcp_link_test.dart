@@ -23,6 +23,25 @@ void main() {
     });
   });
 
+  group('回调装配', () {
+    test('bindHandlers 不传的回调保持原值，传了才覆盖', () {
+      final link = P2pTcpLink.client(host: '127.0.0.1', port: 1);
+      expect(link.onFrame, isNull);
+      expect(link.onStatus, isNull);
+
+      void frame(Map<String, dynamic> _) {}
+      void status(ConnectionStatus _) {}
+      link.bindHandlers(onFrame: frame);
+      expect(link.onFrame, same(frame));
+      expect(link.onStatus, isNull);
+
+      link.bindHandlers(onStatus: status);
+      expect(link.onFrame, same(frame));
+      expect(link.onStatus, same(status));
+      link.dispose();
+    });
+  });
+
   group('本地回环链路', () {
     test('服务端监听与客户端建链后帧双向往返', () async {
       final serverFrames = <Map<String, dynamic>>[];
