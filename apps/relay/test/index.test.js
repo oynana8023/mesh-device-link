@@ -617,3 +617,44 @@ test('envInt 缺省 / 非有限 / 越界回落 fallback，合法值保留', () =
 
   delete process.env.RELAY_TEST_INT;
 });
+
+test('未知路由返回 404', async () => {
+  await withServer(async (base) => {
+    const res = await get(base, '/nope');
+    assert.equal(res.status, 404);
+  });
+});
+
+test('heartbeat 续约 200，非法标识 400', async () => {
+  await withServer(async (base) => {
+    const ok = await post(base, '/heartbeat', { deviceId: 'dev-a' });
+    assert.equal(ok.status, 200);
+    const bad = await post(base, '/heartbeat', { deviceId: '' });
+    assert.equal(bad.status, 400);
+  });
+});
+
+test('投递未注册对端返回 delivered=false，不自动登记', async () => {
+  await withServer(async (base) => {
+    await post(base, '/register', { deviceId: 'dev-a' });
+    const res = await post(base, '/signal', {
+      from: 'dev-a',
+      to: 'ghost',
+      payload: { v: 1 },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.delivered, false);
+
+    // 未注册对端不进在线列表。
+    const peers = await get(base, '/peers?deviceId=dev-a');
+    assert.equal(peers.json.peers.length, 0);
+  });
+});
+
+test('长轮询未注册设备即时返回空收件箱，不挂起', async () => {
+  await withServer(async (base) => {
+    const res = await get(base, '/signal?deviceId=ghost');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.messages, []);
+  });
+});
