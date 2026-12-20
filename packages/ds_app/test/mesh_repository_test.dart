@@ -34,6 +34,11 @@ void main() {
     expect(MeshRepository.splitHostPort('no-port'), isNull);
     expect(MeshRepository.splitHostPort(null), isNull);
     expect(MeshRepository.splitHostPort(''), isNull);
+    // 冒号位于首位 / 末尾、空 host、多余冒号均拒绝。
+    expect(MeshRepository.splitHostPort(':37022'), isNull);
+    expect(MeshRepository.splitHostPort('1.2.3.4:'), isNull);
+    expect(MeshRepository.splitHostPort(':8080'), isNull);
+    expect(MeshRepository.splitHostPort('1.2.3.4:8080:extra'), isNull);
   });
 
   test('会话增删与权限授予/撤销', () {
