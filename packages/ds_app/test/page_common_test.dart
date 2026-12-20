@@ -47,4 +47,14 @@ void main() {
       expect(typeIcon(DeviceType.unknown), Icons.devices_outlined);
     });
   });
+
+  group('运行时长格式化', () {
+    const zh = AppStringsDictionary(AppLocale.zh);
+    test('不足 60 分钟按分钟，达 60 按小时+分，含边界', () {
+      expect(formatUptime(30 * 60000, zh), '运行 30 分钟');
+      expect(formatUptime(59 * 60000, zh), '运行 59 分钟');
+      expect(formatUptime(60 * 60000, zh), '运行 1 小时 0 分');
+      expect(formatUptime(135 * 60000, zh), '运行 2 小时 15 分');
+    });
+  });
 }
