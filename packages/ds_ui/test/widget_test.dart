@@ -346,4 +346,45 @@ void main() {
     )));
     expect(find.text('—'), findsOneWidget);
   });
+
+  testWidgets('MediaControlBar 空态占位，busy 显进度，回调触发', (tester) async {
+    await tester.pumpWidget(wrap(const MediaControlBar()));
+    expect(find.text('暂无正在播放的内容'), findsOneWidget);
+    expect(find.text('媒体会话未连接'), findsOneWidget);
+
+    var prev = 0, pp = 0, next = 0, mute = 0;
+    const playing = MediaState(
+      playing: true,
+      title: '曲目',
+      artist: '歌手',
+      hasNext: true,
+      hasPrevious: true,
+      muted: false,
+    );
+
+    // busy 态主按钮转进度；非主按钮回调仍可触发。
+    await tester.pumpWidget(wrap(MediaControlBar(
+      state: playing,
+      busy: true,
+      onPrev: () => prev++,
+      onNext: () => next++,
+      onMute: () => mute++,
+    )));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.skip_previous));
+    await tester.tap(find.byIcon(Icons.skip_next));
+    await tester.tap(find.byIcon(Icons.volume_up));
+    expect(prev, 1);
+    expect(next, 1);
+    expect(mute, 1);
+
+    // 非忙态主按钮回到暂停图标，点击触发播放暂停回调。
+    await tester.pumpWidget(wrap(MediaControlBar(
+      state: playing,
+      onPlayPause: () => pp++,
+    )));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.tap(find.byIcon(Icons.pause));
+    expect(pp, 1);
+  });
 }
