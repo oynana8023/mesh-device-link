@@ -387,4 +387,34 @@ void main() {
     await tester.tap(find.byIcon(Icons.pause));
     expect(pp, 1);
   });
+
+  testWidgets('QuickActionPanel 预设回传组合键，自定义动作回传动作', (tester) async {
+    ShortcutChord? chord;
+    QuickAction? action;
+    final custom = QuickAction(
+        id: 'a1',
+        label: '打开浏览器',
+        kind: QuickActionKind.launchApp,
+        target: 'chrome');
+
+    await tester.pumpWidget(wrap(QuickActionPanel(
+      actions: [custom],
+      onShortcut: (c) => chord = c,
+      onQuickAction: (a) => action = a,
+    )));
+
+    await tester.tap(find.text('锁屏'));
+    expect(chord, isNotNull);
+    expect(chord!.meta, isTrue);
+    expect(chord!.key, 'l');
+
+    await tester.tap(find.text('打开浏览器'));
+    expect(action?.id, 'a1');
+  });
+
+  testWidgets('QuickActionPanel 无回调时按钮禁用，点击不触发', (tester) async {
+    await tester.pumpWidget(wrap(const QuickActionPanel()));
+    await tester.tap(find.text('锁屏'), warnIfMissed: false);
+    expect(find.text('显示桌面'), findsOneWidget);
+  });
 }
