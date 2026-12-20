@@ -46,6 +46,21 @@ void main() {
       expect(first, isNotEmpty);
     });
 
+    test('生成的设备 ID 符合 UUID v4 格式（版本位 4、variant 位 10xx）', () async {
+      const store = SettingsStore();
+      final id = await store.loadDeviceId();
+
+      expect(
+        id,
+        matches(RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
+      );
+      final segments = id.split('-');
+      expect(segments[2].startsWith('4'), isTrue, reason: '版本位应为 4');
+      expect('89ab'.contains(segments[3][0]), isTrue,
+          reason: 'variant 位应为 8/9/a/b');
+    });
+
     test('快捷动作逐条过滤：缺 id / 缺 label 的脏条目不进列表', () async {
       SharedPreferences.setMockInitialValues({
         'quick_actions': jsonEncode([
