@@ -216,4 +216,73 @@ void main() {
     await pumpSize(1200, 800);
     expect(band, WidthBand.wide);
   });
+
+  testWidgets('ConnectionBadge 离线不上屏延迟，在线才展示 latency', (tester) async {
+    await tester.pumpWidget(wrap(const ConnectionBadge(
+      online: false,
+      channel: ChannelMode.lan,
+      latencyMs: 58,
+    )));
+    expect(find.textContaining('58ms'), findsNothing);
+    expect(find.textContaining('离线'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(const ConnectionBadge(
+      online: true,
+      channel: ChannelMode.lan,
+      latencyMs: 58,
+    )));
+    expect(find.textContaining('58ms'), findsOneWidget);
+  });
+
+  testWidgets('ClipboardTile body 与来源回落链按优先级上屏', (tester) async {
+    final ts = DateTime(2026, 12, 20, 10, 30).millisecondsSinceEpoch;
+
+    // preview 优先；sourceLabel 优先。
+    await tester.pumpWidget(wrap(ClipboardTile(
+      entry: ClipboardEntry(
+          timestamp: ts, deviceId: 'dev-a', preview: '预览', text: '正文'),
+      sourceLabel: '办公机',
+    )));
+    expect(find.text('预览'), findsOneWidget);
+    expect(find.textContaining('办公机 · 10:30'), findsOneWidget);
+
+    // 无 preview 回落 text；无 sourceLabel 回落 deviceId。
+    await tester.pumpWidget(wrap(ClipboardTile(
+      entry: ClipboardEntry(timestamp: ts, deviceId: 'dev-b', text: '正文'),
+    )));
+    expect(find.text('正文'), findsOneWidget);
+    expect(find.textContaining('dev-b · 10:30'), findsOneWidget);
+
+    // 都为空回落图片占位。
+    await tester.pumpWidget(wrap(ClipboardTile(
+      entry: ClipboardEntry(timestamp: ts, deviceId: 'dev-c'),
+    )));
+    expect(find.text('(图片)'), findsOneWidget);
+  });
+
+  testWidgets('NotificationTile body 为空时隐藏，来源回落 deviceId', (tester) async {
+    final ts = DateTime(2026, 12, 20, 10, 30).millisecondsSinceEpoch;
+    await tester.pumpWidget(wrap(NotificationTile(
+      notification: DeviceNotification(
+        timestamp: ts,
+        deviceId: 'dev-a',
+        appName: '微信',
+        title: '新消息',
+        body: '你好',
+      ),
+      sourceLabel: '手机',
+    )));
+    expect(find.text('你好'), findsOneWidget);
+    expect(find.textContaining('微信 · 手机'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(NotificationTile(
+      notification: DeviceNotification(
+        timestamp: ts,
+        deviceId: 'dev-b',
+        appName: '电话',
+        title: '来电',
+      ),
+    )));
+    expect(find.textContaining('电话 · dev-b'), findsOneWidget);
+  });
 }
