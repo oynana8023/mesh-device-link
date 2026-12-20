@@ -454,4 +454,35 @@ void main() {
     await tester.pumpWidget(wrap(const TrendChart(values: [])));
     expect(find.text('暂无足够数据'), findsOneWidget);
   });
+
+  testWidgets('SettingsTile 副标题按条件上屏，开关回调触发', (tester) async {
+    bool? value;
+    await tester.pumpWidget(wrap(SettingsTile(
+      title: '通知',
+      subtitle: '接收对端消息',
+      value: false,
+      onChanged: (v) => value = v,
+    )));
+    expect(find.text('接收对端消息'), findsOneWidget);
+    await tester.tap(find.byType(DSToggle));
+    expect(value, isTrue);
+
+    await tester.pumpWidget(wrap(SettingsTile(
+      title: '静音',
+      value: true,
+      onChanged: null,
+    )));
+    expect(find.text('接收对端消息'), findsNothing);
+  });
+
+  testWidgets('SectionHeader 标题上屏，trailing 可选渲染', (tester) async {
+    await tester.pumpWidget(wrap(const SectionHeader(title: '设备')));
+    expect(find.text('设备'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(SectionHeader(
+      title: '告警',
+      trailing: const Text('全部'),
+    )));
+    expect(find.text('全部'), findsOneWidget);
+  });
 }
