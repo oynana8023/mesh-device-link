@@ -622,6 +622,32 @@ void main() {
       expect(cap.peripheralRoles.length, 1);
     });
 
+    test('能力声明列表字段非 List 回落空，编码脏枚举被过滤', () {
+      final cap = DeviceCapability.fromJson({
+        'supportedMetrics': 'not-a-list',
+        'supportedCommands': 99,
+        'peripheralRoles': null,
+        'features': 7,
+        'supportedAudioEncodings': ['opus', 'bogus-audio'],
+        'supportedVideoEncodings': ['h264', 'bogus-video'],
+      });
+      expect(cap.supportedMetrics, isEmpty);
+      expect(cap.supportedCommands, isEmpty);
+      expect(cap.peripheralRoles, isEmpty);
+      expect(cap.features, isEmpty);
+      expect(cap.supportedAudioEncodings, [AudioEncoding.opus]);
+      expect(cap.supportedVideoEncodings, [VideoEncoding.h264]);
+    });
+
+    test('supportsCommand / supportsFeature 不包含时返回 false', () {
+      const cap = DeviceCapability(
+        supportedCommands: [DeviceCommand.ringPhone],
+        features: ['fileBrowse'],
+      );
+      expect(cap.supportsCommand(DeviceCommand.volumeSet), false);
+      expect(cap.supportsFeature('clipboard'), false);
+    });
+
     test('媒体状态静音态往返序列化，旧数据缺字段回落 false', () {
       const state = MediaState(playing: true, muted: true, title: '曲目');
       final restored = MediaState.fromJson(state.toJson());
