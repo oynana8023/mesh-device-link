@@ -565,4 +565,52 @@ void main() {
     expect(presets[5].chord.shift, isTrue);
     expect(presets[5].chord.key, 'esc');
   });
+
+  test('light/dark 主题装配对应明暗配色', () {
+    final light = DSTheme.light();
+    expect(light.colorScheme.brightness, Brightness.light);
+    expect(light.scaffoldBackgroundColor, DSTheme.backgroundTop);
+    expect(light.cardColor, DSTheme.glass);
+
+    final dark = DSTheme.dark();
+    expect(dark.colorScheme.brightness, Brightness.dark);
+    expect(dark.scaffoldBackgroundColor, DSTheme.backgroundDarkTop);
+    expect(dark.cardColor, DSTheme.glassDark);
+  });
+
+  testWidgets('glassOf 系列按当前明暗主题回落对应玻璃色', (tester) async {
+    Color? glass, strong, border;
+
+    await tester.pumpWidget(Theme(
+      data: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+            seedColor: DSTheme.seedColor, brightness: Brightness.light),
+      ),
+      child: Builder(builder: (context) {
+        glass = DSTheme.glassOf(context);
+        strong = DSTheme.glassStrongOf(context);
+        border = DSTheme.glassBorderOf(context);
+        return const SizedBox();
+      }),
+    ));
+    expect(glass, DSTheme.glass);
+    expect(strong, DSTheme.glassStrong);
+    expect(border, DSTheme.glassBorder);
+
+    await tester.pumpWidget(Theme(
+      data: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+            seedColor: DSTheme.seedColor, brightness: Brightness.dark),
+      ),
+      child: Builder(builder: (context) {
+        glass = DSTheme.glassOf(context);
+        strong = DSTheme.glassStrongOf(context);
+        border = DSTheme.glassBorderOf(context);
+        return const SizedBox();
+      }),
+    ));
+    expect(glass, DSTheme.glassDark);
+    expect(strong, DSTheme.glassStrongDark);
+    expect(border, DSTheme.glassBorderDark);
+  });
 }
