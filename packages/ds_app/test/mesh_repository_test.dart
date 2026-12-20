@@ -2059,6 +2059,13 @@ void main() {
     repo.dispose();
   });
 
+  test('dispose 后手动直连入口返回 false，不建链', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.dispose();
+    expect(repo.connectToHost('192.0.2.1:37022'), false);
+    expect(repo.hasControlChannel, false);
+  });
+
   test('未知信令审计渠道标签与会话通道一致，无前缀硬编码 relay', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(PeerSession(
