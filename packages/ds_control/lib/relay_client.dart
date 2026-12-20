@@ -115,8 +115,6 @@ class RelayClient {
       throw RelayException('请求超时（$path）');
     } on SocketException catch (e) {
       throw RelayException('网络不可达：${e.message}');
-    } finally {
-      response?.drain<void>();
     }
   }
 
@@ -136,8 +134,6 @@ class RelayClient {
       throw RelayException('请求超时（$path）');
     } on SocketException catch (e) {
       throw RelayException('网络不可达：${e.message}');
-    } finally {
-      response?.drain<void>();
     }
   }
 
