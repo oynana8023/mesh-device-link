@@ -87,5 +87,27 @@ void main() {
       expect(server.socket, isNull);
       expect(server.server, isNull);
     });
+
+    test('复用外部常驻 server：ownedServer=false，close 不释放外部监听套接字', () async {
+      final server = await ServerSocket.bind(
+        InternetAddress.anyIPv4,
+        0,
+        shared: true,
+      );
+      final channel = MediaTcpChannel.fromServer(
+        server,
+        kind: StreamFrameKind.audio,
+      );
+
+      expect(channel.ownedServer, isFalse);
+      expect(channel.server, same(server));
+
+      await channel.open();
+      await channel.close();
+
+      // 通道未接管外部 server：监听套接字仍存活，由测试统一释放。
+      expect(server.port, greaterThan(0));
+      await server.close();
+    });
   });
 }
