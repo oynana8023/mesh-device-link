@@ -709,3 +709,29 @@ test('过期设备被清扫时唤醒挂起的长轮询，不空等到长轮询�
     { heartbeatTtlMs: 30, cleanupIntervalMs: 20 },
   );
 });
+
+test('OPTIONS 预检在授权与限流之前返回 204 与 CORS 放行头', async () => {
+  await withServer(async (base) => {
+    const res = await new Promise((resolve, reject) => {
+      const u = new URL(base + '/signal');
+      const req = http.request(
+        {
+          method: 'OPTIONS',
+          hostname: u.hostname,
+          port: u.port,
+          path: u.pathname,
+        },
+        (r) => {
+          r.resume();
+          resolve({ status: r.statusCode, headers: r.headers });
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+
+    assert.equal(res.status, 204);
+    assert.equal(res.headers['access-control-allow-origin'], '*');
+    assert.match(res.headers['access-control-allow-methods'], /OPTIONS/);
+  });
+});
