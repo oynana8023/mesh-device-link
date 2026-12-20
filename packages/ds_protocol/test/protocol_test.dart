@@ -1394,6 +1394,13 @@ void main() {
       expect(restored, p);
     });
 
+    test('无直连地址时 endpoint 为 null，往返一致', () {
+      const p = PairingPayload(peerId: 'dev-1', code: '048213');
+      final restored = PairingPayload.decode(p.encode());
+      expect(restored, p);
+      expect(restored?.endpoint, isNull);
+    });
+
     test('脏数据 / 非法配对码返回 null', () {
       expect(PairingPayload.decode('https://example.com'), isNull);
       expect(PairingPayload.decode('dm-mesh://pair?peer=x&code=12'), isNull);
