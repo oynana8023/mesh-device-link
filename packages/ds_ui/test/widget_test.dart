@@ -536,4 +536,33 @@ void main() {
 
     expect(find.textContaining('已放行'), findsNothing);
   });
+
+  test('presetShortcuts 按字典生成 6 项预设，组合键修饰键与键位正确', () {
+    const strings = UiStringsDictionary(UiLocale.zh);
+    final presets = presetShortcuts(strings);
+
+    expect(presets, hasLength(6));
+    expect(presets.map((p) => p.label), [
+      strings.presetLock,
+      strings.presetShowDesktop,
+      strings.presetSwitchWindow,
+      strings.presetCopy,
+      strings.presetPaste,
+      strings.presetTaskManager,
+    ]);
+
+    expect(presets[0].chord.meta, isTrue);
+    expect(presets[0].chord.key, 'l');
+    expect(presets[1].chord.meta, isTrue);
+    expect(presets[1].chord.key, 'd');
+    expect(presets[2].chord.alt, isTrue);
+    expect(presets[2].chord.key, 'tab');
+    expect(presets[3].chord.ctrl, isTrue);
+    expect(presets[3].chord.key, 'c');
+    expect(presets[4].chord.ctrl, isTrue);
+    expect(presets[4].chord.key, 'v');
+    expect(presets[5].chord.ctrl, isTrue);
+    expect(presets[5].chord.shift, isTrue);
+    expect(presets[5].chord.key, 'esc');
+  });
 }
