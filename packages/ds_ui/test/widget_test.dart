@@ -441,4 +441,17 @@ void main() {
     expect(find.text('com.svc'), findsOneWidget);
     expect(find.byIcon(Icons.layers), findsOneWidget);
   });
+
+  testWidgets('TrendChart 样本不足显示占位，等值样本不除零崩溃', (tester) async {
+    await tester.pumpWidget(wrap(const TrendChart(values: [5.0])));
+    expect(find.text('暂无足够数据'), findsOneWidget);
+
+    // 等值样本：hi-lo 近零分支兜底，渲染 CustomPaint 不抛错。
+    await tester.pumpWidget(wrap(const TrendChart(values: [3.0, 3.0, 3.0])));
+    expect(find.byType(CustomPaint), findsWidgets);
+
+    // 空样本同样占位。
+    await tester.pumpWidget(wrap(const TrendChart(values: [])));
+    expect(find.text('暂无足够数据'), findsOneWidget);
+  });
 }
