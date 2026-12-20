@@ -285,4 +285,65 @@ void main() {
     )));
     expect(find.textContaining('电话 · dev-b'), findsOneWidget);
   });
+
+  testWidgets('MetricCard 单位/副标题按条件上屏，ratio 超界 clamp', (tester) async {
+    await tester.pumpWidget(wrap(const MetricCard(
+      label: 'CPU',
+      value: '32',
+      unit: '%',
+      subtitle: '占用 32%',
+      ratio: 1.5,
+    )));
+    var rich = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .firstWhere((r) => r.text.toPlainText() == '32 %');
+    expect(rich.text.toPlainText(), '32 %');
+    expect(find.text('占用 32%'), findsOneWidget);
+    var bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator).first);
+    expect(bar.value, 1.0);
+
+    await tester.pumpWidget(wrap(const MetricCard(
+      label: '内存',
+      value: '8.2',
+      ratio: -0.2,
+    )));
+    rich = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .firstWhere((r) => r.text.toPlainText() == '8.2');
+    expect(rich.text.toPlainText(), '8.2');
+    bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator).first);
+    expect(bar.value, 0.0);
+  });
+
+  testWidgets('FileBrowseTile 目录不显大小，文件按字节格式化大小', (tester) async {
+    final ts = DateTime(2026, 12, 20).millisecondsSinceEpoch;
+    await tester.pumpWidget(wrap(FileBrowseTile(
+      entry: FileEntry(name: '文档', path: '/文档', isDir: true),
+    )));
+    expect(find.text('目录'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(FileBrowseTile(
+      entry: FileEntry(
+          name: 'a.bin',
+          path: '/a.bin',
+          isDir: false,
+          size: 512,
+          modifiedAt: ts),
+    )));
+    expect(find.text('512 B'), findsOneWidget);
+    expect(find.text('2026-12-20'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(FileBrowseTile(
+      entry: FileEntry(name: 'b.dat', path: '/b.dat', isDir: false, size: 2048),
+    )));
+    expect(find.text('2.0 KB'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(FileBrowseTile(
+      entry:
+          FileEntry(name: 'c.blob', path: '/c.blob', isDir: false, size: null),
+    )));
+    expect(find.text('—'), findsOneWidget);
+  });
 }
