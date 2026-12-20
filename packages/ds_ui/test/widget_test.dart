@@ -234,6 +234,22 @@ void main() {
     expect(find.textContaining('58ms'), findsOneWidget);
   });
 
+  testWidgets('ConnectionBadge 中继 / 未知通道分别上屏对应文案', (tester) async {
+    await tester.pumpWidget(wrap(const ConnectionBadge(
+      online: true,
+      channel: ChannelMode.relay,
+      latencyMs: 120,
+    )));
+    expect(find.text('中继转发'), findsOneWidget);
+    expect(find.textContaining('120ms'), findsOneWidget);
+
+    await tester.pumpWidget(wrap(const ConnectionBadge(
+      online: true,
+      channel: ChannelMode.unknown,
+    )));
+    expect(find.text('已连接'), findsOneWidget);
+  });
+
   testWidgets('ClipboardTile body 与来源回落链按优先级上屏', (tester) async {
     final ts = DateTime(2026, 12, 20, 10, 30).millisecondsSinceEpoch;
 
@@ -484,5 +500,40 @@ void main() {
       trailing: const Text('全部'),
     )));
     expect(find.text('全部'), findsOneWidget);
+  });
+
+  testWidgets('权限面板选档二次确认：取消不回传，确认回传对应等级', (tester) async {
+    PermissionLevel? applied;
+    await tester.pumpWidget(wrap(PermissionPanel(
+      granted: PermissionSet.fromLevel(PermissionLevel.basic),
+      onApplyLevel: (level) => applied = level,
+    )));
+
+    expect(find.text('二级控制'), findsOneWidget);
+    expect(find.text('全部权限'), findsOneWidget);
+
+    // 选二级控制档，弹确认框；取消不回传。
+    await tester.tap(find.text('二级控制'));
+    await tester.pumpAndSettle();
+    expect(find.text('授予「二级控制」？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(applied, isNull);
+
+    // 再选全部权限，确认后回传 full 档。
+    await tester.tap(find.text('全部权限'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认授权'));
+    await tester.pumpAndSettle();
+    expect(applied, PermissionLevel.full);
+  });
+
+  testWidgets('空授权集合不渲染已放行分组标签', (tester) async {
+    await tester.pumpWidget(wrap(PermissionPanel(
+      granted: PermissionSet.from(const []),
+      onApplyLevel: (_) {},
+    )));
+
+    expect(find.textContaining('已放行'), findsNothing);
   });
 }
