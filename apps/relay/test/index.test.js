@@ -671,3 +671,41 @@ test('长轮询未注册设备即时返回空收件箱，不挂起', async () =>
     assert.deepEqual(res.json.messages, []);
   });
 });
+
+test('已注册设备空收件箱：长轮询挂起到短超时后返回空', async () => {
+  await withServer(
+    async (base) => {
+      await post(base, '/register', { deviceId: 'dev-a' });
+
+      const started = Date.now();
+      const poll = await get(base, '/signal?deviceId=dev-a');
+      const waited = Date.now() - started;
+
+      assert.equal(poll.status, 200);
+      assert.deepEqual(poll.json.messages, []);
+      assert.ok(waited >= 20, '应挂起至超时而非即时返回');
+    },
+    { longPollMs: 30 },
+  );
+});
+
+test('过期设备被清扫时唤醒挂起的长轮询，不空等到长轮询超时', async () => {
+  await withServer(
+    async (base) => {
+      await post(base, '/register', { deviceId: 'dev-a' });
+
+      // 挂起的长轮询（先不 await），等待过期 TTL 与清扫周期过去。
+      const pollPromise = get(base, '/signal?deviceId=dev-a');
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      const poll = await pollPromise;
+      assert.equal(poll.status, 200);
+      assert.deepEqual(poll.json.messages, []);
+
+      // 过期条目已被清扫，不在在线列表内。
+      const peers = await get(base, '/peers?deviceId=dev-a');
+      assert.deepEqual(peers.json.peers, []);
+    },
+    { heartbeatTtlMs: 30, cleanupIntervalMs: 20 },
+  );
+});

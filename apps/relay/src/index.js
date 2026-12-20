@@ -271,6 +271,10 @@ function createServer(options = {}) {
   /** 速率限流阈值/窗口，可由 options 注入便于测试，缺省走环境变量与默认值。 */
   const rateLimitMax = options.rateLimitPerWindow || RATE_LIMIT_MAX;
   const rateLimitWindow = options.rateLimitWindowMs || RATE_LIMIT_WINDOW_MS;
+  /** 长轮询挂起上限 / 心跳 TTL / 过期清扫周期，可注入便于测试短超时。 */
+  const longPollMs = options.longPollMs || LONG_POLL_MS;
+  const heartbeatTtlMs = options.heartbeatTtlMs || HEARTBEAT_TTL_MS;
+  const cleanupIntervalMs = options.cleanupIntervalMs || CLEANUP_INTERVAL_MS;
   const limiter = createRateLimiter({
     maxPerWindow: rateLimitMax,
     windowMs: rateLimitWindow,
@@ -294,7 +298,7 @@ function createServer(options = {}) {
   function dropExpired() {
     const now = Date.now();
     for (const [id, peer] of peers) {
-      if (now - peer.lastSeen > HEARTBEAT_TTL_MS) {
+      if (now - peer.lastSeen > heartbeatTtlMs) {
         // 唤醒仍挂起的长轮询，避免请求空等到长轮询超时才结束。
         for (const waiter of peer.waiters) {
           peer.waiters.delete(waiter);
@@ -333,7 +337,7 @@ function createServer(options = {}) {
       clearTimer();
       peer.waiters.delete(wake);
       sendJson(res, 200, { messages: [] });
-    }, LONG_POLL_MS);
+    }, longPollMs);
     pollTimers.add(timer);
     const wake = () => {
       clearTimeout(timer);
@@ -380,7 +384,7 @@ function createServer(options = {}) {
         touchPeer(body.deviceId, normalizeInfo(body.info));
         return sendJson(res, 200, {
           ok: true,
-          heartbeatTtlMs: HEARTBEAT_TTL_MS,
+          heartbeatTtlMs: heartbeatTtlMs,
         });
       }
 
@@ -401,7 +405,7 @@ function createServer(options = {}) {
         const now = Date.now();
         const list = [...peers.entries()]
           .filter(
-            ([id, p]) => id !== selfId && now - p.lastSeen <= HEARTBEAT_TTL_MS,
+            ([id, p]) => id !== selfId && now - p.lastSeen <= heartbeatTtlMs,
           )
           .map(([id, p]) => ({
             deviceId: id,
@@ -461,7 +465,7 @@ function createServer(options = {}) {
     }
   });
 
-  const cleanupTimer = setInterval(dropExpired, CLEANUP_INTERVAL_MS);
+  const cleanupTimer = setInterval(dropExpired, cleanupIntervalMs);
   server.on('close', () => {
     clearInterval(cleanupTimer);
     for (const timer of pollTimers) clearTimeout(timer);
