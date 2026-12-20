@@ -90,6 +90,35 @@ void main() {
       expect(await store.loadQuickActions(), isEmpty);
     });
 
+    test('快捷动作保存后读回往返一致', () async {
+      const store = SettingsStore();
+      const actions = [
+        QuickAction(
+          id: 'a1',
+          label: '复制',
+          kind: QuickActionKind.shortcut,
+          shortcut: ShortcutChord(ctrl: true, key: 'c'),
+        ),
+        QuickAction(
+          id: 'a2',
+          label: '浏览器',
+          kind: QuickActionKind.launchApp,
+          target: 'chrome',
+        ),
+      ];
+      await store.saveQuickActions(actions);
+
+      final loaded = await store.loadQuickActions();
+      expect(loaded.length, 2);
+      expect(loaded.first.id, 'a1');
+      expect(loaded.first.label, '复制');
+      expect(loaded.first.kind, QuickActionKind.shortcut);
+      expect(loaded.first.shortcut?.ctrl, isTrue);
+      expect(loaded.first.shortcut?.key, 'c');
+      expect(loaded[1].target, 'chrome');
+      expect(loaded[1].kind, QuickActionKind.launchApp);
+    });
+
     test('设备 ID 符合 UUID v4 格式：版本位 4、variant 位 8-b', () async {
       const store = SettingsStore();
       final id = await store.loadDeviceId();
