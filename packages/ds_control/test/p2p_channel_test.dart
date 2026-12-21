@@ -177,5 +177,31 @@ void main() {
       expect(
           () => channel.setStatus(ConnectionStatus.connected), returnsNormally);
     });
+
+    test('遥测与状态正常透出到对应流，statusValue 随状态更新', () async {
+      final channel = P2pDirectChannel(deviceId: 'self');
+
+      final telemetry = <TelemetryPacket>[];
+      final statuses = <ConnectionStatus>[];
+      final tSub = channel.telemetry.listen(telemetry.add);
+      final sSub = channel.status.listen(statuses.add);
+
+      const packet = TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [],
+      );
+      channel.emitTelemetry(packet);
+      channel.setStatus(ConnectionStatus.connected);
+
+      await Future.delayed(Duration.zero);
+      expect(telemetry, [packet]);
+      expect(statuses, [ConnectionStatus.connected]);
+      expect(channel.statusValue, ConnectionStatus.connected);
+
+      await tSub.cancel();
+      await sSub.cancel();
+      channel.dispose();
+    });
   });
 }
