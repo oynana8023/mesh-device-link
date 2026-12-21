@@ -555,6 +555,11 @@ void main() {
       expect(chord.label, 'ctrl+alt+shift+meta+enter');
     });
 
+    test('组合键无修饰键时 label 仅为主键', () {
+      const chord = ShortcutChord(key: 'enter');
+      expect(chord.label, 'enter');
+    });
+
     test('快捷动作脏 JSON：未知 kind 回落 shortcut，shortcut 非 Map 回落 null', () {
       final action = QuickAction.fromJson(const <String, dynamic>{
         'id': 42,
