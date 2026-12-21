@@ -164,6 +164,35 @@ void main() {
       channel.dispose();
     });
 
+    test('sendCommand 未接发送出口时抛 StateError，不悬挂在途 completer', () async {
+      final channel = P2pDirectChannel(deviceId: 'self');
+      await expectLater(
+        channel.sendCommand(DeviceCommand.ringPhone, {}, 'peer-1'),
+        throwsStateError,
+      );
+      // 异常路径已清理在途登记，未知回执静默忽略。
+      expect(
+          () => channel.handleAck('x', CommandReceipt.ok()), returnsNormally);
+      channel.dispose();
+    });
+
+    test('注入的能力声明透传给 channel.capability', () {
+      final capability = DeviceCapability(
+        supportedCommands: const [DeviceCommand.ringPhone],
+        features: const ['fileBrowse'],
+      );
+      final channel = P2pDirectChannel(
+        deviceId: 'self',
+        capability: capability,
+        sender: (p, k, pl) async {},
+      );
+      expect(
+          channel.capability.supportsCommand(DeviceCommand.ringPhone), isTrue);
+      expect(channel.capability.supportsFeature('fileBrowse'), isTrue);
+      expect(channel.capability.supportedCommands, hasLength(1));
+      channel.dispose();
+    });
+
     test('dispose 后投递遥测 / 状态静默忽略，不向已关流抛错', () {
       final channel = P2pDirectChannel(deviceId: 'self');
       channel.dispose();

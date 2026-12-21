@@ -96,6 +96,46 @@ void main() {
         () => channel.setStatus(ConnectionStatus.connected), returnsNormally);
   });
 
+  test('dispose 时在途命令以失败回执收口', () async {
+    final channel = RelayChannel(
+      deviceId: 'self',
+      sender: (p, k, pl) async {},
+    );
+    final future = channel.sendCommand(DeviceCommand.volumeSet, {}, 'peer-1');
+    channel.dispose();
+    final receipt = await future;
+    expect(receipt.success, isFalse);
+    expect(receipt.errorCode, CommandError.failed);
+  });
+
+  test('发送出口抛错时 sendCommand 原样透传，不被吞成超时回执', () async {
+    final channel = RelayChannel(
+      deviceId: 'self',
+      sender: (p, k, pl) => throw StateError('sender boom'),
+    );
+    await expectLater(
+      channel.sendCommand(DeviceCommand.ringPhone, {}, 'peer-1'),
+      throwsStateError,
+    );
+    expect(() => channel.handleAck('x', CommandReceipt.ok()), returnsNormally);
+    channel.dispose();
+  });
+
+  test('注入的能力声明透传给 channel.capability', () {
+    final capability = DeviceCapability(
+      supportedCommands: const [DeviceCommand.ringPhone],
+      features: const ['clipboard'],
+    );
+    final channel = RelayChannel(
+      deviceId: 'self',
+      capability: capability,
+      sender: (p, k, pl) async {},
+    );
+    expect(channel.capability.supportsCommand(DeviceCommand.ringPhone), isTrue);
+    expect(channel.capability.supportsFeature('clipboard'), isTrue);
+    channel.dispose();
+  });
+
   test('遥测与状态正常透出到对应流，statusValue 随状态更新', () async {
     final channel = RelayChannel(
       deviceId: 'self',
