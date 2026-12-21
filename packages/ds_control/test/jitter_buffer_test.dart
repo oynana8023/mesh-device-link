@@ -91,5 +91,26 @@ void main() {
       expect(buf.bufferedCount, 0);
       expect(buf.nextSeq, 10);
     });
+
+    test('缺口超时按缺失序号数累加丢弃计数', () {
+      final buf = JitterBuffer<int>(maxFrames: 8, maxWaitMs: 120);
+      buf.offer(0, 0, 0);
+      buf.offer(3, 3, 0); // 缺 1、2
+      buf.poll(50);
+      expect(buf.poll(200), [3]);
+      expect(buf.dropped, 2); // 缺失的 1、2
+    });
+
+    test('reset 不重置已丢弃 / 乱序计数', () {
+      final buf = JitterBuffer<int>(maxFrames: 8);
+      buf.offer(2, 2, 0);
+      buf.offer(1, 1, 0);
+      buf.offer(0, 0, 0);
+      buf.poll(100);
+      expect(buf.reordered, 2);
+      buf.reset();
+      expect(buf.dropped, 0);
+      expect(buf.reordered, 2); // 乱序计数保留
+    });
   });
 }

@@ -117,6 +117,20 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('未知编码索引回落 pcm16，不抛异常', () {
+      final bytes = encodeAudioFrame(
+        seq: 1,
+        timestampMs: 1,
+        codec: AudioEncoding.opus,
+        payload: Uint8List.fromList([1]),
+      );
+      final bd = ByteData.sublistView(bytes);
+      bd.setUint8(4, 99); // 越界编码索引
+
+      final frames = AudioFrameDecoder().addChunk(bytes);
+      expect(frames.single.codec, AudioEncoding.pcm16);
+    });
   });
 
   group('BinaryStreamChannel', () {
@@ -195,6 +209,14 @@ void main() {
       await channel.open();
       await channel.send(Uint8List(0));
       expect(written, 0);
+      await channel.close();
+    });
+
+    test('已打开但未注入写出口时出站静默丢弃，不抛异常', () async {
+      final channel = BinaryStreamChannel();
+      await channel.open();
+      expect(channel.isOpen, true);
+      expect(() => channel.send(Uint8List.fromList([1, 2])), returnsNormally);
       await channel.close();
     });
 
