@@ -1263,6 +1263,108 @@ void main() {
       expect(
           const VideoStreamSpec(width: 1920, height: 1080).pixels, 1920 * 1080);
     });
+
+    test('音频协商：采样率/声道/位宽取保守下限，缓冲取上限，编码无交集回落', () {
+      const local = AudioStreamSpec(
+          sampleRate: 48000,
+          channels: 2,
+          bitDepth: 16,
+          encoding: AudioEncoding.opus,
+          targetBufferMs: 80);
+      const remote = AudioStreamSpec(
+          sampleRate: 44100,
+          channels: 1,
+          bitDepth: 24,
+          encoding: AudioEncoding.aac,
+          targetBufferMs: 160);
+
+      final agreed = negotiateAudioSpec(local, remote);
+      expect(agreed.sampleRate, 44100);
+      expect(agreed.channels, 1);
+      expect(agreed.bitDepth, 16);
+      expect(agreed.targetBufferMs, 160);
+      expect(agreed.encoding, AudioEncoding.pcm16);
+      expect(agreed.isFallback, true);
+    });
+
+    test('音频协商：编码集合有交集按优先级取共同编码，非降级', () {
+      const local = AudioStreamSpec(encoding: AudioEncoding.opus);
+      const remote = AudioStreamSpec(encoding: AudioEncoding.aac);
+
+      final agreed = negotiateAudioSpec(
+        local,
+        remote,
+        localCodecs: {AudioEncoding.opus, AudioEncoding.pcm16},
+        remoteCodecs: {AudioEncoding.aac, AudioEncoding.pcm16},
+      );
+      expect(agreed.encoding, AudioEncoding.pcm16);
+      expect(agreed.isFallback, false);
+    });
+
+    test('音频协商：编码集合无交集标记降级并回落基线', () {
+      final agreed = negotiateAudioSpec(
+        const AudioStreamSpec(),
+        const AudioStreamSpec(),
+        localCodecs: {AudioEncoding.opus},
+        remoteCodecs: {AudioEncoding.aac},
+      );
+      expect(agreed.encoding, AudioEncoding.pcm16);
+      expect(agreed.isFallback, true);
+    });
+
+    test('音频协商：一端缺省保留另一端规范，两端缺省回落默认规格', () {
+      const local = AudioStreamSpec(
+          sampleRate: 48000, encoding: AudioEncoding.opus, channels: 2);
+      final oneSided = negotiateAudioSpec(local, null);
+      expect(oneSided.sampleRate, 48000);
+      expect(oneSided.channels, 2);
+      expect(oneSided.encoding, AudioEncoding.opus);
+      expect(oneSided.isFallback, false);
+
+      final bothNull = negotiateAudioSpec(null, null);
+      expect(bothNull.encoding, AudioEncoding.pcm16);
+    });
+
+    test('视频协商：分辨率/帧率/码率取保守下限，编码无交集回落', () {
+      const local = VideoStreamSpec(
+          width: 1920,
+          height: 1080,
+          fps: 30,
+          encoding: VideoEncoding.h265,
+          bitrateKbps: 2000);
+      const remote = VideoStreamSpec(
+          width: 1280,
+          height: 720,
+          fps: 24,
+          encoding: VideoEncoding.h264,
+          bitrateKbps: 1000);
+
+      final agreed = negotiateVideoSpec(local, remote);
+      expect(agreed.width, 1280);
+      expect(agreed.height, 720);
+      expect(agreed.fps, 24);
+      expect(agreed.bitrateKbps, 1000);
+      expect(agreed.encoding, VideoEncoding.h264);
+      expect(agreed.isFallback, true);
+    });
+
+    test('视频协商：编码集合有交集取共同编码，一端缺省保留另一端', () {
+      const local = VideoStreamSpec(encoding: VideoEncoding.h265);
+      const remote = VideoStreamSpec(encoding: VideoEncoding.h264);
+
+      final agreed = negotiateVideoSpec(
+        local,
+        remote,
+        localCodecs: {VideoEncoding.h265, VideoEncoding.h264},
+        remoteCodecs: {VideoEncoding.h264},
+      );
+      expect(agreed.encoding, VideoEncoding.h264);
+      expect(agreed.isFallback, false);
+
+      final oneSided = negotiateVideoSpec(null, remote);
+      expect(oneSided.width, 1280);
+      expect(oneSided.encoding, VideoEncoding.h264);
+    });
   });
 
   group('外设方向与会话状态', () {
