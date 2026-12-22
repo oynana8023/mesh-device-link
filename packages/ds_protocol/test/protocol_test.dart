@@ -1491,6 +1491,18 @@ void main() {
       t += 5000;
       expect(g.remainingLockout, const Duration(seconds: 25));
     });
+
+    test('主动 lock 立即进入锁定窗口，无需累计失败', () {
+      var t = 1000;
+      final g = PairingGuard(
+          maxAttempts: 5, lockout: const Duration(seconds: 30), now: () => t);
+      expect(g.isLocked, false);
+
+      g.lock();
+      expect(g.isLocked, true);
+      expect(g.canAttempt, false);
+      expect(g.remainingLockout, const Duration(seconds: 30));
+    });
   });
 
   group('配对扫码载荷', () {
