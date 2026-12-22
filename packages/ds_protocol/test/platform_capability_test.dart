@@ -65,5 +65,18 @@ void main() {
         expect(DeviceCommand.values.contains(command), isTrue);
       }
     });
+
+    test('高危命令权限位仅归 full 档，不在基础 / 二级档放行', () {
+      for (final command in dangerousCommands) {
+        final permission = commandPermission[command];
+        expect(permission, isNotNull, reason: '高危命令 ${command.name} 缺少权限映射');
+        expect(
+          levelOfPermission(permission!),
+          PermissionLevel.full,
+          reason: '高危命令 ${command.name} 的权限位 $permission 归入 '
+              '${levelOfPermission(permission)}，应仅 full 档放行',
+        );
+      }
+    });
   });
 }
