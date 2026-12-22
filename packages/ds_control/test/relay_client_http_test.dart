@@ -173,4 +173,47 @@ void main() {
     client.dispose();
     await stub.close();
   });
+
+  test('连接被拒绝（无监听端口）归一化为网络不可达 RelayException', () async {
+    // 127.0.0.1:1 无服务监听，连接抛出 SocketException，由客户端归类为不可达。
+    final client = RelayClient(
+      baseUrl: 'http://127.0.0.1:1',
+      deviceId: 'self',
+    );
+
+    await expectLater(
+      client.register(),
+      throwsA(isA<RelayException>().having(
+        (e) => e.message,
+        'message',
+        contains('网络不可达'),
+      )),
+    );
+
+    client.dispose();
+  });
+
+  test('服务端挂起不响应时按 requestTimeout 归一化为超时 RelayException', () async {
+    final hung = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    // 接受连接但不回写、不关闭响应，触发本地请求超时。
+    hung.listen((_) {});
+    addTearDown(() => hung.close(force: true));
+
+    final client = RelayClient(
+      baseUrl: 'http://127.0.0.1:${hung.port}',
+      deviceId: 'self',
+      requestTimeout: const Duration(milliseconds: 120),
+    );
+
+    await expectLater(
+      client.register(),
+      throwsA(isA<RelayException>().having(
+        (e) => e.message,
+        'message',
+        contains('超时'),
+      )),
+    );
+
+    client.dispose();
+  });
 }
