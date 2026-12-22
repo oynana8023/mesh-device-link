@@ -194,6 +194,33 @@ void main() {
       expect(session.startedAt, isNull);
     });
 
+    test('外设会话 copyWith 未传保留原值，覆盖字段更新，身份字段恒定', () {
+      const base = PeripheralSession(
+        sessionId: 's-1',
+        role: PeripheralRole.camera,
+        active: true,
+        peerId: 'peer-9',
+        startedAt: 1700000000000,
+      );
+
+      final paused = base.copyWith(active: false);
+      expect(paused.sessionId, base.sessionId);
+      expect(paused.role, base.role);
+      expect(paused.active, isFalse);
+      expect(paused.peerId, base.peerId);
+      expect(paused.startedAt, base.startedAt);
+
+      final rebind = base.copyWith(peerId: 'peer-2');
+      expect(rebind.active, isTrue);
+      expect(rebind.peerId, 'peer-2');
+      expect(rebind.startedAt, base.startedAt);
+
+      final resumed = base.copyWith(active: true, startedAt: 1700000001000);
+      expect(resumed.active, isTrue);
+      expect(resumed.peerId, base.peerId);
+      expect(resumed.startedAt, 1700000001000);
+    });
+
     test('遥测信封往返指标一致', () {
       const packet = TelemetryPacket(
         deviceId: 'd-1',
