@@ -15,7 +15,10 @@ class _Stub {
   Future<void> close() => server.close(force: true);
 }
 
-Future<_Stub> _startStub(Map<String, Object?> responses) async {
+Future<_Stub> _startStub(
+  Map<String, Object?> responses, {
+  Map<String, int> statusCodes = const {},
+}) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final bodies = <Map<String, dynamic>>[];
   server.listen((req) async {
@@ -24,6 +27,7 @@ Future<_Stub> _startStub(Map<String, Object?> responses) async {
       bodies.add(jsonDecode(raw) as Map<String, dynamic>);
     }
     final resp = responses[req.uri.path] ?? const {'ok': true};
+    req.response.statusCode = statusCodes[req.uri.path] ?? 200;
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(resp));
     await req.response.close();
@@ -143,6 +147,28 @@ void main() {
     final heartbeat = stub.bodies.last;
     expect(heartbeat['deviceId'], 'self');
     expect(heartbeat['info'], {'displayName': '我的手机'});
+
+    client.dispose();
+    await stub.close();
+  });
+
+  test('服务端返回非 2xx 时归一化为 RelayException，错误信息携带状态码', () async {
+    final stub = await _startStub(
+      {
+        '/register': {'error': 'boom'}
+      },
+      statusCodes: {'/register': 500},
+    );
+    final client = RelayClient(baseUrl: stub.baseUrl, deviceId: 'self');
+
+    await expectLater(
+      client.register(),
+      throwsA(isA<RelayException>().having(
+        (e) => e.message,
+        'message',
+        contains('500'),
+      )),
+    );
 
     client.dispose();
     await stub.close();
