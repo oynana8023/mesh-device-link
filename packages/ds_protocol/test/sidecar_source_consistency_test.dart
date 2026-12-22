@@ -90,4 +90,43 @@ void main() {
       );
     }
   });
+
+  DeviceCommand? _commandByName(String name) {
+    for (final command in DeviceCommand.values) {
+      if (command.name == name) return command;
+    }
+    return null;
+  }
+
+  test('文档矩阵 §5 已落地标记与落地目录双向一致', () {
+    final root = _repoRoot(Directory.current);
+    final doc = _repoFile(root, 'docs/19-compatibility-matrix.md');
+    if (!doc.existsSync()) return;
+
+    final docMobile = <DeviceCommand>{};
+    final docDesktop = <DeviceCommand>{};
+    for (final line in doc.readAsStringSync().split('\n')) {
+      if (!line.startsWith('|')) continue;
+      final token = RegExp(r'`(\w+)`').firstMatch(line);
+      if (token == null) continue;
+      final command = _commandByName(token.group(1)!);
+      if (command == null) continue; // 非命令枚举的反引号术语跳过。
+      final cells = line.split('|');
+      final androidCell = cells.length > 2 ? cells[2] : '';
+      final desktopCell = cells.length > 3 ? cells[3] : '';
+      if (androidCell.contains('已落地')) docMobile.add(command);
+      if (desktopCell.contains('已落地')) docDesktop.add(command);
+    }
+
+    expect(
+      docMobile,
+      mobileImplementedCommands,
+      reason: '文档 Android 列「已落地」标记与 mobile 落地目录不一致',
+    );
+    expect(
+      docDesktop,
+      desktopImplementedCommands,
+      reason: '文档 Windows 列「已落地」标记与 desktop 落地目录不一致',
+    );
+  });
 }
