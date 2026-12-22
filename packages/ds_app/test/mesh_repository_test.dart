@@ -2289,6 +2289,37 @@ void main() {
     expect(repo.peripheralSession, isNull);
   });
 
+  test('外设会话快照：并发多角色纳入快照，停止对应角色后从快照移除', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    expect(repo.peripheralSessions.length, 1);
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    expect(repo.peripheralSessions.length, 2);
+    expect(
+      repo.peripheralSessions.map((s) => s.role).toSet(),
+      {PeripheralRole.microphone, PeripheralRole.speaker},
+    );
+
+    await repo.stopPeripheral(peerId: 'p1', role: PeripheralRole.microphone);
+    expect(repo.peripheralSessions.length, 1);
+    expect(repo.peripheralSessions.first.role, PeripheralRole.speaker);
+
+    repo.dispose();
+  });
+
   test('媒体通道：服务端多角色复用同一监听套接字，不重复绑定端口', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     var binds = 0;
