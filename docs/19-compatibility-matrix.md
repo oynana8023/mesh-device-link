@@ -75,6 +75,8 @@
 | 指针点击 `pointerTap` | 未落地 | 已落地（SendInput 鼠标注入） |
 | 指针滚动 `pointerScroll` | 未落地 | 已落地（SendInput 滚轮注入） |
 | 指针拖拽 `pointerDrag` | 未落地 | 已落地（SendInput 按键按住 / 释放） |
+| 组合快捷键 `sendShortcut` | 未落地 | 已落地（SendInput 注入修饰键 + 主键） |
+| 文本输入 `keyText` | 未落地 | 已落地（SendInput UNICODE 注入，不走按键映射） |
 | 桌面其余 Win32 会话命令 | — | 空集合（全回 unsupported） |
 
 **编码兜底目录**：音频 `pcm16`；视频 `rawYuv`。压缩编码（Opus/AAC、H.264/H.265）未落地。

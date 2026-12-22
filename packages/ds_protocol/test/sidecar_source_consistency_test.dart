@@ -52,4 +52,42 @@ void main() {
           reason: 'mobile 目录登记 ${command.name}，但 Kotlin 侧车分发未见该命令名字面量');
     }
   });
+
+  test('Android 侧车实际分发命令均已登记进 mobile 目录（反向无漏登）', () {
+    final root = _repoRoot(Directory.current);
+    final kt = _repoFile(
+      root,
+      'apps/mobile/android/app/src/main/kotlin/com/devicemesh/mobile/MainActivity.kt',
+    );
+    if (!kt.existsSync()) return;
+
+    final src = kt.readAsStringSync();
+    for (final command in DeviceCommand.values) {
+      final implemented = src.contains('"${command.name}"');
+      expect(
+        !implemented || mobileImplementedCommands.contains(command),
+        isTrue,
+        reason: 'mobile 侧车分发 ${command.name}，但未登记进 mobile 落地目录，能力面将不暴露',
+      );
+    }
+  });
+
+  test('desktop 侧车实际分发命令均已登记进 desktop 目录（反向无漏登）', () {
+    final root = _repoRoot(Directory.current);
+    final cpp = _repoFile(
+      root,
+      'apps/desktop/windows/runner/mesh_platform_handler.cpp',
+    );
+    if (!cpp.existsSync()) return;
+
+    final src = cpp.readAsStringSync();
+    for (final command in DeviceCommand.values) {
+      final implemented = src.contains('"${command.name}"');
+      expect(
+        !implemented || desktopImplementedCommands.contains(command),
+        isTrue,
+        reason: 'desktop 侧车分发 ${command.name}，但未登记进 desktop 落地目录，能力面将不暴露',
+      );
+    }
+  });
 }
