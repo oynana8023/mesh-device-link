@@ -219,4 +219,21 @@ void main() {
     final other = SocketException('网络不可达');
     expect(LanDiscovery.describeSendError(other), contains('网络不可达'));
   });
+
+  test('宣告开关：默认允许对外宣告，可动态切换关闭 / 开启', () {
+    final enabled =
+        LanDiscovery(deviceId: 's', info: const {'displayName': '本机'});
+    expect(enabled.announceEnabled, true);
+
+    final disabled = LanDiscovery(
+        deviceId: 's',
+        info: const {'displayName': '本机'},
+        announceEnabled: false);
+    expect(disabled.announceEnabled, false);
+
+    disabled.announceEnabled = true;
+    expect(disabled.announceEnabled, true);
+    disabled.announceEnabled = false;
+    expect(disabled.announceEnabled, false);
+  });
 }
