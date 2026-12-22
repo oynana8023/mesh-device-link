@@ -90,8 +90,9 @@ class AppStringsDictionary {
 
   String get settingAutoStart =>
       _isEn ? 'Auto-start on boot' : AppStrings.settingAutoStart;
-  String get settingAutoStartSub =>
-      _isEn ? 'Not wired up yet' : AppStrings.settingAutoStartSub;
+  String get settingAutoStartSub => _isEn
+      ? 'Launch on boot; subject to system background policy'
+      : AppStrings.settingAutoStartSub;
   String get settingTelemetryShare =>
       _isEn ? 'Telemetry sharing' : AppStrings.settingTelemetryShare;
   String get settingDiscoverable =>

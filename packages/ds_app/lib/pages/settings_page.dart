@@ -37,7 +37,8 @@ class SettingsPage extends StatelessWidget {
           title: strings.settingAutoStart,
           subtitle: strings.settingAutoStartSub,
           value: settings.autoStart,
-          onChanged: null,
+          onChanged: (v) =>
+              repository.updateSettings(settings.copyWith(autoStart: v)),
         ),
         const SizedBox(height: 12),
         SettingsTile(

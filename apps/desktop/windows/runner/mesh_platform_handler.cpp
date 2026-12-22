@@ -855,6 +855,24 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(ReadClipboard());
     return;
   }
+  if (method == "setAutoStart") {
+    bool enabled = false;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("enabled"));
+      if (it != args->end()) {
+        if (const auto* b = std::get_if<bool>(&it->second)) enabled = *b;
+      }
+    }
+    std::string message;
+    bool ok = SetAutoStart(enabled, message);
+    result->Success(flutter::EncodableMap{
+        {"success", ok},
+        {"errorCode", ok ? "" : "failed"},
+        {"message",
+         ok ? (enabled ? "已加入开机自启动" : "已取消开机自启动") : message},
+    });
+    return;
+  }
   if (method == "playAudioFrame") {
     // 对端 PCM 帧经 WASAPI 默认渲染端点外放；编码格式匹配随编码协商阶段收尾。
     const flutter::EncodableValue* payload = nullptr;
@@ -1223,4 +1241,50 @@ flutter::EncodableValue MeshPlatformHandler::ReadBluetooth() {
   // Windows 蓝牙枚举需 Windows.Devices.Bluetooth 异步 API 或 WMI；
   // 未接入前返回空列表，不编造蓝牙条目。
   return flutter::EncodableValue(flutter::EncodableList{});
+}
+
+bool MeshPlatformHandler::SetAutoStart(bool enabled, std::string& message) {
+  const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  const wchar_t* kValueName = L"DeviceMesh";
+
+  HKEY hKey = nullptr;
+  LONG rc = RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_SET_VALUE, &hKey);
+  if (rc != ERROR_SUCCESS) {
+    rc = RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0,
+                         KEY_SET_VALUE, nullptr, &hKey, nullptr);
+  }
+  if (rc != ERROR_SUCCESS) {
+    message = "无法打开自启动注册表项";
+    return false;
+  }
+
+  if (enabled) {
+    wchar_t exePath[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+      RegCloseKey(hKey);
+      message = "无法读取当前程序路径";
+      return false;
+    }
+    // 路径含空格时用引号包裹，避免被注册表命令行按空格拆分。
+    std::wstring cmd;
+    cmd.reserve(n + 2);
+    cmd.push_back(L'"');
+    cmd.append(exePath, n);
+    cmd.push_back(L'"');
+    rc = RegSetValueExW(hKey, kValueName, 0, REG_SZ,
+                        reinterpret_cast<const BYTE*>(cmd.c_str()),
+                        static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+  } else {
+    rc = RegDeleteValueW(hKey, kValueName);
+    // 本就未注册视为成功，不误报失败。
+    if (rc == ERROR_FILE_NOT_FOUND) rc = ERROR_SUCCESS;
+  }
+
+  RegCloseKey(hKey);
+  if (rc != ERROR_SUCCESS) {
+    message = enabled ? "写入自启动项失败" : "删除自启动项失败";
+    return false;
+  }
+  return true;
 }

@@ -36,8 +36,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # mmdevapi.lib: Core Audio 端点音量；wbemuuid.lib: WMI 内置面板亮度；ole32/oleaut32.lib: COM 与 OLE 自动化；
-# dxva2.lib: DDC/CI 外接屏亮度（VESA MCCS）。
-target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib")
+# dxva2.lib: DDC/CI 外接屏亮度（VESA MCCS）；advapi32.lib: 注册表自启动项读写。
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

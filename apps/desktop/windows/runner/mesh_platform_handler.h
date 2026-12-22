@@ -52,6 +52,9 @@ class MeshPlatformHandler {
   flutter::EncodableValue ReadTelemetry();
   flutter::EncodableValue ReadBluetooth();
 
+  // 写/删 HKCU Run 自启动注册表项；失败回填 message 并返回 false。
+  bool SetAutoStart(bool enabled, std::string& message);
+
   // 确保渲染客户端已初始化；失败回填 message 并返回 false。
   bool EnsureAudioRenderer(std::string& message);
   // 写入一帧对端 PCM 到默认渲染端点；空帧 / 初始化失败返回 false。

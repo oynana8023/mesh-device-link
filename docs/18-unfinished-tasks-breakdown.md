@@ -31,7 +31,7 @@
 | F-04 | 分架构包体积裁剪 | ✅ CI 已验证分包：arm64-v8a 18.71MB / armeabi-v7a 16.43MB / x86_64 19.95MB（原 fat 52.3MB）；真机装机兼容待核 | 双端/CI | 阶段6 | 部分落地 | P3 |
 | F-05 | 能力面一致性自动校验 | 目录+校验+单测已落地；新增命令需真机验收后入目录 | CI/单测 | 阶段1 | 云端已落地 | P1 |
 | F-06 | 中继鉴权加固（阶段1 止血） | 时序安全比较+Bearer 规范化+未配令牌告警+宽松模式来源限制已落地；公网强制鉴权/限流待部署侧收口 | 服务端 | 阶段1 | 云端部分落地 | P1 |
-| F-07 | 开机自启动设置项 | 模型字段 `autoStart` 与禁用开关在；副标题「暂未接入」，无原生自启动入口（Android 开机接收者 / Windows 启动项） | Android 真机 + Windows | 阶段5/阶段6 | 阻塞 | P3 |
+| F-07 | 开机自启动设置项 | 原生接线已落地：Android `BootReceiver`（BOOT_COMPLETED/QUICKBOOT_POWERON，读原生 prefs 开关拉起主界面）+ Windows HKCU `Run` 注册表项写/删；UI 开关启用、设置变更经 `setAutoStart` 下发两端侧车。真机后台拉起受厂商省电/后台启动策略限制、注册表项随安装器生效，待目标机型/PC 验收 | Android 真机 + Windows | 阶段5/阶段6 | 部分落地 | P3 |
 | F-08 | 文件互访 / 目录浏览通道 | 协议新增 `fileList`/`fileTransfer` kind，仓库入站分发骨架已接（fileRead/fileCopy 校验后入库；空任务 ID 脏任务丢弃不入队；未授权记 denied 审计；脏条目过滤）；原生目录遍历/分片收发/断点续传/文件选择发起动作待侧车 | 双端 + 协议 | 阶段5/待定 | 部分阻塞 | P3 |
 
 > 优先级：P1 主流程/安全/高频；P2 一致性/体验/覆盖；P3 打磨项。阻塞项必须在对应原生/真机环境完成验收后核销。
@@ -512,7 +512,7 @@
   - **control 分发复核**：权限→参数→执行→审计→catch 闭环；`_validateArgs` 覆盖命令参数类型/枚举/范围。
   - **仓库释放复核**：本地/中继/局域网定时器、pendingTimers、relay/lan/直连链路与服务端通道、在途请求、告警冷却、外设控制器、流通道、sink 桥接订阅、采样器均在 `dispose()` 释放并置空。
   - **持久化复核**：令牌经 SecretStore 剥离出普通设置 JSON，读失败回落默认、脏条目跳过、设备 ID UUID v4 安全随机；加密后端（Keystore/DPAPI）仍阻塞原生。
-  - **UI 禁用态复核**：全库仅 `autoStart` 一处 `onChanged: null` 禁用开关，副标题「暂未接入」明示未支持，无假可点入口；登记为 F-07 未落地占位。
+  - **UI 禁用态复核**：`autoStart` 开关已启用接线（`onChanged` 接 `updateSettings` 并下发侧车），库内无残留 `onChanged: null` 的假可点入口；自启动真机拉起效果登记为 F-07 待验收项。
   - 结论：云端纯 Dart/Node/文档加固已到收口边界；剩余项全部阻塞原生/真机/双端联调（见 G 组）。基线维持：ds_protocol 61、ds_sensor 6、ds_control 108、ds_ui 26、ds_app 159、relay 24。
 - **A1 英文文案字典补全（本轮）**：
   - **ds_ui 徽标去重复**：ChannelMode.relay 英文徽标由 `Relay relay`（重复啰嗦）改为 `Relayed`；对应 widget 字典断言同步更新。
@@ -628,7 +628,7 @@
 - 文件互访：协议已增 `fileList`/`fileTransfer` kind 与入站分发骨架（F-08）；字节通道、目录遍历、分片收发、断点续传与文件选择发起动作仍未落地。
 - 外设五角色：`peripheralRoles` 空，开关诚实禁用；麦/喇叭骨架在，摄像头/副屏原生 unsupported，收音机无原生映射。
 - Windows 受控命令目录为空（E-02）；桌面蓝牙枚举空；显示器清单/系统摘要本机采集未接入站以外路径。
-- `autoStart` 自启动无原生入口，开关禁用；Opus/AAC、H.264/H.265 压缩编码未落地；E2EE 对称后端/加密存储 Dart 骨架在，ECDH 协商与 Keystore/DPAPI 密钥托管待原生。
+- `autoStart` 自启动原生接线已落地（Android 接收者 + Windows Run 项 + UI 开关启用），真机后台拉起/注册表生效待验收；Opus/AAC、H.264/H.265 压缩编码未落地；E2EE 对称后端/加密存储 Dart 骨架在，ECDH 协商与 Keystore/DPAPI 密钥托管待原生。
 - 以上原生/真机项云端不可替代，需双端真机联调（M-A~M-E）。
 
 ### 13.x 热点 / AP 隔离场景发现根因复核（P12-2）

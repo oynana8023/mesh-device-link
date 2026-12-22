@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 后台通道与保活回连（尊重系统省电策略，不顽固保活） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 开机后按用户开关拉起主界面（开关默认关闭，受厂商后台启动策略约束） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 副屏投屏：MediaProjection 前台服务类型（Android 14+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -63,6 +65,17 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- 开机自启动：仅在用户打开自启动开关时拉起主界面；exported 供系统广播投递 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

@@ -273,6 +273,13 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 自启动开关：落原生 prefs，供 BootReceiver 开机读取；失败回 error 不静默挂起。
+        "setAutoStart" -> {
+          val enabled = call.argument<Boolean>("enabled") ?: false
+          persistAutoStart(enabled)
+          result.success(true)
+        }
+
         else -> result.notImplemented()
       }
     }
@@ -301,6 +308,14 @@ class MainActivity : FlutterActivity() {
     multicastLock?.let { if (it.isHeld) it.release() }
     multicastLock = null
   }
+
+  /** 落盘自启动开关；供 [BootReceiver] 开机读取。 */
+  private fun persistAutoStart(enabled: Boolean) {
+    prefs().edit().putBoolean(BootReceiver.KEY_AUTO_START, enabled).apply()
+  }
+
+  private fun prefs() =
+    getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
 
   override fun onResume() {
     super.onResume()

@@ -166,7 +166,7 @@ abstract final class AppStrings {
   static const sectionMedia = '媒体';
   static const sectionSystem = '系统控制';
   static const settingAutoStart = '开机自动启动';
-  static const settingAutoStartSub = '暂未接入';
+  static const settingAutoStartSub = "开机后自动启动；受系统后台策略限制";
   static const settingTelemetryShare = '遥测共享';
   static const settingDiscoverable = '局域网可发现';
   static const settingClipboardSync = '剪贴板同步';

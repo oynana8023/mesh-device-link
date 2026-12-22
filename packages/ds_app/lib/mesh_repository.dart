@@ -539,7 +539,14 @@ class MeshRepository extends ChangeNotifier {
     _settings = settings;
     _lan?.announceEnabled = settings.discoverable;
     _settingsStore?.save(settings);
+    _applyAutoStart(settings.autoStart);
     _notify();
+  }
+
+  /// 把自启动开关下发到原生侧车落盘；桌面侧车未落地该方法或缺桥接时静默忽略。
+  void _applyAutoStart(bool enabled) {
+    _platformBridge?.invokeMethod<bool>(
+        'setAutoStart', {'enabled': enabled}).catchError((_) => null);
   }
 
   /// 新增或更新对端会话。
