@@ -61,6 +61,27 @@ void main() {
     expect(repo.peers, isEmpty);
   });
 
+  test('displayNameOf 取会话设备显示名，未知设备返回 null', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    expect(repo.displayNameOf('p1'), '设备 p1');
+    expect(repo.displayNameOf('unknown'), isNull);
+  });
+
+  test('updateSettings 把可被发现开关同步到局域网发现链路', () {
+    final lan =
+        LanDiscovery(deviceId: 'local', info: const {'displayName': '手机'});
+    final repo = MeshRepository(localDeviceId: 'local', lan: lan);
+
+    repo.updateSettings(const AppSettings(discoverable: false));
+    expect(lan.announceEnabled, false);
+
+    repo.updateSettings(const AppSettings(discoverable: true));
+    expect(lan.announceEnabled, true);
+  });
+
   test('手动切回本机后，对端心跳刷新不再抢占选中', () {
     final repo = MeshRepository(localDeviceId: 'local');
     // 首台对端出现时默认选中。
