@@ -421,15 +421,23 @@ void main() {
       const settings = AppSettings(
         autoStart: false,
         sharedDirs: ['/shared'],
+        clipboardSync: true,
+        notifySync: true,
         telemetryShare: true,
+        discoverable: false,
         relayBaseUrl: 'http://192.168.1.10:8760',
+        relayToken: 'secret-token',
         language: 'en',
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
       expect(restored.sharedDirs, ['/shared']);
+      expect(restored.clipboardSync, true);
+      expect(restored.notifySync, true);
       expect(restored.telemetryShare, true);
+      expect(restored.discoverable, false);
       expect(restored.relayBaseUrl, 'http://192.168.1.10:8760');
+      expect(restored.relayToken, 'secret-token');
       expect(restored.language, 'en');
     });
 
