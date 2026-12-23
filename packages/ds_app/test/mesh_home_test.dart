@@ -137,4 +137,20 @@ void main() {
     expect(find.text('接受'), findsOneWidget);
     expect(find.text('拒绝'), findsOneWidget);
   });
+
+  testWidgets('文件页空态：目录 / 传输 / 剪贴板均提示空占位', (tester) async {
+    final repo = buildRepo();
+    await pumpPage(tester, repo, FilesPage(repository: repo));
+
+    expect(find.text('暂无目录内容'), findsOneWidget);
+    expect(find.text('暂无文件传输任务'), findsOneWidget);
+    expect(find.text('暂无剪贴板内容'), findsOneWidget);
+  });
+
+  testWidgets('告警页空态：无通知与告警时居中提示', (tester) async {
+    final repo = buildRepo();
+    await pumpPage(tester, repo, AlertsPage(repository: repo));
+
+    expect(find.text('暂无提醒'), findsOneWidget);
+  });
 }
