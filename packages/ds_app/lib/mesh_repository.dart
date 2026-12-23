@@ -315,6 +315,10 @@ class MeshRepository extends ChangeNotifier {
   StreamSubscription<Socket>? _mediaServerSub;
   final List<MediaTcpChannel> _pendingServerChannels = [];
 
+  /// 媒体监听 bind 的就绪 Future 缓存：并发会话复用同一 Future，避免
+  /// await bind 释放事件循环间隙被第二次进入判定为未绑定而重复 bind。
+  Future<ServerSocket>? _mediaServerReady;
+
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
   /// 该对端是否有在途命令。
@@ -2434,26 +2438,36 @@ class MeshRepository extends ChangeNotifier {
     required AudioEncoding audioCodec,
     required VideoEncoding videoCodec,
   }) async {
-    final binder = _mediaServerBinder;
-    if (_mediaServer == null) {
-      final server = binder != null
-          ? await binder(mediaTcpPort)
-          : await ServerSocket.bind(
-              InternetAddress.anyIPv4,
-              mediaTcpPort,
-              shared: true,
-            );
-      _mediaServer = server;
-      _mediaServerSub = server.listen(_acceptInboundMediaSocket);
-    }
+    final server = await _ensureMediaServer();
     final channel = MediaTcpChannel.fromServer(
-      _mediaServer!,
+      server,
       kind: kind,
       audioCodec: audioCodec,
       videoCodec: videoCodec,
     );
     _pendingServerChannels.add(channel);
     return channel;
+  }
+
+  /// 懒启动媒体监听套接字；bind 结果按就绪 Future 缓存，并发会话只 bind 一次。
+  Future<ServerSocket> _ensureMediaServer() {
+    final ready = _mediaServerReady;
+    if (ready != null) return ready;
+    final binder = _mediaServerBinder;
+    final next = (binder != null
+            ? binder(mediaTcpPort)
+            : ServerSocket.bind(
+                InternetAddress.anyIPv4,
+                mediaTcpPort,
+                shared: true,
+              ))
+        .then((server) {
+      _mediaServer = server;
+      _mediaServerSub = server.listen(_acceptInboundMediaSocket);
+      return server;
+    });
+    _mediaServerReady = next;
+    return next;
   }
 
   /// 统一 accept 分派：入站 socket 按等待顺序接入待接入通道；无匹配会话则关闭。
@@ -2917,6 +2931,7 @@ class MeshRepository extends ChangeNotifier {
     unawaited(_mediaServer?.close());
     _mediaServer = null;
     _mediaServerSub = null;
+    _mediaServerReady = null;
     _streamSamples.clear();
     _relayRegistered = false;
     _relayFailures = 0;

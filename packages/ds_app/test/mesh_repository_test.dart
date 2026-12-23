@@ -2378,6 +2378,45 @@ void main() {
     repo.dispose();
   });
 
+  test('媒体通道：并发建链复用同一监听套接字，binder 只 bind 一次', () async {
+    final channel = _StubControlChannel(() => CommandReceipt.ok());
+    var binds = 0;
+    final repo = MeshRepository(
+      localDeviceId: 'b',
+      channel: channel,
+      mediaServerBinder: (port) async {
+        binds++;
+        // 留出事件循环间隙：并发第二条进入时第一条尚未回填，验证 Future 缓存不重复 bind。
+        await Future.delayed(const Duration(milliseconds: 20));
+        return ServerSocket.bind(InternetAddress.loopbackIPv4, 0, shared: true);
+      },
+    );
+    repo.upsertPeer(PeerSession(
+      device: _peer('a').copyWith(address: '127.0.0.1:37022'),
+      status: ConnectionStatus.connected,
+    ));
+
+    await Future.wait([
+      repo.startPeripheral(
+        role: PeripheralRole.microphone,
+        direction: PeripheralStreamDirection.source,
+        peerId: 'a',
+      ),
+      repo.startPeripheral(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+        peerId: 'a',
+      ),
+    ]);
+
+    // 媒体建链为 unawaited，等待其完成后再断言 binder 次数与通道挂载。
+    await Future.delayed(const Duration(milliseconds: 150));
+    expect(binds, 1);
+    expect(repo.streamChannelOf('a', PeripheralRole.microphone), isNotNull);
+    expect(repo.streamChannelOf('a', PeripheralRole.speaker), isNotNull);
+    repo.dispose();
+  });
+
   test('外设码流通道：挂载后可取回，重复挂载关闭旧通道，停止会话释放', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
