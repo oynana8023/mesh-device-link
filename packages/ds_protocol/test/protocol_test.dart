@@ -480,6 +480,117 @@ void main() {
       expect(restored.status, PairingStatus.pending);
     });
 
+    test('设备信息与会话视图往返字段一致，可空字段缺失回落 null', () {
+      const info = DeviceInfo(
+        deviceId: 'dev-1',
+        displayName: '电脑',
+        type: DeviceType.windows,
+        systemVersion: 'Windows 11',
+      );
+      final peer = PeerDevice(
+        deviceId: 'dev-1',
+        info: info,
+        online: true,
+        permissions: PermissionSet.defaults(),
+        lastHeartbeatAt: 1700000000000,
+        channel: ChannelMode.lan,
+        address: '10.0.0.5:37022',
+      );
+      final restored = PeerDevice.fromJson(peer.toJson());
+      expect(restored.deviceId, peer.deviceId);
+      expect(restored.info.displayName, info.displayName);
+      expect(restored.info.type, DeviceType.windows);
+      expect(restored.online, true);
+      expect(restored.lastHeartbeatAt, 1700000000000);
+      expect(restored.channel, ChannelMode.lan);
+      expect(restored.address, '10.0.0.5:37022');
+
+      // 可空字段缺失时回落 null，通道枚举回落 unknown。
+      final bare = PeerDevice.fromJson(const <String, dynamic>{
+        'deviceId': 'dev-2',
+        'online': false,
+      });
+      expect(bare.lastHeartbeatAt, isNull);
+      expect(bare.address, isNull);
+      expect(bare.channel, ChannelMode.unknown);
+    });
+
+    test('媒体会话 / 通知 / 剪贴板条目往返字段一致', () {
+      const media = MediaState(
+        playing: true,
+        title: '曲目',
+        artist: '作者',
+        hasNext: true,
+        hasPrevious: false,
+        positionMs: 3000,
+        durationMs: 210000,
+        muted: false,
+      );
+      final m2 = MediaState.fromJson(media.toJson());
+      expect(m2.title, '曲目');
+      expect(m2.artist, '作者');
+      expect(m2.positionMs, 3000);
+      expect(m2.durationMs, 210000);
+      expect(m2.muted, false);
+
+      const note = DeviceNotification(
+        timestamp: 1700000000000,
+        deviceId: 'dev-1',
+        appName: '微信',
+        title: '消息',
+        body: '你好',
+        kind: NotificationKind.message,
+      );
+      final n2 = DeviceNotification.fromJson(note.toJson());
+      expect(n2.appName, '微信');
+      expect(n2.body, '你好');
+      expect(n2.kind, NotificationKind.message);
+
+      const clip = ClipboardEntry(
+        timestamp: 1700000000001,
+        deviceId: 'dev-1',
+        kind: ClipboardKind.text,
+        text: 'hello',
+        preview: 'hel',
+      );
+      final c2 = ClipboardEntry.fromJson(clip.toJson());
+      expect(c2.text, 'hello');
+      expect(c2.imageRef, isNull);
+      expect(c2.kind, ClipboardKind.text);
+    });
+
+    test('文件条目与整机摘要往返字段一致，可空字段回落 null', () {
+      const file = FileEntry(
+        name: 'a.pdf',
+        path: '/docs/a.pdf',
+        isDir: false,
+        size: 2048,
+        modifiedAt: 1700000000000,
+        mimeType: 'application/pdf',
+      );
+      final f2 = FileEntry.fromJson(file.toJson());
+      expect(f2.name, 'a.pdf');
+      expect(f2.path, '/docs/a.pdf');
+      expect(f2.size, 2048);
+      expect(f2.modifiedAt, 1700000000000);
+      expect(f2.mimeType, 'application/pdf');
+
+      const summary = SystemSummary(
+        uptimeMs: 3600000,
+        loadAverage1m: 0.8,
+        loadAverage5m: 0.5,
+        activeConnections: 12,
+      );
+      final s2 = SystemSummary.fromJson(summary.toJson());
+      expect(s2.uptimeMs, 3600000);
+      expect(s2.loadAverage1m, 0.8);
+      expect(s2.activeConnections, 12);
+
+      final bare = SystemSummary.fromJson(const <String, dynamic>{});
+      expect(bare.loadAverage1m, isNull);
+      expect(bare.activeConnections, isNull);
+    });
+
     test('历史序列往返一致', () {
       const series = HistorySeries(
         key: 'cpu.temperature',
