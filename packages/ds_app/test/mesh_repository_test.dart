@@ -3198,6 +3198,43 @@ void main() {
     );
   });
 
+  test('启动局域网发现：本地网络权限被拒时记审计并中止，不拉起发现', () async {
+    const channelName = 'devicemesh/lan-perm-test';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final bridge =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      // 状态与二次申请回包均返回权限被拒：未授予即中止发现。
+      if (call.method == 'getPermissionStatus' ||
+          call.method == 'requestRuntimePermissions') {
+        return const StandardMethodCodec()
+            .encodeSuccessEnvelope(<String, Object?>{
+          'android.permission.NEARBY_WIFI_DEVICES': false,
+        });
+      }
+      return null;
+    });
+
+    final lan =
+        LanDiscovery(deviceId: 'local', info: const {'displayName': '手机'});
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      lan: lan,
+      platformBridge: bridge,
+    );
+
+    await repo.startLanDiscovery();
+
+    expect(repo.localNetworkPermissionGranted, false);
+    final failed = repo.audits
+        .where((a) =>
+            a.action == 'lan.discovery' && a.result == AuditResult.failed)
+        .toList();
+    expect(failed, hasLength(1));
+    expect(failed.single.errorCode, 'lan-permission');
+  });
+
   test('未捕获错误记入本机审计，区分框架 / 平台来源并带堆栈', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.recordUncaughtError('boom',
