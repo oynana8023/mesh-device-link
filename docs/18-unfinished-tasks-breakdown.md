@@ -98,7 +98,7 @@
 
 ### B-02 Windows WASAPI 采集与回放
 
-**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集已在 `StartAudioCapture` 按 `source` 参数化（见 13.ai T3），Dart 侧端点选择尚未透传。
+**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集在 `StartAudioCapture` 按 `source` 参数化（见 13.ai T3），Dart 侧 `_nativeStartSource` 对麦克风角色透传 `source='mic'`，端点选择链路已闭合；真机音质、抖动与资源释放待验收。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
