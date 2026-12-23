@@ -3284,6 +3284,37 @@ void main() {
     expect(payload['deviceId'], 'local');
     expect(payload['kind'], ClipboardKind.text.name);
   });
+
+  test('读取本机剪贴板：文本去首尾空格落参，缺失/空值回落 null', () async {
+    const channelName = 'devicemesh/clipboard-read-test';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final bridge =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+
+    Object? clipboardResult;
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      if (call.method == 'getClipboard') {
+        return const StandardMethodCodec()
+            .encodeSuccessEnvelope(clipboardResult as Map<Object?, Object?>);
+      }
+      return null;
+    });
+
+    final repo = MeshRepository(localDeviceId: 'local', platformBridge: bridge);
+
+    // 带首尾空格的文本：读取结果做 trim。
+    clipboardResult = <String, Object?>{'text': '  hello mesh  '};
+    expect(await repo.readLocalClipboardText(), 'hello mesh');
+
+    // 无 text 字段：回落 null，不抛出。
+    clipboardResult = <String, Object?>{};
+    expect(await repo.readLocalClipboardText(), isNull);
+
+    // 纯空白文本：回落 null。
+    clipboardResult = <String, Object?>{'text': '   '};
+    expect(await repo.readLocalClipboardText(), isNull);
+  });
 }
 
 class _FakeCollector implements SensorCollector {
