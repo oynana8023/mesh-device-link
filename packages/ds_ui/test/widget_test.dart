@@ -36,6 +36,28 @@ void main() {
     expect(calls, 0);
   });
 
+  testWidgets('GlassPanel 透出子内容，点击触发 onTap，带 accent 光晕不抛异常', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(wrap(GlassPanel(
+      accent: Colors.blue,
+      onTap: () => taps++,
+      child: const Text('面板内容'),
+    )));
+
+    expect(find.text('面板内容'), findsOneWidget);
+
+    await tester.tap(find.text('面板内容'));
+    expect(taps, 1);
+  });
+
+  testWidgets('GlassPanel 无 onTap 时仍正常透出子内容', (tester) async {
+    await tester.pumpWidget(wrap(GlassPanel(
+      pressedFeedback: false,
+      child: const Text('静态面板'),
+    )));
+    expect(find.text('静态面板'), findsOneWidget);
+  });
+
   testWidgets('AlertTile 优先展示设备名标签，不外露内部 deviceId', (tester) async {
     const event = AlertEvent(
       timestamp: 1700000000000,
