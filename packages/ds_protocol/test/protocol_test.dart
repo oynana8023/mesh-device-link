@@ -706,6 +706,30 @@ void main() {
       expect(chord.label, 'enter');
     });
 
+    test('组合键独立往返全修饰键一致，脏主键回落空串', () {
+      const chord = ShortcutChord(
+        ctrl: true,
+        alt: true,
+        shift: true,
+        meta: true,
+        key: 'tab',
+      );
+      final restored = ShortcutChord.fromJson(chord.toJson());
+      expect(restored.ctrl, isTrue);
+      expect(restored.alt, isTrue);
+      expect(restored.shift, isTrue);
+      expect(restored.meta, isTrue);
+      expect(restored.key, 'tab');
+      expect(restored.label, 'ctrl+alt+shift+meta+tab');
+
+      final bare = ShortcutChord.fromJson(const <String, dynamic>{
+        'ctrl': 'yes',
+        'key': 123,
+      });
+      expect(bare.ctrl, isFalse);
+      expect(bare.key, '');
+    });
+
     test('快捷动作脏 JSON：未知 kind 回落 shortcut，shortcut 非 Map 回落 null', () {
       final action = QuickAction.fromJson(const <String, dynamic>{
         'id': 42,
