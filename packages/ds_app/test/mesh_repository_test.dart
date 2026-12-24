@@ -41,6 +41,25 @@ void main() {
     expect(MeshRepository.splitHostPort('1.2.3.4:8080:extra'), isNull);
   });
 
+  test('本机身份 getter 默认回落字典 / unknown，注入值原样返回', () {
+    final bare = MeshRepository(localDeviceId: 'local');
+    expect(bare.localDisplayName, '本机');
+    expect(bare.localType, DeviceType.unknown);
+    expect(bare.localCapability, isNull);
+    expect(bare.lanStatus, isNull);
+    expect(bare.localNetworkPermissionNote, isNull);
+
+    final branded = MeshRepository(
+      localDeviceId: 'local',
+      localDisplayName: '我的手机',
+      localType: DeviceType.android,
+      capability: const DeviceCapability(),
+    );
+    expect(branded.localDisplayName, '我的手机');
+    expect(branded.localType, DeviceType.android);
+    expect(branded.localCapability, isNotNull);
+  });
+
   test('会话增删与权限授予/撤销', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
