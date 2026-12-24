@@ -60,6 +60,30 @@ void main() {
     expect(branded.localCapability, isNotNull);
   });
 
+  test('addAudit 追加记录并通过 audits 透出', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    expect(repo.audits, isEmpty);
+
+    final entry = AuditEntry(
+      timestamp: 1,
+      actorDeviceId: 'local',
+      targetDeviceId: 'p1',
+      action: 'ping',
+      result: AuditResult.success,
+      channel: 'lan',
+    );
+    repo.addAudit(entry);
+
+    expect(repo.audits, hasLength(1));
+    expect(repo.audits.first.timestamp, 1);
+    expect(repo.audits.first.action, 'ping');
+  });
+
+  test('qualityOfKey 无采样会话返回 null', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    expect(repo.qualityOfKey('nobody/speaker'), isNull);
+  });
+
   test('会话增删与权限授予/撤销', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(

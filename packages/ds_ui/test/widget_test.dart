@@ -635,4 +635,24 @@ void main() {
     expect(strong, DSTheme.glassStrongDark);
     expect(border, DSTheme.glassBorderDark);
   });
+
+  testWidgets('背景渐变包裹并透出子组件，浅色与暗色主题均可挂载', (tester) async {
+    await tester
+        .pumpWidget(wrap(const DSBackgroundGradient(child: Text('子组件'))));
+    expect(find.text('子组件'), findsOneWidget);
+    expect(find.byType(DSBackgroundGradient), findsOneWidget);
+    expect(find.byType(DecoratedBox), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+            seedColor: DSTheme.seedColor, brightness: Brightness.dark),
+      ),
+      home: const Scaffold(
+        body: DSBackgroundGradient(child: Text('暗色子组件')),
+      ),
+    ));
+    expect(find.text('暗色子组件'), findsOneWidget);
+    expect(find.byType(DSBackgroundGradient), findsOneWidget);
+  });
 }
