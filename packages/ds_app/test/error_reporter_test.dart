@@ -79,6 +79,16 @@ void main() {
         returnsNormally);
   });
 
+  test('Composite reporters 为只读视图，外部增删不影响内部通道', () {
+    final composite = CompositeErrorReporter(const [NoopErrorReporter()]);
+    expect(composite.reporters, hasLength(1));
+    expect(
+      () => composite.reporters.add(_CaptureReporter()),
+      throwsUnsupportedError,
+    );
+    expect(composite.reporters, hasLength(1));
+  });
+
   test('AuditErrorReporter 无堆栈时摘要只保留 message，不拼接换行', () {
     AuditEntry? entry;
     final reporter = AuditErrorReporter(
