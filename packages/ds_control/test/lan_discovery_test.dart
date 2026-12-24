@@ -236,4 +236,10 @@ void main() {
     disabled.announceEnabled = false;
     expect(disabled.announceEnabled, false);
   });
+
+  test('发现启动异常携带消息并经 toString 透出', () {
+    final err = LanDiscoveryException('端口 37021 被占用');
+    expect(err.message, '端口 37021 被占用');
+    expect(err.toString(), '端口 37021 被占用');
+  });
 }
