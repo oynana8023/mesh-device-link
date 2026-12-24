@@ -153,4 +153,12 @@ void main() {
 
     expect(find.text('暂无提醒'), findsOneWidget);
   });
+
+  testWidgets('触控屏无选中对端时降级渲染，标题与触控区提示上屏不崩溃', (tester) async {
+    final repo = buildRepo();
+    await pumpPage(tester, repo, TouchpadScreen(repository: repo));
+
+    expect(find.text('触摸板模式'), findsOneWidget);
+    expect(find.textContaining('滑动控制指针'), findsOneWidget);
+  });
 }
