@@ -121,6 +121,7 @@
 - **C-gap-2（元数据贯通，P2，✅ 已落地）**：`StreamFramePacket` 扩展 `videoCodec`/`keyFrame`/`timestampMs`，视频通道入站映射透传，仓库 `renderVideoFrame` 随参数带上 codec/keyFrame/timestampMs；已补通道层与仓库桥接断言。音频帧与桩通道保持 null，回放侧按 null 回落。
 - **C-gap-3（入参校验，P3，✅ 已落地）**：参数类型/枚举校验已在 dispatcher `_validateArgs` 覆盖（button ∈ left/right/middle、phase ∈ start/move/end、dx/dy 数值、keyText 非空）；协议口径已定为 relative 增量模型——dx/dy 为相对像素增量（非归一化绝对坐标），注释写入 `command.dart`。校验路径由分类完整性测试间接覆盖。
 - **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放路径仍无断言，待原生补停止方法后补齐。
+- **C-gap-5（编辑器表单联动，P3）**：`QuickActionEditorDialog` 的名称/主键/目标三个 `TextEditingController` 未接 `addListener` 到 `setState`，输入后父级不重建，保存按钮的启用/禁用态不会随输入实时刷新（初始空态禁用正确，填写后仍需外部重建才会变可用）。落库逻辑本身由仓库层 `addQuickAction`/`setQuickActions` 持久化往返测试覆盖；待给控制器接监听或在 `onChanged` 里 `setState` 后，再补"填写后按钮启用→点击落库"的 widget 交互断言。
 
 **原生侧未通（阻塞待真机/Windows）**：MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放；Camera2 采集骨架已接通（裸帧上行，画面/布局/编码待真机验收）。
 
