@@ -49,21 +49,22 @@ class PeerSession {
       };
 
   factory PeerSession.fromJson(Map<String, dynamic> json) => PeerSession(
-        device: json['device'] is Map<String, dynamic>
-            ? PeerDevice.fromJson(json['device'] as Map<String, dynamic>)
+        device: json['device'] is Map
+            ? PeerDevice.fromJson(
+                (json['device'] as Map).cast<String, dynamic>())
             : _fallbackDevice(),
-        capability: json['capability'] is Map<String, dynamic>
+        capability: json['capability'] is Map
             ? DeviceCapability.fromJson(
-                json['capability'] as Map<String, dynamic>)
+                (json['capability'] as Map).cast<String, dynamic>())
             : null,
         status: decodeEnum(
           ConnectionStatus.values,
           asStringOrNull(json['status']),
           ConnectionStatus.disconnected,
         ),
-        peripheral: json['peripheral'] is Map<String, dynamic>
+        peripheral: json['peripheral'] is Map
             ? PeripheralSession.fromJson(
-                json['peripheral'] as Map<String, dynamic>)
+                (json['peripheral'] as Map).cast<String, dynamic>())
             : null,
         lastHeartbeatAt: asNullableNonNegativeInt(json['lastHeartbeatAt']),
       );
