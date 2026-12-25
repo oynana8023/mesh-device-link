@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
@@ -90,4 +91,42 @@ void main() {
     repo.setLocalHardware(null);
     expect(repo.localHardware, isNull);
   });
+
+  test('onHardwareInfo 非空快照回填本机；空快照不覆盖既有记录', () async {
+    final messenger = TestDefaultBinaryMessenger(_NullMessenger());
+    final channel = MethodChannel(
+        'devicemesh/hw-test', const StandardMethodCodec(), messenger);
+    final repo =
+        MeshRepository(localDeviceId: 'local', platformBridge: channel);
+
+    Future<void> invokeCallback(String method, Map<String, dynamic> args) {
+      final data = const StandardMethodCodec()
+          .encodeMethodCall(MethodCall(method, args));
+      return messenger.handlePlatformMessage(
+          'devicemesh/hw-test', data, (reply) {});
+    }
+
+    await invokeCallback('onHardwareInfo', _fixture().toJson());
+    expect(repo.localHardware?.cpu?.modelName, 'Xeon E3-1241 v3');
+
+    // 空快照不覆盖既有本机记录，与 bootstrapLocalHardware 口径一致。
+    await invokeCallback('onHardwareInfo', <String, dynamic>{});
+    expect(repo.localHardware?.cpu?.modelName, 'Xeon E3-1241 v3');
+  });
+}
+
+/// 空 BinaryMessenger delegate，仅供 TestDefaultBinaryMessenger 包装。
+class _NullMessenger implements BinaryMessenger {
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    PlatformMessageResponseCallback? callback,
+  ) async {}
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) async => null;
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) {}
 }

@@ -129,8 +129,8 @@ class PeerDevice {
 
   factory PeerDevice.fromJson(Map<String, dynamic> json) => PeerDevice(
         deviceId: asStringOrEmpty(json['deviceId']),
-        info: json['info'] is Map<String, dynamic>
-            ? DeviceInfo.fromJson(json['info'] as Map<String, dynamic>)
+        info: json['info'] is Map
+            ? DeviceInfo.fromJson((json['info'] as Map).cast<String, dynamic>())
             : DeviceInfo(
                 deviceId: '',
                 displayName: '',
@@ -138,9 +138,9 @@ class PeerDevice {
                 systemVersion: '',
               ),
         online: asBoolOr(json['online'], false),
-        permissions: json['permissions'] is Map<String, dynamic>
+        permissions: json['permissions'] is Map
             ? PermissionSet.fromJson(
-                json['permissions'] as Map<String, dynamic>)
+                (json['permissions'] as Map).cast<String, dynamic>())
             : PermissionSet.defaults(),
         lastHeartbeatAt: asNullableNonNegativeInt(json['lastHeartbeatAt']),
         channel: decodeEnum(
@@ -149,8 +149,9 @@ class PeerDevice {
           ChannelMode.unknown,
         ),
         address: asStringOrNull(json['address']),
-        hardware: json['hardware'] is Map<String, dynamic>
-            ? HardwareInfo.fromJson(json['hardware'] as Map<String, dynamic>)
+        hardware: json['hardware'] is Map
+            ? HardwareInfo.fromJson(
+                (json['hardware'] as Map).cast<String, dynamic>())
             : null,
       );
 }

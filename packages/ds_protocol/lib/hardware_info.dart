@@ -381,14 +381,15 @@ class HardwareInfo {
       };
 
   factory HardwareInfo.fromJson(Map<String, dynamic> json) => HardwareInfo(
-        cpu: json['cpu'] is Map<String, dynamic>
-            ? CpuSpec.fromJson(json['cpu'] as Map<String, dynamic>)
+        cpu: json['cpu'] is Map
+            ? CpuSpec.fromJson((json['cpu'] as Map).cast<String, dynamic>())
             : null,
-        board: json['board'] is Map<String, dynamic>
-            ? BoardSpec.fromJson(json['board'] as Map<String, dynamic>)
+        board: json['board'] is Map
+            ? BoardSpec.fromJson((json['board'] as Map).cast<String, dynamic>())
             : null,
-        memory: json['memory'] is Map<String, dynamic>
-            ? MemorySpec.fromJson(json['memory'] as Map<String, dynamic>)
+        memory: json['memory'] is Map
+            ? MemorySpec.fromJson(
+                (json['memory'] as Map).cast<String, dynamic>())
             : null,
         gpus: decodeList(
           json['gpus'],

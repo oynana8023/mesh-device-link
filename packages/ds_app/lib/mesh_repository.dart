@@ -106,9 +106,12 @@ class MeshRepository extends ChangeNotifier {
         return null;
       case 'onHardwareInfo':
         final args = call.arguments;
-        if (args is Map<String, dynamic>) {
+        if (args is Map) {
           try {
-            setLocalHardware(HardwareInfo.fromJson(args));
+            final hardware =
+                HardwareInfo.fromJson(args.cast<String, dynamic>());
+            // 空快照不覆盖既有记录，与 bootstrapLocalHardware 口径一致。
+            if (!hardware.isEmpty) setLocalHardware(hardware);
           } catch (_) {
             // 脏快照不覆盖既有记录，保持诚实口径。
           }
@@ -2768,11 +2771,13 @@ class MeshRepository extends ChangeNotifier {
       asStringOrNull(args['direction']),
       _defaultInboundDirection(role),
     );
-    final remoteSpec = args['spec'] is Map<String, dynamic>
-        ? AudioStreamSpec.fromJson(args['spec'] as Map<String, dynamic>)
+    final remoteSpec = args['spec'] is Map
+        ? AudioStreamSpec.fromJson(
+            (args['spec'] as Map).cast<String, dynamic>())
         : null;
-    final remoteVideoSpec = args['videoSpec'] is Map<String, dynamic>
-        ? VideoStreamSpec.fromJson(args['videoSpec'] as Map<String, dynamic>)
+    final remoteVideoSpec = args['videoSpec'] is Map
+        ? VideoStreamSpec.fromJson(
+            (args['videoSpec'] as Map).cast<String, dynamic>())
         : null;
 
     // 本机声明规格与对端声明规格协商；任一端未声明时保留已声明一端，

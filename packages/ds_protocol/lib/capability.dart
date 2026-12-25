@@ -83,13 +83,13 @@ class DeviceCapability {
             (json['features'] is List ? json['features'] as List : const [])
                 .whereType<String>()
                 .toList(),
-        preferredAudioSpec: json['preferredAudioSpec'] is Map<String, dynamic>
+        preferredAudioSpec: json['preferredAudioSpec'] is Map
             ? AudioStreamSpec.fromJson(
-                json['preferredAudioSpec'] as Map<String, dynamic>)
+                (json['preferredAudioSpec'] as Map).cast<String, dynamic>())
             : null,
-        preferredVideoSpec: json['preferredVideoSpec'] is Map<String, dynamic>
+        preferredVideoSpec: json['preferredVideoSpec'] is Map
             ? VideoStreamSpec.fromJson(
-                json['preferredVideoSpec'] as Map<String, dynamic>)
+                (json['preferredVideoSpec'] as Map).cast<String, dynamic>())
             : null,
         supportedAudioEncodings: (json['supportedAudioEncodings'] is List
                 ? json['supportedAudioEncodings'] as List

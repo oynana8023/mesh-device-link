@@ -246,6 +246,8 @@ class _InfoRow {
             SizedBox(
               width: 88,
               child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context)
                       .textTheme
                       .labelSmall
@@ -253,8 +255,10 @@ class _InfoRow {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child:
-                  Text(value!, style: Theme.of(context).textTheme.bodyMedium),
+              child: Text(value!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium),
             ),
           ],
         ),

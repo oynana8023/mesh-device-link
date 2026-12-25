@@ -120,8 +120,9 @@ class QuickAction {
           asStringOrNull(json['kind']),
           QuickActionKind.shortcut,
         ),
-        shortcut: json['shortcut'] is Map<String, dynamic>
-            ? ShortcutChord.fromJson(json['shortcut'] as Map<String, dynamic>)
+        shortcut: json['shortcut'] is Map
+            ? ShortcutChord.fromJson(
+                (json['shortcut'] as Map).cast<String, dynamic>())
             : null,
         target: asStringOrNull(json['target']),
         iconHint: asStringOrNull(json['iconHint']),

@@ -215,16 +215,17 @@ class PeripheralStreamSession {
           asStringOrNull(json['consent']),
           PeripheralConsent.accepted,
         ),
-        spec: json['spec'] is Map<String, dynamic>
-            ? AudioStreamSpec.fromJson(json['spec'] as Map<String, dynamic>)
+        spec: json['spec'] is Map
+            ? AudioStreamSpec.fromJson(
+                (json['spec'] as Map).cast<String, dynamic>())
             : null,
-        videoSpec: json['videoSpec'] is Map<String, dynamic>
+        videoSpec: json['videoSpec'] is Map
             ? VideoStreamSpec.fromJson(
-                json['videoSpec'] as Map<String, dynamic>)
+                (json['videoSpec'] as Map).cast<String, dynamic>())
             : null,
-        quality: json['quality'] is Map<String, dynamic>
+        quality: json['quality'] is Map
             ? StreamQualityStats.fromJson(
-                json['quality'] as Map<String, dynamic>)
+                (json['quality'] as Map).cast<String, dynamic>())
             : null,
         reconnectAttempts:
             asNumOr(json['reconnectAttempts'], 0).toInt().clamp(0, 100000),
