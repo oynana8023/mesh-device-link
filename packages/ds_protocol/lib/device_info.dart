@@ -1,5 +1,6 @@
 import 'channel.dart';
 import 'enum_decode.dart';
+import 'hardware_info.dart';
 import 'permission.dart';
 
 /// 设备类型（首发：Windows + Android）
@@ -81,6 +82,9 @@ class PeerDevice {
   /// 对端直连地址（`host:port`），仅局域网直连发现时携带；中继对端为 null。
   final String? address;
 
+  /// 静态硬件规格快照；对端尚未上报或为 null 时不展示硬件分区。
+  final HardwareInfo? hardware;
+
   const PeerDevice({
     required this.deviceId,
     required this.info,
@@ -89,6 +93,7 @@ class PeerDevice {
     this.lastHeartbeatAt,
     this.channel = ChannelMode.unknown,
     this.address,
+    this.hardware,
   });
 
   PeerDevice copyWith({
@@ -97,6 +102,7 @@ class PeerDevice {
     int? lastHeartbeatAt,
     ChannelMode? channel,
     String? address,
+    HardwareInfo? hardware,
   }) {
     return PeerDevice(
       deviceId: deviceId,
@@ -106,6 +112,7 @@ class PeerDevice {
       lastHeartbeatAt: lastHeartbeatAt ?? this.lastHeartbeatAt,
       channel: channel ?? this.channel,
       address: address ?? this.address,
+      hardware: hardware ?? this.hardware,
     );
   }
 
@@ -117,6 +124,7 @@ class PeerDevice {
         'lastHeartbeatAt': lastHeartbeatAt,
         'channel': channel.name,
         'address': address,
+        'hardware': hardware?.toJson(),
       };
 
   factory PeerDevice.fromJson(Map<String, dynamic> json) => PeerDevice(
@@ -141,5 +149,8 @@ class PeerDevice {
           ChannelMode.unknown,
         ),
         address: asStringOrNull(json['address']),
+        hardware: json['hardware'] is Map<String, dynamic>
+            ? HardwareInfo.fromJson(json['hardware'] as Map<String, dynamic>)
+            : null,
       );
 }

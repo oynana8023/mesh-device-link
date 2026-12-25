@@ -176,6 +176,32 @@
   - 或引入 WebRTC（P2P + STUN/ICE 打洞 + DTLS/SRTP），自带打洞、拥塞控制与抖动缓冲，但需要可达的 UDP 通道与打洞/中继后端，复杂度高于裸 TCP；
   - 选型前提是真机测到 UDP 可达性与 NAT 类型；当前局域网直连优先，中继兜底，不预设公网打洞能力。
 
+### 5.3 静态硬件信息采集对照（M-E 硬件信息补全）
+
+参照图吧工具箱 / AIDA64 的检测维度，把静态规格（非实时传感器）与实时遥测分开建模：静态规格走 `HardwareInfo` 快照（一次性采集、上线时携带），温度/占用/风扇/功耗等动态读数走既有 `TelemetryMetric`。
+
+**维度对照表（截图样例：Intel Xeon E3-1241 v3 / B85 / 16GB DDR3 1333 / RX 580 8G / Flash War S500 Pro 512GB）**
+
+| 分组 | 字段 | Windows 采集路径 | Android 采集路径 |
+|---|---|---|---|
+| CPU | 型号 / 物理核 / 逻辑线程 / 主频 / 架构 | WMI `Win32_Processor`：`Name`、`NumberOfCores`、`NumberOfLogicalProcessors`、`MaxClockSpeed`；架构读 `Win32_ComputerSystem.SystemType` | `Build.Hardware` / `Build.CPU_ABI`；核数读 `/sys/devices/system/cpu/` 或 `Runtime.availableProcessors()`；型号名常受厂商裁剪 |
+| 主板 / BIOS | 厂商 / 型号 / 版本 / BIOS 版本 | WMI `Win32_BaseBoard`（Manufacturer/Product/Version）+ `Win32_BIOS`（SMBIOSBIOSVersion/ReleaseDate） | Android 无通用 SMBIOS；主板型号通常不可得，留空 |
+| 内存 | 总量 / 内存条明细（容量/频率/厂商/部件号/插槽） | 总量 `Win32_ComputerSystem.TotalPhysicalMemory`；条明细 `Win32_PhysicalMemory`（Capacity(bytes)/Speed/Manufacturer/PartNumber/DeviceLocator） | 总量 `ActivityManager.MemoryInfo`；条明细 Android 不可得，仅上报总量 |
+| 显卡 | 型号 / 显存 / 驱动版本 / 厂商 | WMI `Win32_VideoController`（Name/AdapterRAM/DriverVersion/VideoProcessor）；厂商按名称关键字归类 NVIDIA/AMD/Intel | GL 信息读 `GLES20.glGetString(GL_RENDERER)`；显存厂商受限，多留型号名 |
+| 磁盘 | 型号 / 容量 / 接口 / 健康 | WMI `Win32_DiskDrive`（Model/Size/InterfaceType）；健康走 Smart（`Win32_DiskDriveStatus` 或可靠性计数器） | `StatFs` 得容量；型号/健康经 `Environment` 受限，多留型号名 |
+| 网卡 | 名称 / MAC / 链路类型 | WMI `Win32_NetworkAdapter`（Name/MACAddress）；类型按名称关键字判 wifi/ethernet | `NetworkInterface.getByIndex()`；类型按接口名与 `ConnectivityManager` 辅助 |
+| 声卡 | 名称列表 | WMI `Win32_SoundDevice`（Name） | 系统枚举受限，通常留空 |
+| 系统 | 系统名 / 架构 / 内核版本 | WMI `Win32_OperatingSystem`（Caption/OSArchitecture）+ `Win32_BIOS`/Build 号 | `Build.VERSION.RELEASE`、`Build.VERSION.SDK_INT`、`Build.BOARD`/`Build.BOOTLOADER` |
+
+**开源 / 现成参考**
+- Flutter `device_info_plus`（官方维护）：跨平台聚合设备信息，Windows 侧给 `numberOfCores`/`systemMemoryInMegabytes`，Android 侧给 Build 全字段；可作为字段口径参照。本项目红线倾向少引入第三方原生插件，静态规格由双端侧车自采集后统一编解码到 `HardwareInfo`，不直接把插件结构透传到对端。
+- AIDA64 / 图吧工具箱维度：覆盖传感器（各温度、风扇转速、电压、电流、功耗）——这些属于实时遥测，沿用既有 `SensorKey` 数值通道；静态规格维度以上表为准，不照搬其专有硬件数据库。
+
+**落地边界（云端口径）**
+- 已在库：`HardwareInfo` 协议模型（CPU/主板/内存/显卡/磁盘/网卡/声卡/系统分组，脏 JSON 兜底解码），`PeerDevice.hardware` 快照透出，协议层往返与脏数据单测。
+- 待原生侧车：双端各自实现 `getHardwareInfo` MethodChannel 处理器，按上表 WMI / 系统服务采集，映射成 `HardwareInfo.toJson()` 同结构；采集不到的字段保持 null / 空串，禁止估算或占位。
+- 待 Dart 接线：配对 / 遥测帧携带硬件快照，仓库装配到会话，UI 硬件信息分组卡片渲染；原生采集结果以真机读数验收。
+
 ## 6. 云端已收口 vs 真机/原生阻塞边界
 
 **云端已可闭环（Dart / Node / 协议 / 骨架 / 测试，已在库）**：

@@ -17,6 +17,7 @@ export 'enum_decode.dart';
 export 'file_entry.dart';
 export 'file_transfer.dart';
 export 'history_sample.dart';
+export 'hardware_info.dart';
 export 'media_state.dart';
 export 'notification_entry.dart';
 export 'pairing.dart';
