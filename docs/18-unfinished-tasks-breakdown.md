@@ -122,6 +122,7 @@
 - **C-gap-3（入参校验，P3，✅ 已落地）**：参数类型/枚举校验已在 dispatcher `_validateArgs` 覆盖（button ∈ left/right/middle、phase ∈ start/move/end、dx/dy 数值、keyText 非空）；协议口径已定为 relative 增量模型——dx/dy 为相对像素增量（非归一化绝对坐标），注释写入 `command.dart`。校验路径由分类完整性测试间接覆盖。
 - **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放路径仍无断言，待原生补停止方法后补齐。
 - **C-gap-5（编辑器表单联动，P3 · 已修复）**：`QuickActionEditorDialog` 三个 `TextEditingController` 已在 `initState` 接 `addListener` → `setState`（`mounted` 守卫），`dispose` 前移除监听并释放控制器；输入后父级实时重建，保存按钮启用/禁用态随表单有效性刷新。已补"填写名称+主键 → 按钮启用 → 点击落库到仓库"的 widget 交互断言。
+- **C-gap-6（日志级别按关键字分流，P3）**：`_onLanDiscoveryLog` 目前按中文关键字（失败/异常/错误）判定是否入审计错误条目；英文回执文本或原生回传非中文文案时会漏判为错误。待发现日志改为结构化状态码/级别字段后，再替换关键字匹配；当前不影响链路功能，仅审计分级可能遗漏。
 
 **原生侧未通（阻塞待真机/Windows）**：MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放；Camera2 采集骨架已接通（裸帧上行，画面/布局/编码待真机验收）。
 

@@ -238,6 +238,10 @@ abstract final class AppStrings {
       '无可用控制通道，无法向 $peerId 发起邀请（仅局域网发现，需中继或直连）';
   static String invitePeer(String peerId) => '向 $peerId 发起配对邀请';
   static String localCollectFailed(Object error) => '本机采集失败：$error';
+  static String mediaChannelFailed(Object error) => '媒体通道建立失败：$error';
+  static const peerStoppedStream = '对端停止串流';
+  static const streamRestarting = '重新发起串流';
+  static const userStoppedStream = '用户停止串流';
   static String relayLinkException(int failures, Object error) =>
       '中继链路异常（已连续失败 $failures 次）：$error';
   static String lanDiscoveryRunning(int port) =>

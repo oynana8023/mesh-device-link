@@ -62,6 +62,15 @@ void main() {
       expect(en.manualConnectHint, '192.168.1.20:37022');
       expect(zh.manualConnectHint, '192.168.1.20:37022');
       expect(zh.idEllipsis('1234567890'), '12345678…');
+
+      expect(en.peerStoppedStream, 'Peer stopped stream');
+      expect(zh.peerStoppedStream, '对端停止串流');
+      expect(en.streamRestarting, 'Restarting stream');
+      expect(zh.streamRestarting, '重新发起串流');
+      expect(en.userStoppedStream, 'Stream stopped by user');
+      expect(zh.userStoppedStream, '用户停止串流');
+      expect(en.mediaChannelFailed('boom'), 'Media channel setup failed: boom');
+      expect(zh.mediaChannelFailed('boom'), '媒体通道建立失败：boom');
     });
   });
 

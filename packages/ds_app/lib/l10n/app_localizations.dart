@@ -453,6 +453,15 @@ class AppStringsDictionary {
   String localCollectFailed(Object error) => _isEn
       ? 'Local collection failed: $error'
       : AppStrings.localCollectFailed(error);
+  String mediaChannelFailed(Object error) => _isEn
+      ? 'Media channel setup failed: $error'
+      : AppStrings.mediaChannelFailed(error);
+  String get peerStoppedStream =>
+      _isEn ? 'Peer stopped stream' : AppStrings.peerStoppedStream;
+  String get streamRestarting =>
+      _isEn ? 'Restarting stream' : AppStrings.streamRestarting;
+  String get userStoppedStream =>
+      _isEn ? 'Stream stopped by user' : AppStrings.userStoppedStream;
   String relayLinkException(int failures, Object error) => _isEn
       ? 'Relay link abnormal ($failures consecutive failures): $error'
       : AppStrings.relayLinkException(failures, error);

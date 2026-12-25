@@ -2427,7 +2427,7 @@ class MeshRepository extends ChangeNotifier {
     } catch (e) {
       // 媒体通道建链失败落 error 态，不向上抛未捕获异常；真机回执与诊断
       // 由后续原生阶段补齐。
-      controller.fail('媒体通道建立失败：$e');
+      controller.fail(_dict.mediaChannelFailed(e));
     }
   }
 
@@ -2678,7 +2678,7 @@ class MeshRepository extends ChangeNotifier {
 
     if (command == DeviceCommand.peripheralStop) {
       final removed = _peripheralControllers.remove(key);
-      removed?.stop('对端停止串流');
+      removed?.stop(_dict.peerStoppedStream);
       _notify();
       return;
     }
@@ -2789,7 +2789,7 @@ class MeshRepository extends ChangeNotifier {
     }
 
     final old = _peripheralControllers[_peripheralKey(targetId, role)];
-    old?.stop('重新发起串流');
+    old?.stop(_dict.streamRestarting);
 
     // 本机请求规格与对端声明规格协商；对端未声明时保留本机请求规格。
     final peerSession = _sessionOf(targetId);
@@ -2874,7 +2874,7 @@ class MeshRepository extends ChangeNotifier {
     for (final entry in toStop) {
       final controller = _peripheralControllers.remove(entry.key)!;
       _nativeStopPeripheral(controller);
-      controller.stop('用户停止串流');
+      controller.stop(_dict.userStoppedStream);
       await _detachStreamChannel(entry.key);
       // 清掉旧采样窗口，避免重连同角色时残留上一段会话的字节 / 帧数。
       _streamSamples.remove(entry.key);
