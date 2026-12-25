@@ -211,6 +211,25 @@ void main() {
     }
   });
 
+  testWidgets('滑块结束时音量取整下发、亮度换算为 0-1 档位', (tester) async {
+    int? volume;
+    double? brightness;
+    await tester.pumpWidget(wrap(SystemControlPanel(
+      canVolume: true,
+      canBrightness: true,
+      onVolume: (v) => volume = v,
+      onBrightness: (b) => brightness = b,
+    )));
+
+    final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
+    // [0] 音量、[1] 亮度；结束回调经内部闭包换算后回传。
+    sliders[0].onChangeEnd?.call(70.4);
+    sliders[1].onChangeEnd?.call(50.0);
+
+    expect(volume, 70);
+    expect(brightness, closeTo(0.5, 1e-9));
+  });
+
   testWidgets('responsive 经 MediaQuery 宽度推导四档，含断点边界', (tester) async {
     WidthBand? band;
     Future<void> pumpSize(double w, double h) => tester.pumpWidget(MaterialApp(
