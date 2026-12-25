@@ -55,6 +55,12 @@ void main() {
       expect(zh.navOverview, '概览');
       expect(zh.cancel, '取消');
       expect(zh.deviceConnected, '已连接');
+
+      // 地址/URL 占位示例为格式样例，中英一致，不随语言翻译。
+      expect(en.relayUrlHint, 'http://192.168.1.10:8760');
+      expect(zh.relayUrlHint, 'http://192.168.1.10:8760');
+      expect(en.manualConnectHint, '192.168.1.20:37022');
+      expect(zh.manualConnectHint, '192.168.1.20:37022');
     });
   });
 

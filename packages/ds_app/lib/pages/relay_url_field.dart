@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
-import '../l10n/app_strings.dart';
 
 /// 中继 / 信令服务配置区：服务地址 + 可选鉴权 Token。
 class RelayUrlField extends StatefulWidget {
@@ -58,8 +57,8 @@ class _RelayUrlFieldState extends State<RelayUrlField> {
             controller: _controller,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              hintText: AppStrings.relayUrlHint,
+            decoration: InputDecoration(
+              hintText: strings.relayUrlHint,
               isDense: true,
             ),
             onSubmitted: widget.onSubmitted,

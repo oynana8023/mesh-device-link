@@ -3,7 +3,6 @@ import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
-import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 
 /// 配对对话框：列出在线设备发起邀请，并提供手动直连兜底。
@@ -201,8 +200,8 @@ class _PairingDialogState extends State<PairingDialog> {
                       controller: _manualController,
                       keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        hintText: AppStrings.manualConnectHint,
+                      decoration: InputDecoration(
+                        hintText: strings.manualConnectHint,
                         isDense: true,
                       ),
                       onSubmitted: (_) => _connectManual(),

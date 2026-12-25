@@ -167,6 +167,7 @@ class AppStringsDictionary {
       _isEn ? 'Relay / signaling service' : AppStrings.relayTitle;
   String get relayHint =>
       _isEn ? 'Leave blank to use LAN discovery only' : AppStrings.relayHint;
+  String get relayUrlHint => AppStrings.relayUrlHint;
   String get relayTokenLabel =>
       _isEn ? 'Relay auth token (optional)' : AppStrings.relayTokenLabel;
   String get relayTokenHint => _isEn
@@ -219,6 +220,7 @@ class AppStringsDictionary {
   String get manualConnectTitle => _isEn
       ? 'Manual direct link (when auto-discovery fails)'
       : AppStrings.manualConnectTitle;
+  String get manualConnectHint => AppStrings.manualConnectHint;
   String get actionConnect => _isEn ? 'Connect' : AppStrings.actionConnect;
   String get actionClose => _isEn ? 'Close' : AppStrings.actionClose;
 
