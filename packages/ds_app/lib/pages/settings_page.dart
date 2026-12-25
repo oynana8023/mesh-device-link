@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
-import '../l10n/app_strings.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
 import 'relay_url_field.dart';
@@ -15,7 +14,7 @@ String _auditDeviceLabel(
   if (deviceId == repo.localDeviceId) return strings.selfLabel;
   final name = repo.displayNameOf(deviceId);
   if (name != null && name.isNotEmpty) return name;
-  return deviceId.length <= 8 ? deviceId : AppStrings.idEllipsis(deviceId);
+  return deviceId.length <= 8 ? deviceId : strings.idEllipsis(deviceId);
 }
 
 /// 设置页：通用开关、中继服务配置、卸载（回执提示）与审计记录。

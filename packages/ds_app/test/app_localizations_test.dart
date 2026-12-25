@@ -61,6 +61,7 @@ void main() {
       expect(zh.relayUrlHint, 'http://192.168.1.10:8760');
       expect(en.manualConnectHint, '192.168.1.20:37022');
       expect(zh.manualConnectHint, '192.168.1.20:37022');
+      expect(zh.idEllipsis('1234567890'), '12345678…');
     });
   });
 

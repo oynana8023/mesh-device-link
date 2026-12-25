@@ -438,6 +438,7 @@ class AppStringsDictionary {
   String manualConnect(String host, int port) => _isEn
       ? 'Manual direct link $host:$port'
       : AppStrings.manualConnect(host, port);
+  String idEllipsis(String id) => AppStrings.idEllipsis(id);
   String acceptPairInvite(String name) => _isEn
       ? 'Accepted $name into the mesh'
       : AppStrings.acceptPairInvite(name);
