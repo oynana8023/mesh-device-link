@@ -642,7 +642,7 @@ class MainActivity : FlutterActivity() {
     val diskBytes = stat.blockSizeLong * stat.blockCountLong
 
     val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
-    val coreCount = Runtime.availableProcessors()
+    val coreCount = java.lang.Runtime.getRuntime().availableProcessors()
 
     return mapOf(
       "cpu" to mapOf(
@@ -669,7 +669,7 @@ class MainActivity : FlutterActivity() {
       "audio" to emptyList<Map<String, Any?>>(),
       "osCaption" to "Android ${Build.VERSION.RELEASE}",
       "osArchitecture" to abi,
-      "kernelVersion" to System.getProperty("os.version") ?: "",
+      "kernelVersion" to (System.getProperty("os.version") ?: ""),
     )
   }
 
