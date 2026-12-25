@@ -30,7 +30,23 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
   bool _meta = false;
 
   @override
+  void initState() {
+    super.initState();
+    // 文本改动需触发重建，使保存按钮随表单有效性实时刷新。
+    _label.addListener(_onControllerChanged);
+    _target.addListener(_onControllerChanged);
+    _key.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _label.removeListener(_onControllerChanged);
+    _target.removeListener(_onControllerChanged);
+    _key.removeListener(_onControllerChanged);
     _label.dispose();
     _target.dispose();
     _key.dispose();

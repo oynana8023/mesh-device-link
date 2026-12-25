@@ -58,4 +58,28 @@ void main() {
     expect(find.text('暂无自定义动作，在下方添加'), findsOneWidget);
     expect(repo.quickActions, isEmpty);
   });
+
+  testWidgets('填写名称与主键后保存按钮启用，点击添加落库到仓库', (tester) async {
+    final repo = buildRepo();
+    await tester.pumpWidget(
+        _app(Scaffold(body: QuickActionEditorDialog(repository: repo))));
+
+    final fields =
+        tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.length, 2);
+
+    await tester.enterText(find.byType(TextField).first, '截图');
+    await tester.enterText(find.byType(TextField).last, 's');
+    await tester.pump();
+
+    final addButton =
+        tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(addButton.onPressed, isNotNull);
+
+    await tester.tap(find.text('添加'));
+    await tester.pump();
+
+    expect(repo.quickActions.length, 1);
+    expect(repo.quickActions.first.label, '截图');
+  });
 }
