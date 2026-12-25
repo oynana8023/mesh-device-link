@@ -42,6 +42,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import java.nio.ByteBuffer
+import java.net.NetworkInterface
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -278,6 +279,13 @@ class MainActivity : FlutterActivity() {
           val enabled = call.argument<Boolean>("enabled") ?: false
           persistAutoStart(enabled)
           result.success(true)
+        }
+
+        // 采集：本机静态硬件规格快照（CPU / 内存 / 磁盘 / 网卡 / 系统）
+        "getHardwareInfo" -> try {
+          result.success(hardwareInfo())
+        } catch (e: Exception) {
+          result.error("hardware_failed", e.message, null)
         }
 
         else -> result.notImplemented()
@@ -621,6 +629,75 @@ class MainActivity : FlutterActivity() {
       "processes" to processes,
     )
   }
+
+  /// 本机静态硬件规格快照。字段口径对齐 Dart `HardwareInfo` 协议模型；
+  /// Android 侧不可得的条目（主板 SMBIOS、内存条明细、显卡显存、声卡枚举）
+  /// 保持空列表 / null，不估算或填充占位读数。
+  private fun hardwareInfo(): Map<String, Any?> {
+    val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val memoryInfo = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(memoryInfo)
+
+    val stat = StatFs(Environment.getDataDirectory().absolutePath)
+    val diskBytes = stat.blockSizeLong * stat.blockCountLong
+
+    val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
+    val coreCount = Runtime.availableProcessors()
+
+    return mapOf(
+      "cpu" to mapOf(
+        "modelName" to "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+        "physicalCores" to coreCount,
+        "logicalThreads" to coreCount,
+        "maxClockMhz" to null,
+        "architecture" to abi,
+      ),
+      "memory" to mapOf(
+        "totalBytes" to memoryInfo.totalMem,
+        "modules" to emptyList<Map<String, Any?>>(),
+      ),
+      "gpus" to emptyList<Map<String, Any?>>(),
+      "disks" to listOf(
+        mapOf(
+          "model" to "",
+          "capacityBytes" to diskBytes,
+          "interfaceType" to "",
+          "health" to "",
+        ),
+      ),
+      "networks" to hardwareNetworks(),
+      "audio" to emptyList<Map<String, Any?>>(),
+      "osCaption" to "Android ${Build.VERSION.RELEASE}",
+      "osArchitecture" to abi,
+      "kernelVersion" to System.getProperty("os.version") ?: "",
+    )
+  }
+
+  /// 枚举本机非回环网卡；缺 MAC 地址或异常的接口跳过。
+  private fun hardwareNetworks(): List<Map<String, Any?>> {
+    val result = mutableListOf<Map<String, Any?>>()
+    try {
+      val ifaces = NetworkInterface.getNetworkInterfaces()
+      while (ifaces.hasMoreElements()) {
+        val iface = ifaces.nextElement()
+        val mac = iface.hardwareAddress ?: continue
+        if (iface.isLoopback) continue
+        result.add(
+          mapOf(
+            "name" to iface.displayName,
+            "macAddress" to formatMac(mac),
+            "kind" to "unknown",
+          ),
+        )
+      }
+    } catch (_: Exception) {
+      // 枚举受系统限制时返回已收集的部分，不抛异常。
+    }
+    return result
+  }
+
+  private fun formatMac(bytes: ByteArray): String =
+    bytes.joinToString(":") { "%02X".format(it) }
 
   private fun ok(message: String) = mapOf(
     "success" to true,

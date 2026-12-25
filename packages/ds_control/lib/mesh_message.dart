@@ -20,6 +20,9 @@ class MeshMessageKind {
   static const displays = 'displays';
   static const summary = 'summary';
 
+  /// 静态硬件规格快照（CPU / 主板 / 内存 / 显卡 / 磁盘 / 网卡 / 声卡 / 系统）。
+  static const hardware = 'hardware';
+
   /// 对端目录浏览清单（只读互访）。
   static const fileList = 'fileList';
 

@@ -58,6 +58,22 @@ void main() {
     });
   });
 
+  group('容量字节格式化', () {
+    test('null / 0 / 非正数返回空串', () {
+      expect(formatBytes(null), '');
+      expect(formatBytes(0), '');
+      expect(formatBytes(-1024), '');
+    });
+
+    test('按 1024 进制换算到 B/KB/GB，保留一位小数', () {
+      expect(formatBytes(1023), '1023 B');
+      expect(formatBytes(1024), '1.0 KB');
+      expect(formatBytes(1536), '1.5 KB');
+      expect(formatBytes(1073741824), '1.0 GB');
+      expect(formatBytes(8589934592), '8.0 GB');
+    });
+  });
+
   group('回执提示文案 receiptToast', () {
     const zh = AppStringsDictionary(AppLocale.zh);
     test('成功回执返回 null', () {

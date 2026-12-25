@@ -34,6 +34,20 @@ String formatValue(double value) => value.truncateToDouble() == value
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
 
+/// 字节容量 → 可读容量（B/KB/MB/GB/TB，1024 进制）；null / 非正数返回空串。
+String formatBytes(int? bytes) {
+  if (bytes == null || bytes <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  final text = unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+  return '$text ${units[unit]}';
+}
+
 /// 运行时长（毫秒）→ 可读文案；不足 1 小时按分钟，否则按小时 + 分。
 String formatUptime(int ms, AppStringsDictionary strings) {
   final minutes = ms ~/ 60000;

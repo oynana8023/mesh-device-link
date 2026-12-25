@@ -184,6 +184,33 @@ abstract final class AppStrings {
   static const sectionAlert = '告警事件';
   static const sectionAudit = '操作记录';
 
+  // ---- 硬件信息 ----
+
+  static const sectionHardware = '硬件信息';
+  static const hwProcessor = '处理器';
+  static const hwBoard = '主板';
+  static const hwMemory = '内存';
+  static const hwGpu = '显卡';
+  static const hwDisk = '磁盘';
+  static const hwNetwork = '网络';
+  static const hwAudio = '音频';
+  static const hwSystem = '系统';
+  static const hwFieldModel = '型号';
+  static const hwFieldCores = '核心 / 线程';
+  static const hwFieldClock = '主频';
+  static const hwFieldCapacity = '容量';
+  static const hwFieldFreq = '频率';
+  static const hwFieldVram = '显存';
+  static const hwFieldDriver = '驱动';
+  static const hwFieldVendor = '厂商';
+  static const hwFieldMac = 'MAC 地址';
+  static const hwFieldKind = '类型';
+  static const hwFieldArch = '架构';
+  static const hwFieldBios = 'BIOS';
+  static const hwKindWifi = '无线网络';
+  static const hwKindEthernet = '以太网';
+  static const hwEmpty = '硬件信息待采集';
+
   // ---- 外设 / 触摸板 / 导航 ----
 
   static const fallbackName = '设备';

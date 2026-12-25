@@ -12,6 +12,7 @@
 
 #include <string>
 #include <vector>
+#include <functional>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -110,6 +111,66 @@ flutter::EncodableMap StorageStatus() {
                 static_cast<double>(total.QuadPart - avail.QuadPart) / 1e9);
   }
   return out;
+}
+
+// 从 WMI 实例读取字符串属性；缺失或类型不符返回空串，不编造。
+std::string WmiPropString(IWbemClassObject* obj, const wchar_t* prop) {
+  VARIANT var;
+  VariantInit(&var);
+  HRESULT hr = obj->Get(_bstr_t(prop), 0, &var, nullptr, nullptr);
+  std::string out;
+  if (SUCCEEDED(hr)) {
+    if (var.vt == VT_BSTR && var.bstrVal != nullptr) {
+      out = WideToUtf8(var.bstrVal);
+    } else if (var.vt == VT_I4 || var.vt == VT_UI4) {
+      out = std::to_string(var.lVal);
+    }
+  }
+  VariantClear(&var);
+  return out;
+}
+
+// 从 WMI 实例读取整数属性；缺失或类型不符返回 0。
+long long WmiPropInt(IWbemClassObject* obj, const wchar_t* prop) {
+  VARIANT var;
+  VariantInit(&var);
+  HRESULT hr = obj->Get(_bstr_t(prop), 0, &var, nullptr, nullptr);
+  long long out = 0;
+  if (SUCCEEDED(hr)) {
+    if (var.vt == VT_I4 || var.vt == VT_UI4) {
+      out = var.lVal;
+    } else if (var.vt == VT_UI8) {
+      out = static_cast<long long>(var.ullVal);
+    } else if (var.vt == VT_BSTR && var.bstrVal != nullptr) {
+      out = _wtoi(var.bstrVal);
+    }
+  }
+  VariantClear(&var);
+  return out;
+}
+
+// 执行 WQL，逐个回调实例；枚举到的实例在回调内由调用方 Release。
+void ForEachWmiInstance(
+    IWbemServices* services,
+    const wchar_t* wql,
+    const std::function<void(IWbemClassObject*)>& visit) {
+  IEnumWbemClassObject* enumerator = nullptr;
+  HRESULT hr = services->ExecQuery(
+      _bstr_t(L"WQL"), _bstr_t(wql), WBEM_FLAG_FORWARD_ONLY, nullptr,
+      &enumerator);
+  if (FAILED(hr) || enumerator == nullptr) return;
+
+  IWbemClassObject* obj = nullptr;
+  ULONG returned = 0;
+  while (enumerator->Next(WBEM_INFINITE, 1, &obj, &returned) ==
+             WBEM_S_NO_ERROR &&
+         returned > 0 && obj != nullptr) {
+    visit(obj);
+    obj->Release();
+    obj = nullptr;
+  }
+  if (obj != nullptr) obj->Release();
+  enumerator->Release();
 }
 
 // 媒体控制 APPCOMMAND 命令码（winuser.h 不导出 APPCOMMAND_* 常量，按系统值定义）。
@@ -851,6 +912,10 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(ReadBluetooth());
     return;
   }
+  if (method == "getHardwareInfo") {
+    result->Success(ReadHardwareInfo());
+    return;
+  }
   if (method == "getClipboard") {
     result->Success(ReadClipboard());
     return;
@@ -1235,6 +1300,164 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
   telemetry.emplace("processes", flutter::EncodableValue(std::move(ProcessList())));
 
   return flutter::EncodableValue(std::move(telemetry));
+}
+
+flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
+  flutter::EncodableMap out;
+
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (locator != nullptr) {
+    IWbemServices* services = nullptr;
+    hr = locator->ConnectServer(_bstr_t(L"root\\cimv2"), nullptr, nullptr,
+                                nullptr, 0, nullptr, nullptr, &services);
+    if (SUCCEEDED(hr) && services != nullptr) {
+      CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                        RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+                        nullptr, EOAC_NONE);
+
+      // CPU：桌面通常单插槽，首条实例作为本机处理器。
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_Processor",
+                         [&](IWbemClassObject* c) {
+        flutter::EncodableMap cpu;
+        cpu.emplace("modelName", WmiPropString(c, L"Name"));
+        cpu.emplace("physicalCores",
+                    static_cast<int64_t>(WmiPropInt(c, L"NumberOfCores")));
+        cpu.emplace("logicalThreads",
+                    static_cast<int64_t>(WmiPropInt(c, L"NumberOfLogicalProcessors")));
+        cpu.emplace("maxClockMhz",
+                    static_cast<int64_t>(WmiPropInt(c, L"MaxClockSpeed")));
+        cpu.emplace("architecture", WmiPropString(c, L"Architecture"));
+        out.emplace("cpu", flutter::EncodableValue(std::move(cpu)));
+      });
+
+      // 主板 / BIOS：先取 BaseBoard，再把 BIOS 版本回填到同一分组。
+      flutter::EncodableMap board;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_BaseBoard",
+                         [&](IWbemClassObject* b) {
+        board.emplace("manufacturer", WmiPropString(b, L"Manufacturer"));
+        board.emplace("product", WmiPropString(b, L"Product"));
+        board.emplace("version", WmiPropString(b, L"Version"));
+      });
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_BIOS",
+                         [&](IWbemClassObject* bios) {
+        board.emplace("biosVersion", WmiPropString(bios, L"SMBIOSBIOSVersion"));
+      });
+  if (!board.empty()) out.emplace("board", flutter::EncodableValue(std::move(board)));
+
+      // 内存条明细。
+      flutter::EncodableList modules;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_PhysicalMemory",
+                         [&](IWbemClassObject* m) {
+        flutter::EncodableMap mod;
+        mod.emplace("capacityBytes",
+                    static_cast<int64_t>(WmiPropInt(m, L"Capacity")));
+        mod.emplace("speedMhz",
+                    static_cast<int64_t>(WmiPropInt(m, L"Speed")));
+        mod.emplace("manufacturer", WmiPropString(m, L"Manufacturer"));
+        mod.emplace("partNumber", WmiPropString(m, L"PartNumber"));
+        mod.emplace("slot", WmiPropString(m, L"DeviceLocator"));
+        modules.push_back(flutter::EncodableValue(std::move(mod)));
+      });
+
+      // 内存总量：优先 WMI，缺失回落 GlobalMemoryStatusEx。
+      long long totalMem = 0;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_ComputerSystem",
+                         [&](IWbemClassObject* cs) {
+        totalMem = WmiPropInt(cs, L"TotalPhysicalMemory");
+      });
+      if (totalMem <= 0) {
+        MEMORYSTATUSEX mem{};
+        mem.dwLength = sizeof(mem);
+        if (GlobalMemoryStatusEx(&mem)) {
+          totalMem = static_cast<long long>(mem.ullTotalPhys);
+        }
+      }
+      if (totalMem > 0) {
+        flutter::EncodableMap mem;
+        mem.emplace("totalBytes", static_cast<int64_t>(totalMem));
+        mem.emplace("modules", flutter::EncodableValue(std::move(modules)));
+        out.emplace("memory", flutter::EncodableValue(std::move(mem)));
+      }
+
+      // 显卡：AdapterRAM 为 32 位字段，>4GB 存在 WMI 已知溢出，按 MB 换算留空风险由真机读数核对。
+      flutter::EncodableList gpus;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_VideoController",
+                         [&](IWbemClassObject* g) {
+        flutter::EncodableMap gpu;
+        gpu.emplace("name", WmiPropString(g, L"Name"));
+        const long long adapterBytes = WmiPropInt(g, L"AdapterRAM");
+        gpu.emplace("adapterMemoryMb",
+                    static_cast<int64_t>(adapterBytes / (1024 * 1024)));
+        gpu.emplace("driverVersion", WmiPropString(g, L"DriverVersion"));
+        gpu.emplace("vendor", WmiPropString(g, L"VideoProcessor"));
+        gpus.push_back(flutter::EncodableValue(std::move(gpu)));
+      });
+      out.emplace("gpus", flutter::EncodableValue(std::move(gpus)));
+
+      // 物理磁盘。
+      flutter::EncodableList disks;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_DiskDrive",
+                         [&](IWbemClassObject* d) {
+        flutter::EncodableMap disk;
+        disk.emplace("model", WmiPropString(d, L"Model"));
+        disk.emplace("capacityBytes",
+                    static_cast<int64_t>(WmiPropInt(d, L"Size")));
+        disk.emplace("interfaceType", WmiPropString(d, L"InterfaceType"));
+        disk.emplace("health", "");
+        disks.push_back(flutter::EncodableValue(std::move(disk)));
+      });
+      out.emplace("disks", flutter::EncodableValue(std::move(disks)));
+
+      // 网卡：按名称关键字粗分无线 / 有线，缺 MAC 的虚拟适配器跳过。
+      flutter::EncodableList networks;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_NetworkAdapter",
+                         [&](IWbemClassObject* n) {
+        const std::string mac = WmiPropString(n, L"MACAddress");
+        if (mac.empty()) return;
+        const std::string name = WmiPropString(n, L"Name");
+        std::string kind = "unknown";
+        if (name.find("Wi-Fi") != std::string::npos ||
+            name.find("Wireless") != std::string::npos ||
+            name.find("无线") != std::string::npos) {
+          kind = "wifi";
+        } else if (name.find("Ethernet") != std::string::npos ||
+                   name.find("以太网") != std::string::npos) {
+          kind = "ethernet";
+        }
+        flutter::EncodableMap net;
+        net.emplace("name", name);
+        net.emplace("macAddress", mac);
+        net.emplace("kind", kind);
+        networks.push_back(flutter::EncodableValue(std::move(net)));
+      });
+      out.emplace("networks", flutter::EncodableValue(std::move(networks)));
+
+      // 声卡。
+      flutter::EncodableList audio;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_SoundDevice",
+                         [&](IWbemClassObject* a) {
+        audio.push_back(flutter::EncodableValue(
+            flutter::EncodableMap{{"name", WmiPropString(a, L"Name")}}));
+      });
+      out.emplace("audio", flutter::EncodableValue(std::move(audio)));
+
+      // 操作系统。
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_OperatingSystem",
+                         [&](IWbemClassObject* os) {
+        out.emplace("osCaption", WmiPropString(os, L"Caption"));
+        out.emplace("osArchitecture", WmiPropString(os, L"OSArchitecture"));
+        out.emplace("kernelVersion", WmiPropString(os, L"BuildNumber"));
+      });
+
+      services->Release();
+    }
+  }
+  if (locator != nullptr) locator->Release();
+
+  return flutter::EncodableValue(std::move(out));
 }
 
 flutter::EncodableValue MeshPlatformHandler::ReadBluetooth() {

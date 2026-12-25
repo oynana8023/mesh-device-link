@@ -86,6 +86,35 @@ class AppStringsDictionary {
   String get langEn => AppStrings.langEn;
   String get sectionAudit => _isEn ? 'Activity log' : AppStrings.sectionAudit;
 
+  // ---- 硬件信息 ----
+
+  String get sectionHardware => _isEn ? 'Hardware' : AppStrings.sectionHardware;
+  String get hwProcessor => _isEn ? 'Processor' : AppStrings.hwProcessor;
+  String get hwBoard => _isEn ? 'Motherboard' : AppStrings.hwBoard;
+  String get hwMemory => _isEn ? 'Memory' : AppStrings.hwMemory;
+  String get hwGpu => _isEn ? 'Graphics' : AppStrings.hwGpu;
+  String get hwDisk => _isEn ? 'Disk' : AppStrings.hwDisk;
+  String get hwNetwork => _isEn ? 'Network' : AppStrings.hwNetwork;
+  String get hwAudio => _isEn ? 'Audio' : AppStrings.hwAudio;
+  String get hwSystem => _isEn ? 'System' : AppStrings.hwSystem;
+  String get hwFieldModel => _isEn ? 'Model' : AppStrings.hwFieldModel;
+  String get hwFieldCores =>
+      _isEn ? 'Cores / Threads' : AppStrings.hwFieldCores;
+  String get hwFieldClock => _isEn ? 'Clock' : AppStrings.hwFieldClock;
+  String get hwFieldCapacity => _isEn ? 'Capacity' : AppStrings.hwFieldCapacity;
+  String get hwFieldFreq => _isEn ? 'Speed' : AppStrings.hwFieldFreq;
+  String get hwFieldVram => _isEn ? 'VRAM' : AppStrings.hwFieldVram;
+  String get hwFieldDriver => _isEn ? 'Driver' : AppStrings.hwFieldDriver;
+  String get hwFieldVendor => _isEn ? 'Vendor' : AppStrings.hwFieldVendor;
+  String get hwFieldMac => _isEn ? 'MAC' : AppStrings.hwFieldMac;
+  String get hwFieldKind => _isEn ? 'Type' : AppStrings.hwFieldKind;
+  String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
+  String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
+  String get hwKindWifi => _isEn ? 'Wi-Fi' : AppStrings.hwKindWifi;
+  String get hwKindEthernet => _isEn ? 'Ethernet' : AppStrings.hwKindEthernet;
+  String get hwEmpty =>
+      _isEn ? 'Hardware info unavailable' : AppStrings.hwEmpty;
+
   // ---- 设置开关 ----
 
   String get settingAutoStart =>

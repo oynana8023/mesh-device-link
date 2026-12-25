@@ -104,6 +104,16 @@ class MeshRepository extends ChangeNotifier {
           handleNativeVideoFrame(Uint8List.fromList(args.cast<int>()));
         }
         return null;
+      case 'onHardwareInfo':
+        final args = call.arguments;
+        if (args is Map<String, dynamic>) {
+          try {
+            setLocalHardware(HardwareInfo.fromJson(args));
+          } catch (_) {
+            // 脏快照不覆盖既有记录，保持诚实口径。
+          }
+        }
+        return null;
       default:
         return null;
     }
@@ -130,6 +140,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机对外声明的能力边界。
   final DeviceCapability? _localCapability;
+
+  /// 本机静态硬件规格快照；原生侧车尚未上报时为 null，不伪造读数。
+  HardwareInfo? _localHardware;
 
   /// 本机对外展示名（配对邀请使用）。
   final String? _localDisplayName;
@@ -197,6 +210,15 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机对外声明的能力边界。
   DeviceCapability? get localCapability => _localCapability;
+
+  /// 本机静态硬件规格快照；未上报时为 null。
+  HardwareInfo? get localHardware => _localHardware;
+
+  /// 原生侧车回填本机硬件快照；空快照清空既有记录，不保留陈旧读数。
+  void setLocalHardware(HardwareInfo? hardware) {
+    _localHardware = hardware;
+    _notify();
+  }
 
   /// 本机设备类型；未声明时回落 unknown。
   DeviceType get localType => _localType ?? DeviceType.unknown;
@@ -567,8 +589,11 @@ class MeshRepository extends ChangeNotifier {
           session.device.channel == ChannelMode.relay) {
         return;
       }
-      final merged =
-          session.device.copyWith(permissions: old.device.permissions);
+      final merged = session.device.copyWith(
+        permissions: old.device.permissions,
+        // 增量帧未携带硬件快照时保留既有记录，避免空帧把规格清成空态。
+        hardware: session.device.hardware ?? old.device.hardware,
+      );
       // 会话状态转移受状态机约束：非法跳变保持原状态，避免界面出现矛盾态。
       final mergedStatus =
           ConnectionStateMachine.transition(old.status, session.status);
@@ -930,6 +955,25 @@ class MeshRepository extends ChangeNotifier {
       outgoing.toJson(),
       'clipboard.push',
     );
+  }
+
+  /// 启动时从原生侧车拉取本机静态硬件快照；桥未挂载、返回空或采集失败时
+  /// 保持 [localHardware] 为 null，不构造估算读数。
+  Future<void> bootstrapLocalHardware() async {
+    final bridge = _platformBridge;
+    if (bridge == null) return;
+    try {
+      final result =
+          await bridge.invokeMethod<Map<Object?, Object?>>('getHardwareInfo');
+      if (result == null) return;
+      final json = result.map((k, v) => MapEntry(k.toString(), v));
+      final hardware = HardwareInfo.fromJson(json);
+      if (!hardware.isEmpty) setLocalHardware(hardware);
+    } on MissingPluginException {
+      return;
+    } catch (_) {
+      // 脏快照不落库：保持既有记录或空态。
+    }
   }
 
   /// 经原生桥读取本机系统剪贴板文本；无文本、桥未挂载或读取失败时返回 null。
@@ -1382,6 +1426,11 @@ class MeshRepository extends ChangeNotifier {
         await _sendOutbound(pid, MeshMessageKind.capability,
             capability.toJson(), 'capability.push');
       }
+      final hardware = _localHardware;
+      if (hardware != null) {
+        await _sendOutbound(
+            pid, MeshMessageKind.hardware, hardware.toJson(), 'hardware.push');
+      }
     }
   }
 
@@ -1653,6 +1702,8 @@ class MeshRepository extends ChangeNotifier {
         _handleDisplays(from, payload);
       case MeshMessageKind.summary:
         _handleSummary(from, payload);
+      case MeshMessageKind.hardware:
+        _handleHardware(from, payload);
       case MeshMessageKind.fileList:
         _handleFileList(from, payload);
       case MeshMessageKind.fileTransfer:
@@ -1925,6 +1976,33 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     replaceSummary(from, summary);
+  }
+
+  /// 对端静态硬件快照：校验查看权限后回填到对端设备视图，其余会话状态保留。
+  void _handleHardware(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.hardware)) {
+      return;
+    }
+    HardwareInfo hardware;
+    try {
+      hardware = HardwareInfo.fromJson(payload);
+    } catch (_) {
+      return;
+    }
+    // 解码后无任何可读字段（脏帧 / 空帧）视为无效，不覆盖既有快照。
+    if (hardware.isEmpty) return;
+    final index = _peers.indexWhere((p) => p.device.deviceId == from);
+    if (index < 0) return;
+    final old = _peers[index];
+    _peers[index] = PeerSession(
+      device: old.device.copyWith(hardware: hardware),
+      capability: old.capability,
+      status: old.status,
+      peripheral: old.peripheral,
+      lastHeartbeatAt: old.lastHeartbeatAt,
+    );
+    _notify();
   }
 
   /// 对端目录浏览清单：校验 fileRead 权限后回填本地目录清单。

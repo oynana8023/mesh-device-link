@@ -5,6 +5,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
+import 'hardware_spec_card.dart';
 import 'page_common.dart';
 import 'shared_widgets.dart';
 import 'quick_action_dialog.dart';
@@ -121,6 +122,14 @@ class OverviewPage extends StatelessWidget {
                   ))
               .toList(),
         ),
+      SectionHeader(title: strings.sectionHardware),
+      HardwareSpecCard(
+        hardware: activeId == repository.localDeviceId
+            ? repository.localHardware
+            : peer?.device.hardware,
+        strings: strings,
+      ),
+      const SizedBox(height: 12),
       SectionHeader(title: strings.sectionTrend),
       _TrendSection(repository: repository, peerId: peerId),
       SectionHeader(title: strings.sectionMedia),

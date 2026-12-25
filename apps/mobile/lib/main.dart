@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:ds_app/ds_app.dart';
@@ -140,6 +142,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     if (!widget.startServices) return;
+    unawaited(_repo.bootstrapLocalHardware());
     _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();
     // 同网段自动发现，无需手动填写 IP。

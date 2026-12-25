@@ -85,6 +85,17 @@ void main() {
       expect(zh.cmdInvalidArg('x'), '参数无效：x');
       expect(en.cmdFail('x'), 'Operation failed: x');
       expect(zh.cmdFail('x'), '操作失败：x');
+
+      expect(en.sectionHardware, 'Hardware');
+      expect(zh.sectionHardware, '硬件信息');
+      expect(en.hwProcessor, 'Processor');
+      expect(zh.hwProcessor, '处理器');
+      expect(en.hwFieldModel, 'Model');
+      expect(zh.hwFieldModel, '型号');
+      expect(en.hwKindWifi, 'Wi-Fi');
+      expect(zh.hwKindWifi, '无线网络');
+      expect(en.hwEmpty, 'Hardware info unavailable');
+      expect(zh.hwEmpty, '硬件信息待采集');
     });
   });
 
