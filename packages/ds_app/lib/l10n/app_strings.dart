@@ -208,6 +208,8 @@ abstract final class AppStrings {
   static const hwFieldKind = '类型';
   static const hwFieldArch = '架构';
   static const hwFieldBios = 'BIOS';
+  static const hwFieldHealth = '健康';
+  static const hwFieldKernel = '内核版本';
   static const hwFieldResolution = '分辨率';
   static const hwKindWifi = '无线网络';
   static const hwKindEthernet = '以太网';

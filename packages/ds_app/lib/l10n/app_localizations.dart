@@ -111,6 +111,8 @@ class AppStringsDictionary {
   String get hwFieldKind => _isEn ? 'Type' : AppStrings.hwFieldKind;
   String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
   String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
+  String get hwFieldHealth => _isEn ? 'Health' : AppStrings.hwFieldHealth;
+  String get hwFieldKernel => _isEn ? 'Kernel' : AppStrings.hwFieldKernel;
   String get hwFieldResolution =>
       _isEn ? 'Resolution' : AppStrings.hwFieldResolution;
   String get hwKindWifi => _isEn ? 'Wi-Fi' : AppStrings.hwKindWifi;

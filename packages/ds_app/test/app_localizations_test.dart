@@ -98,6 +98,10 @@ void main() {
       expect(zh.hwMonitor, '显示器');
       expect(en.hwFieldResolution, 'Resolution');
       expect(zh.hwFieldResolution, '分辨率');
+      expect(en.hwFieldHealth, 'Health');
+      expect(zh.hwFieldHealth, '健康');
+      expect(en.hwFieldKernel, 'Kernel');
+      expect(zh.hwFieldKernel, '内核版本');
       expect(en.primaryTag, 'Primary');
       expect(zh.primaryTag, '主屏');
       expect(en.hwEmpty, 'Hardware info unavailable');

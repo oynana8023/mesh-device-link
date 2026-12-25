@@ -114,7 +114,7 @@ class HardwareSpecCard extends StatelessWidget {
                 _InfoRow(
                     label: strings.hwFieldCapacity,
                     value: formatBytes(d.capacityBytes)),
-                _InfoRow(label: strings.hwFieldVendor, value: d.health),
+                _InfoRow(label: strings.hwFieldHealth, value: d.health),
               ]),
         ],
       ));
@@ -175,7 +175,7 @@ class HardwareSpecCard extends StatelessWidget {
     final osRows = [
       _InfoRow(label: strings.hwFieldModel, value: hw.osCaption),
       _InfoRow(label: strings.hwFieldArch, value: hw.osArchitecture),
-      _InfoRow(label: strings.hwFieldDriver, value: hw.kernelVersion),
+      _InfoRow(label: strings.hwFieldKernel, value: hw.kernelVersion),
     ];
     groups.add(_group(context, strings.hwSystem, rows: osRows));
 
