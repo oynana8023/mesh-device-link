@@ -194,6 +194,7 @@ abstract final class AppStrings {
   static const hwDisk = '磁盘';
   static const hwNetwork = '网络';
   static const hwAudio = '音频';
+  static const hwMonitor = '显示器';
   static const hwSystem = '系统';
   static const hwFieldModel = '型号';
   static const hwFieldCores = '核心 / 线程';
@@ -207,8 +208,10 @@ abstract final class AppStrings {
   static const hwFieldKind = '类型';
   static const hwFieldArch = '架构';
   static const hwFieldBios = 'BIOS';
+  static const hwFieldResolution = '分辨率';
   static const hwKindWifi = '无线网络';
   static const hwKindEthernet = '以太网';
+  static const primaryTag = '主屏';
   static const hwEmpty = '硬件信息待采集';
 
   // ---- 外设 / 触摸板 / 导航 ----

@@ -273,6 +273,48 @@ class AudioAdapterSpec {
       AudioAdapterSpec(name: asStringOrEmpty(json['name']));
 }
 
+/// 显示器规格（整机快照里的屏幕枚举，对照图吧工具箱“显示器”一项）。
+class MonitorSpec {
+  /// EDID 产品名 / 型号，如 `H15F8[SKG1502]`；未知为空串。
+  final String modelName;
+
+  /// 设备名 / 备注，取不到型号时作为兜底显示。
+  final String name;
+
+  /// 当前分辨率宽（像素）；未知为 0。
+  final int widthPx;
+
+  /// 当前分辨率高（像素）；未知为 0。
+  final int heightPx;
+
+  /// 是否为主显示器。
+  final bool primary;
+
+  const MonitorSpec({
+    this.modelName = '',
+    this.name = '',
+    this.widthPx = 0,
+    this.heightPx = 0,
+    this.primary = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'modelName': modelName,
+        'name': name,
+        'widthPx': widthPx,
+        'heightPx': heightPx,
+        'primary': primary,
+      };
+
+  factory MonitorSpec.fromJson(Map<String, dynamic> json) => MonitorSpec(
+        modelName: asStringOrEmpty(json['modelName']),
+        name: asStringOrEmpty(json['name']),
+        widthPx: asNonNegativeInt(json['widthPx'], 0),
+        heightPx: asNonNegativeInt(json['heightPx'], 0),
+        primary: asBoolOr(json['primary'], false),
+      );
+}
+
 /// 静态硬件信息快照。
 ///
 /// 各部分采集不到时为 null；列表默认空。整个快照无任何可读信息时
@@ -285,6 +327,7 @@ class HardwareInfo {
   final List<DiskSpec> disks;
   final List<NetworkAdapterSpec> networks;
   final List<AudioAdapterSpec> audio;
+  final List<MonitorSpec> monitors;
 
   /// 操作系统名称，如 `Windows 10 Pro for Workstations 22H2 64 位`。
   final String osCaption;
@@ -303,6 +346,7 @@ class HardwareInfo {
     this.disks = const [],
     this.networks = const [],
     this.audio = const [],
+    this.monitors = const [],
     this.osCaption = '',
     this.osArchitecture = '',
     this.kernelVersion = '',
@@ -317,6 +361,7 @@ class HardwareInfo {
       disks.isEmpty &&
       networks.isEmpty &&
       audio.isEmpty &&
+      monitors.isEmpty &&
       osCaption.isEmpty &&
       osArchitecture.isEmpty &&
       kernelVersion.isEmpty;
@@ -329,6 +374,7 @@ class HardwareInfo {
         'disks': disks.map((d) => d.toJson()).toList(),
         'networks': networks.map((n) => n.toJson()).toList(),
         'audio': audio.map((a) => a.toJson()).toList(),
+        'monitors': monitors.map((m) => m.toJson()).toList(),
         'osCaption': osCaption,
         'osArchitecture': osArchitecture,
         'kernelVersion': kernelVersion,
@@ -359,6 +405,10 @@ class HardwareInfo {
         audio: decodeList(
           json['audio'],
           (e) => AudioAdapterSpec.fromJson(e.cast<String, dynamic>()),
+        ),
+        monitors: decodeList(
+          json['monitors'],
+          (e) => MonitorSpec.fromJson(e.cast<String, dynamic>()),
         ),
         osCaption: asStringOrEmpty(json['osCaption']),
         osArchitecture: asStringOrEmpty(json['osArchitecture']),

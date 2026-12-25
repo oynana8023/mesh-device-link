@@ -96,6 +96,7 @@ class AppStringsDictionary {
   String get hwDisk => _isEn ? 'Disk' : AppStrings.hwDisk;
   String get hwNetwork => _isEn ? 'Network' : AppStrings.hwNetwork;
   String get hwAudio => _isEn ? 'Audio' : AppStrings.hwAudio;
+  String get hwMonitor => _isEn ? 'Display' : AppStrings.hwMonitor;
   String get hwSystem => _isEn ? 'System' : AppStrings.hwSystem;
   String get hwFieldModel => _isEn ? 'Model' : AppStrings.hwFieldModel;
   String get hwFieldCores =>
@@ -110,10 +111,13 @@ class AppStringsDictionary {
   String get hwFieldKind => _isEn ? 'Type' : AppStrings.hwFieldKind;
   String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
   String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
+  String get hwFieldResolution =>
+      _isEn ? 'Resolution' : AppStrings.hwFieldResolution;
   String get hwKindWifi => _isEn ? 'Wi-Fi' : AppStrings.hwKindWifi;
   String get hwKindEthernet => _isEn ? 'Ethernet' : AppStrings.hwKindEthernet;
   String get hwEmpty =>
       _isEn ? 'Hardware info unavailable' : AppStrings.hwEmpty;
+  String get primaryTag => _isEn ? 'Primary' : AppStrings.primaryTag;
 
   // ---- 设置开关 ----
 

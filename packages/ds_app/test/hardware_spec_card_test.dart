@@ -49,6 +49,15 @@ void main() {
               kind: 'wifi'),
         ],
         audio: const [AudioAdapterSpec(name: 'HD Audio Device')],
+        monitors: const [
+          MonitorSpec(
+            modelName: 'H15F8[SKG1502]',
+            name: '默认显示器',
+            widthPx: 1920,
+            heightPx: 1080,
+            primary: true,
+          ),
+        ],
         osCaption: 'Windows 10 Pro',
         osArchitecture: '64-bit',
         kernelVersion: '19045',
@@ -87,6 +96,8 @@ void main() {
     expect(find.text('Flash War S500 Pro · NVMe'), findsOneWidget);
     expect(find.text('476.9 GB'), findsOneWidget);
     expect(find.text('WiFi USB Adapter · 无线网络'), findsOneWidget);
+    expect(find.text('H15F8[SKG1502] · 默认显示器 · 主屏'), findsOneWidget);
+    expect(find.text('1920 × 1080'), findsOneWidget);
     expect(find.text('Windows 10 Pro'), findsOneWidget);
   });
 }

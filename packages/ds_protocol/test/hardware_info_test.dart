@@ -54,6 +54,15 @@ void main() {
           ),
         ],
         audio: [AudioAdapterSpec(name: 'High Definition Audio Device')],
+        monitors: const [
+          MonitorSpec(
+            modelName: 'H15F8[SKG1502]',
+            name: '默认显示器',
+            widthPx: 1920,
+            heightPx: 1080,
+            primary: true,
+          ),
+        ],
         osCaption: 'Windows 10 Pro for Workstations 22H2 64 位',
         osArchitecture: '64-bit',
         kernelVersion: '19045.2965',
@@ -70,6 +79,9 @@ void main() {
       expect(restored.disks.single.model, 'Flash War S500 Pro');
       expect(restored.networks.single.kind, 'wifi');
       expect(restored.audio.single.name, 'High Definition Audio Device');
+      expect(restored.monitors.single.modelName, 'H15F8[SKG1502]');
+      expect(restored.monitors.single.widthPx, 1920);
+      expect(restored.monitors.single.primary, true);
       expect(restored.osCaption, hw.osCaption);
       expect(restored.kernelVersion, '19045.2965');
     });
@@ -84,6 +96,7 @@ void main() {
       expect(hw.disks, isEmpty);
       expect(hw.networks, isEmpty);
       expect(hw.audio, isEmpty);
+      expect(hw.monitors, isEmpty);
       expect(hw.osCaption, '');
     });
 
@@ -101,6 +114,7 @@ void main() {
           {'name': 'ETH', 'kind': ''},
         ],
         'audio': 42,
+        'monitors': 'not-a-list',
         'osCaption': 999,
       });
 
@@ -111,6 +125,7 @@ void main() {
       expect(hw.networks.single.kind, 'unknown');
       expect(hw.networks.single.name, 'ETH');
       expect(hw.audio, isEmpty);
+      expect(hw.monitors, isEmpty);
     });
 
     test('子模型脏值兜底：未知数值回落 null，空字符串回落空串', () {

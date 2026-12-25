@@ -643,6 +643,7 @@ class MainActivity : FlutterActivity() {
 
     val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
     val coreCount = java.lang.Runtime.getRuntime().availableProcessors()
+    val dm = resources.displayMetrics
 
     return mapOf(
       "cpu" to mapOf(
@@ -667,6 +668,15 @@ class MainActivity : FlutterActivity() {
       ),
       "networks" to hardwareNetworks(),
       "audio" to emptyList<Map<String, Any?>>(),
+      "monitors" to listOf(
+        mapOf(
+          "modelName" to "",
+          "name" to "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+          "widthPx" to dm.widthPixels,
+          "heightPx" to dm.heightPixels,
+          "primary" to true,
+        ),
+      ),
       "osCaption" to "Android ${Build.VERSION.RELEASE}",
       "osArchitecture" to abi,
       "kernelVersion" to (System.getProperty("os.version") ?: ""),

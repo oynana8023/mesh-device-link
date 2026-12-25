@@ -26,6 +26,8 @@ void main() {
       expect(metricIcon('battery.temperature'), Icons.thermostat);
       expect(metricIcon('gpu.temperature'), Icons.thermostat);
       expect(metricIcon('network.rx'), Icons.wifi);
+      expect(metricIcon('cpu.voltage'), Icons.electrical_services);
+      expect(metricIcon('cpu.power'), Icons.bolt);
       expect(metricIcon('power.state'), Icons.bolt);
       expect(metricIcon('unknown.key'), Icons.insights);
     });

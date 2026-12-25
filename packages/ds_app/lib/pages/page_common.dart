@@ -8,6 +8,12 @@ import '../l10n/app_localizations.dart';
 /// 指标键 → 图标（概览指标卡 / 趋势曲线共用）。
 IconData metricIcon(String key) {
   if (key.contains('temperature')) return Icons.thermostat;
+  if (key.contains('voltage')) return Icons.electrical_services;
+  if (key.contains('power') ||
+      key.contains('watt') ||
+      key.contains('consumption')) {
+    return Icons.bolt;
+  }
   if (key.startsWith('cpu')) return Icons.memory;
   if (key.startsWith('gpu')) return Icons.graphic_eq;
   if (key.startsWith('memory')) return Icons.storage;

@@ -1444,6 +1444,23 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
       });
       out.emplace("audio", flutter::EncodableValue(std::move(audio)));
 
+      // 显示器：Win32_DesktopMonitor 在部分 Win10/11 上不回填 EDID 型号，
+      // 取不到的字段留空，不臆造型号或分辨率。
+      flutter::EncodableList monitors;
+      ForEachWmiInstance(services, L"SELECT * FROM Win32_DesktopMonitor",
+                         [&](IWbemClassObject* m) {
+        flutter::EncodableMap mon;
+        mon.emplace("modelName", WmiPropString(m, L"MonitorManufacturer"));
+        mon.emplace("name", WmiPropString(m, L"Name"));
+        mon.emplace("widthPx",
+                    static_cast<int64_t>(WmiPropInt(m, L"ScreenWidth")));
+        mon.emplace("heightPx",
+                    static_cast<int64_t>(WmiPropInt(m, L"ScreenHeight")));
+        mon.emplace("primary", false);
+        monitors.push_back(flutter::EncodableValue(std::move(mon)));
+      });
+      out.emplace("monitors", flutter::EncodableValue(std::move(monitors)));
+
       // 操作系统。
       ForEachWmiInstance(services, L"SELECT * FROM Win32_OperatingSystem",
                          [&](IWbemClassObject* os) {

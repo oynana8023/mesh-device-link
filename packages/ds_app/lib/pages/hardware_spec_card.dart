@@ -147,6 +147,31 @@ class HardwareSpecCard extends StatelessWidget {
       ));
     }
 
+    if (hw.monitors.isNotEmpty) {
+      groups.add(_group(
+        context,
+        strings.hwMonitor,
+        rows: [
+          ...hw.monitors.expand((m) => [
+                _InfoRow(
+                  label: strings.hwFieldModel,
+                  value: [
+                    m.modelName,
+                    m.name,
+                    if (m.primary) strings.primaryTag,
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                ),
+                _InfoRow(
+                  label: strings.hwFieldResolution,
+                  value: m.widthPx > 0 && m.heightPx > 0
+                      ? '${m.widthPx} × ${m.heightPx}'
+                      : '',
+                ),
+              ]),
+        ],
+      ));
+    }
+
     final osRows = [
       _InfoRow(label: strings.hwFieldModel, value: hw.osCaption),
       _InfoRow(label: strings.hwFieldArch, value: hw.osArchitecture),

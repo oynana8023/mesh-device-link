@@ -94,6 +94,12 @@ void main() {
       expect(zh.hwFieldModel, '型号');
       expect(en.hwKindWifi, 'Wi-Fi');
       expect(zh.hwKindWifi, '无线网络');
+      expect(en.hwMonitor, 'Display');
+      expect(zh.hwMonitor, '显示器');
+      expect(en.hwFieldResolution, 'Resolution');
+      expect(zh.hwFieldResolution, '分辨率');
+      expect(en.primaryTag, 'Primary');
+      expect(zh.primaryTag, '主屏');
       expect(en.hwEmpty, 'Hardware info unavailable');
       expect(zh.hwEmpty, '硬件信息待采集');
     });
