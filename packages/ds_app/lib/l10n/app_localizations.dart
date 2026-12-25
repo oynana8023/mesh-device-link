@@ -409,6 +409,16 @@ class AppStringsDictionary {
   String get cmdNonInputRejected => _isEn
       ? 'Non-input commands cannot be sent via touchback'
       : AppStrings.cmdNonInputRejected;
+  String get cmdDenied => _isEn
+      ? 'Permission denied: control authorization not granted yet'
+      : AppStrings.cmdDenied;
+  String get cmdUnsupported => _isEn
+      ? 'This operation is not supported on the current platform'
+      : AppStrings.cmdUnsupported;
+  String cmdInvalidArg(String detail) =>
+      _isEn ? 'Invalid argument: $detail' : AppStrings.cmdInvalidArg(detail);
+  String cmdFail(String detail) =>
+      _isEn ? 'Operation failed: $detail' : AppStrings.cmdFail(detail);
 
   // ---- 仓库层：卸载 / 外设 ----
 

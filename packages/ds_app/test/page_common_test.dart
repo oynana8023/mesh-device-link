@@ -57,4 +57,33 @@ void main() {
       expect(formatUptime(135 * 60000, zh), '运行 2 小时 15 分');
     });
   });
+
+  group('回执提示文案 receiptToast', () {
+    const zh = AppStringsDictionary(AppLocale.zh);
+    test('成功回执返回 null', () {
+      expect(receiptToast(zh, CommandReceipt.ok()), isNull);
+    });
+
+    test('错误码映射到对应字典文案，细节透传', () {
+      expect(receiptToast(zh, CommandReceipt.failed(CommandError.timeout)),
+          '回执超时（10 秒），对端可能无响应');
+      expect(receiptToast(zh, CommandReceipt.failed(CommandError.denied)),
+          '权限不足：尚未获得对应控制授权');
+      expect(receiptToast(zh, CommandReceipt.failed(CommandError.unsupported)),
+          '当前平台不支持该操作');
+      expect(
+          receiptToast(zh, CommandReceipt.failed(CommandError.invalidArg, 'x')),
+          '参数无效：x');
+      expect(receiptToast(zh, CommandReceipt.failed(CommandError.failed, 'x')),
+          '操作失败：x');
+    });
+
+    test('无细节回落通用失败文案，未知错误码同样回落', () {
+      expect(
+          receiptToast(zh, CommandReceipt.failed(CommandError.failed)), '操作失败');
+      expect(receiptToast(zh, CommandReceipt.failed('unknown-code')), '操作失败');
+      expect(receiptToast(zh, CommandReceipt.failed(CommandError.invalidArg)),
+          '操作失败');
+    });
+  });
 }

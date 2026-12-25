@@ -1,11 +1,11 @@
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
-import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import 'l10n/app_localizations.dart';
 import 'mesh_repository.dart';
+import 'pages/page_common.dart';
 
 /// 手机触摸板模式：横屏下触控区占满整屏，媒体条为顶部浮层，
 /// 快捷键 / 自定义动作收进可展开的右侧抽屉浮层，默认收起不遮挡触控区；
@@ -292,7 +292,8 @@ class _MediaBar extends StatelessWidget {
     if (pid == null || !canRun(command)) return;
     final receipt = await repository.sendCommand(pid, command, args);
     if (!context.mounted) return;
-    final message = receiptMessage(receipt);
+    final strings = AppLocalizations.of(context).strings;
+    final message = receiptToast(strings, receipt);
     if (message != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -342,7 +343,8 @@ class _QuickPanel extends StatelessWidget {
     if (pid == null || !canRun(command)) return;
     final receipt = await repository.sendCommand(pid, command, args);
     if (!context.mounted) return;
-    final message = receiptMessage(receipt);
+    final strings = AppLocalizations.of(context).strings;
+    final message = receiptToast(strings, receipt);
     if (message != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));

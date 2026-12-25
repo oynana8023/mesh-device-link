@@ -141,6 +141,10 @@ abstract final class AppStrings {
   static const cmdNativeUnimplemented = '原生侧未实现该命令';
   static const cmdTimeout = '回执超时（10 秒），对端可能无响应';
   static const cmdNonInputRejected = '非输入类命令不可经触摸回传下发';
+  static const cmdDenied = '权限不足：尚未获得对应控制授权';
+  static const cmdUnsupported = '当前平台不支持该操作';
+  static String cmdInvalidArg(String detail) => '参数无效：$detail';
+  static String cmdFail(String detail) => '操作失败：$detail';
 
   // ---- 卸载 / 外设 ----
 

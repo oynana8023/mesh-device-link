@@ -71,6 +71,20 @@ void main() {
       expect(zh.userStoppedStream, '用户停止串流');
       expect(en.mediaChannelFailed('boom'), 'Media channel setup failed: boom');
       expect(zh.mediaChannelFailed('boom'), '媒体通道建立失败：boom');
+
+      expect(
+          en.cmdTimeout, 'Receipt timed out (10s), peer may be unresponsive');
+      expect(zh.cmdTimeout, '回执超时（10 秒），对端可能无响应');
+      expect(en.cmdDenied,
+          'Permission denied: control authorization not granted yet');
+      expect(zh.cmdDenied, '权限不足：尚未获得对应控制授权');
+      expect(en.cmdUnsupported,
+          'This operation is not supported on the current platform');
+      expect(zh.cmdUnsupported, '当前平台不支持该操作');
+      expect(en.cmdInvalidArg('x'), 'Invalid argument: x');
+      expect(zh.cmdInvalidArg('x'), '参数无效：x');
+      expect(en.cmdFail('x'), 'Operation failed: x');
+      expect(zh.cmdFail('x'), '操作失败：x');
     });
   });
 

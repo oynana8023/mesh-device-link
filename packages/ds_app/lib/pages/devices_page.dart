@@ -432,7 +432,7 @@ class _PeerReceiptLine extends StatelessWidget {
     final color = r.success ? DSTheme.success : DSTheme.danger;
     final text = r.success
         ? (r.message?.isNotEmpty == true ? r.message! : strings.receiptSuccess)
-        : (receiptMessage(r) ?? strings.receiptFail);
+        : (receiptToast(strings, r) ?? strings.receiptFail);
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),

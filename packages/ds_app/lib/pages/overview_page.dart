@@ -298,16 +298,13 @@ class OverviewPage extends StatelessWidget {
     if (peerId == null) return;
     final receipt = await repository.sendCommand(peerId, command, args);
     if (!context.mounted) return;
-    final message = _receiptMessage(receipt);
+    final strings = AppLocalizations.of(context).strings;
+    final message = receiptToast(strings, receipt);
     if (message != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     }
   }
-
-  /// 回执 → 可读提示文案；成功返回 null（不弹提示）。
-  static String? _receiptMessage(CommandReceipt receipt) =>
-      receiptMessage(receipt);
 }
 
 /// 外设复用分区：喇叭 / 麦克风 / 摄像头 / 收音机 / 副屏扩展。

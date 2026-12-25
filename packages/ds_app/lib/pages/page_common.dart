@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
+import 'package:ds_control/ds_control.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
@@ -48,3 +49,28 @@ IconData typeIcon(DeviceType type) => switch (type) {
       DeviceType.android => Icons.smartphone_outlined,
       DeviceType.unknown => Icons.devices_outlined,
     };
+
+/// 回执 → 可读提示文案：按错误码走本地字典；成功返回 null（不弹提示）。
+///
+/// 固定前缀在 app 层翻译，原始 `message` 作为参数细节透传；control 层
+/// 不再产出面向用户的中文前缀。
+String? receiptToast(AppStringsDictionary strings, CommandReceipt receipt) {
+  if (receipt.success) return null;
+  final code = receipt.errorCode ?? '';
+  final detail = receipt.message ?? '';
+  switch (code) {
+    case CommandError.timeout:
+      return strings.cmdTimeout;
+    case CommandError.denied:
+      return strings.cmdDenied;
+    case CommandError.unsupported:
+      return strings.cmdUnsupported;
+    case CommandError.invalidArg:
+      return detail.isEmpty
+          ? strings.receiptFail
+          : strings.cmdInvalidArg(detail);
+    case CommandError.failed:
+    default:
+      return detail.isEmpty ? strings.receiptFail : strings.cmdFail(detail);
+  }
+}

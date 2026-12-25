@@ -123,6 +123,7 @@
 - **C-gap-4（测试）**：C-gap-2 对应通道/桥接断言已补；C-gap-1 视频 sink 停止释放路径仍无断言，待原生补停止方法后补齐。
 - **C-gap-5（编辑器表单联动，P3 · 已修复）**：`QuickActionEditorDialog` 三个 `TextEditingController` 已在 `initState` 接 `addListener` → `setState`（`mounted` 守卫），`dispose` 前移除监听并释放控制器；输入后父级实时重建，保存按钮启用/禁用态随表单有效性刷新。已补"填写名称+主键 → 按钮启用 → 点击落库到仓库"的 widget 交互断言。
 - **C-gap-6（日志级别按关键字分流，P3）**：`_onLanDiscoveryLog` 目前按中文关键字（失败/异常/错误）判定是否入审计错误条目；英文回执文本或原生回传非中文文案时会漏判为错误。待发现日志改为结构化状态码/级别字段后，再替换关键字匹配；当前不影响链路功能，仅审计分级可能遗漏。
+- **C-gap-7（control 层错误细节文案未本地化，P3）**：回执 toast 的**固定前缀**已上移到 ds_app 字典（`receiptToast` 按错误码映射 cmdTimeout/cmdDenied/cmdUnsupported/cmdInvalidArg/cmdFail，中英字典齐全），app 层四处调用点（概览/设备/触摸板两处）不再引用 control 的 `receiptMessage`。残留：① control `command_dispatcher` 的参数校验拒绝串（`_validateArgs` 返回的"音量需在 0–100 之间"等）与 denied 串仍为中文，经 `receipt.message` / 审计 `summary` 透传到 toast 细节后缀与审计条目；② control `receiptMessage` 函数（五码中文前缀）已无 app 调用，仅 control 测试引用，保留作向后兼容。彻底收口需把校验/拒绝原因也改为错误码枚举、文案全部上移 app 字典（架构级错误码与文案分离改造），云端不影响链路功能。`adaptive_quality`/codec/channel 等内部诊断 reason、ArgumentError、异常 message 仅入日志/调试，不上屏，暂不本地化。
 
 **原生侧未通（阻塞待真机/Windows）**：MediaProjection/Desktop Duplication 真实采集帧循环、双端解码渲染到 Surface/纹理、视频编码（H.264/H.265）、原生渲染轨道释放；Camera2 采集骨架已接通（裸帧上行，画面/布局/编码待真机验收）。
 
