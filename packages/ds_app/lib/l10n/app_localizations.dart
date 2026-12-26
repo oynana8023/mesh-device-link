@@ -110,6 +110,8 @@ class AppStringsDictionary {
   String get hwFieldMac => _isEn ? 'MAC' : AppStrings.hwFieldMac;
   String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
   String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
+  String get hwFieldVersion => _isEn ? 'Version' : AppStrings.hwFieldVersion;
+  String get hwFieldSlot => _isEn ? 'Slot' : AppStrings.hwFieldSlot;
   String get hwFieldHealth => _isEn ? 'Health' : AppStrings.hwFieldHealth;
   String get hwFieldKernel => _isEn ? 'Kernel' : AppStrings.hwFieldKernel;
   String get hwFieldResolution =>

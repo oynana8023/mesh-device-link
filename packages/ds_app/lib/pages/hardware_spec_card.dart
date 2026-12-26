@@ -51,6 +51,7 @@ class HardwareSpecCard extends StatelessWidget {
         rows: [
           _InfoRow(label: strings.hwFieldVendor, value: board.manufacturer),
           _InfoRow(label: strings.hwFieldModel, value: board.product),
+          _InfoRow(label: strings.hwFieldVersion, value: board.version),
           _InfoRow(label: strings.hwFieldBios, value: board.biosVersion),
         ],
       ));
@@ -65,14 +66,22 @@ class HardwareSpecCard extends StatelessWidget {
           _InfoRow(
               label: strings.hwFieldCapacity,
               value: formatBytes(memory.totalBytes)),
-          ...memory.modules.map((m) => _InfoRow(
-                label: strings.hwFieldFreq,
-                value: [
-                  formatBytes(m.capacityBytes),
-                  m.speedMhz != null ? '${m.speedMhz} MHz' : '',
-                  if (m.partNumber.isNotEmpty) m.partNumber,
-                ].where((s) => s.isNotEmpty).join(' · '),
-              )),
+          ...memory.modules.expand((m) => [
+                _InfoRow(
+                  label: strings.hwFieldVendor,
+                  value: [m.manufacturer, m.partNumber]
+                      .where((s) => s.isNotEmpty)
+                      .join(' · '),
+                ),
+                _InfoRow(
+                  label: strings.hwFieldFreq,
+                  value: [
+                    formatBytes(m.capacityBytes),
+                    m.speedMhz != null ? '${m.speedMhz} MHz' : '',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                ),
+                _InfoRow(label: strings.hwFieldSlot, value: m.slot),
+              ]),
         ],
       ));
     }

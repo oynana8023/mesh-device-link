@@ -18,6 +18,7 @@ void main() {
         board: const BoardSpec(
           manufacturer: 'Intel',
           product: 'B85',
+          version: '1.0',
           biosVersion: 'H15F8',
         ),
         memory: const MemorySpec(
@@ -91,6 +92,10 @@ void main() {
     expect(find.text('4 / 8'), findsOneWidget);
     expect(find.text('3.50 GHz'), findsOneWidget);
     expect(find.text('16.0 GB'), findsOneWidget);
+    expect(find.text('Kingston · KHX1600'), findsOneWidget);
+    expect(find.text('8.0 GB · 1333 MHz'), findsOneWidget);
+    expect(find.text('DIMM 0'), findsOneWidget);
+    expect(find.text('1.0'), findsOneWidget);
     expect(find.text('Radeon RX 580 · AMD'), findsOneWidget);
     expect(find.text('8.0 GB'), findsOneWidget);
     expect(find.text('Flash War S500 Pro · NVMe'), findsOneWidget);

@@ -207,6 +207,8 @@ abstract final class AppStrings {
   static const hwFieldMac = 'MAC 地址';
   static const hwFieldArch = '架构';
   static const hwFieldBios = 'BIOS';
+  static const hwFieldVersion = '版本';
+  static const hwFieldSlot = '插槽';
   static const hwFieldHealth = '健康';
   static const hwFieldKernel = '内核版本';
   static const hwFieldResolution = '分辨率';
