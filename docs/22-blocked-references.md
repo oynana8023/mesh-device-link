@@ -201,7 +201,7 @@
 **落地边界（云端口径）**
 - 已在库：`HardwareInfo` 协议模型（CPU/主板/内存/显卡/磁盘/网卡/声卡/显示器/系统分组，脏 JSON 兜底解码），`PeerDevice.hardware` 快照透出，协议层往返与脏数据单测；`hardware` 信令帧贯穿仓库入站 / 增量保留 / 周期上报，概览硬件卡片渲染。
 - 原生骨架已落（待真机编译验收）：Android `MainActivity.kt` 与 Windows `mesh_platform_handler.cpp` 各实现 `getHardwareInfo` 处理器，按上表 WMI / 系统服务采集并映射成 `HardwareInfo.toJson()` 同结构；采集不到的字段保持 null / 空串，禁止估算或占位。云端 Linux 无 MSVC / Android SDK 工具链，双端原生代码未经本机编译，由 CI `build-android` / `build-desktop` 兜底编译，真机读数验收。
-- 传感器受限边界：温度（仅 `root\wmi` 的 `MSAcpi_ThermalZoneTemperature` 且常需管理员）、电压、风扇转速、整机功耗在标准 WMI 与 Android 框架下均不可得；AIDA64 / 图吧工具箱这些读数依赖 OpenHardwareMonitor / LibreHardwareMonitor 一类内核态驱动。本项目不引入第三方内核驱动，此类读数保持空、不上报伪造值；遥测沿用通用 `TelemetryMetric` key-value，概览图标已为 voltage / power 预留归类，待后续真机或授权驱动落地后直接出指标卡。
+- 传感器受限边界：温度（含核心级 / PCH / VRM / 主板分区，仅 `root\wmi` 的 `MSAcpi_ThermalZoneTemperature` 且常需管理员）、电压、电流、风扇转速、整机功耗在标准 WMI 与 Android 框架下均不可得；AIDA64 / 图吧工具箱这些读数依赖 OpenHardwareMonitor / LibreHardwareMonitor 一类内核态驱动。本项目不引入第三方内核驱动，此类读数保持空、不上报伪造值；遥测沿用通用 `TelemetryMetric` key-value，概览图标已为 voltage / power 预留归类，待后续真机或授权驱动落地后直接出指标卡。
 - 真机待核对：Android GL 型号 / 内存条明细 / 声卡枚举、Windows 显卡显存 32 位溢出、网卡链路类型关键字归类、磁盘 SMART 健康状态、Win32_DesktopMonitor EDID 回填情况。
 
 ## 6. 云端已收口 vs 真机/原生阻塞边界

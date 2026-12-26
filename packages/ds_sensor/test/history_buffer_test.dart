@@ -69,4 +69,31 @@ void main() {
     expect(series.points.length, 1);
     expect(series.values, [4]);
   });
+
+  test('series 透传 label 与 unit 元数据', () {
+    final buffer = TelemetryHistoryBuffer();
+    buffer.addMetrics([const TelemetryMetric(key: 'cpu', value: 10)], 1);
+    final series = buffer.series('cpu', label: 'CPU 占用', unit: '%');
+    expect(series.label, 'CPU 占用');
+    expect(series.unit, '%');
+  });
+
+  test('单次快照多指标各自入缓冲，互不串列', () {
+    final buffer = TelemetryHistoryBuffer();
+    buffer.addMetrics(const [
+      TelemetryMetric(key: 'cpu', value: 10),
+      TelemetryMetric(key: 'mem', value: 40),
+      TelemetryMetric(key: 'gpu', value: 30),
+    ], 1);
+    expect(buffer.seriesFor(const ['cpu', 'mem', 'gpu']).map((s) => s.key),
+        ['cpu', 'mem', 'gpu']);
+    expect(buffer.series('cpu').values, [10]);
+  });
+
+  test('seriesFor 空入参返回空序列', () {
+    final buffer = TelemetryHistoryBuffer();
+    expect(buffer.seriesFor(const []), isEmpty);
+    buffer.addMetrics([const TelemetryMetric(key: 'cpu', value: 1)], 1);
+    expect(buffer.seriesFor(const []), isEmpty);
+  });
 }
