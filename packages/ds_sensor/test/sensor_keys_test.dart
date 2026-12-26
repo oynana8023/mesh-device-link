@@ -11,6 +11,15 @@ void main() {
       expect(key.category, SensorCategory.cpu);
     });
 
+    test('电流键与电压 / 功耗同属 system 分类，单位为 A', () {
+      final current = SensorKey.byKey('system.current');
+      expect(current, isNotNull);
+      expect(current!.unit, 'A');
+      expect(current.category, SensorCategory.system);
+      expect(
+          SensorKey.byKey('system.voltage')!.category, SensorCategory.system);
+    });
+
     test('byKey 未登记键返回 null', () {
       expect(SensorKey.byKey('not.registered'), isNull);
       expect(SensorKey.byKey(''), isNull);

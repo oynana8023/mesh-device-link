@@ -77,6 +77,8 @@ class SensorKey {
       SensorKey._('fan.duty', '风扇占空比', '%', SensorCategory.system);
   static const systemVoltage =
       SensorKey._('system.voltage', '电压', 'V', SensorCategory.system);
+  static const systemCurrent =
+      SensorKey._('system.current', '电流', 'A', SensorCategory.system);
   static const storageIoRead =
       SensorKey._('storage.ioRead', '磁盘读', 'KB/s', SensorCategory.storage);
   static const storageIoWrite =
@@ -105,6 +107,7 @@ class SensorKey {
     fanDuty,
     powerDraw,
     systemVoltage,
+    systemCurrent,
     displayBrightness,
     networkUp,
     networkDown,
