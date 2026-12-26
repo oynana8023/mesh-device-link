@@ -20,6 +20,16 @@ void main() {
           SensorKey.byKey('system.voltage')!.category, SensorCategory.system);
     });
 
+    test('CPU/GPU 功耗与内存温度键单位与分类登记正确', () {
+      expect(SensorKey.byKey('cpu.power')!.unit, 'W');
+      expect(SensorKey.byKey('cpu.power')!.category, SensorCategory.cpu);
+      expect(SensorKey.byKey('gpu.power')!.unit, 'W');
+      expect(SensorKey.byKey('gpu.power')!.category, SensorCategory.gpu);
+      expect(SensorKey.byKey('memory.temperature')!.unit, '°C');
+      expect(SensorKey.byKey('memory.temperature')!.category,
+          SensorCategory.memory);
+    });
+
     test('byKey 未登记键返回 null', () {
       expect(SensorKey.byKey('not.registered'), isNull);
       expect(SensorKey.byKey(''), isNull);

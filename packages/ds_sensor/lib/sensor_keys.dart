@@ -27,18 +27,24 @@ class SensorKey {
       SensorKey._('cpu.temperature', 'CPU 温度', '°C', SensorCategory.cpu);
   static const cpuFrequency =
       SensorKey._('cpu.frequency', 'CPU 频率', 'MHz', SensorCategory.cpu);
+  static const cpuPower =
+      SensorKey._('cpu.power', 'CPU 封装功耗', 'W', SensorCategory.cpu);
   static const gpuUsage =
       SensorKey._('gpu.usage', 'GPU 占用', '%', SensorCategory.gpu);
   static const gpuTemperature =
       SensorKey._('gpu.temperature', 'GPU 温度', '°C', SensorCategory.gpu);
   static const gpuMemory =
       SensorKey._('gpu.memory', '显存占用', 'MB', SensorCategory.gpu);
+  static const gpuPower =
+      SensorKey._('gpu.power', 'GPU 功耗', 'W', SensorCategory.gpu);
   static const memoryUsed =
       SensorKey._('memory.used', '已用内存', 'MB', SensorCategory.memory);
   static const memoryAvailable =
       SensorKey._('memory.available', '可用内存', 'MB', SensorCategory.memory);
   static const memoryCached =
       SensorKey._('memory.cached', '缓存内存', 'MB', SensorCategory.memory);
+  static const memoryTemperature =
+      SensorKey._('memory.temperature', '内存温度', '°C', SensorCategory.memory);
   static const storageUsed =
       SensorKey._('storage.used', '已用存储', 'GB', SensorCategory.storage);
   static const storageTotal =
@@ -89,12 +95,15 @@ class SensorKey {
     cpuUsage,
     cpuTemperature,
     cpuFrequency,
+    cpuPower,
     gpuUsage,
     gpuTemperature,
     gpuMemory,
+    gpuPower,
     memoryUsed,
     memoryAvailable,
     memoryCached,
+    memoryTemperature,
     storageUsed,
     storageTotal,
     storageHealth,
