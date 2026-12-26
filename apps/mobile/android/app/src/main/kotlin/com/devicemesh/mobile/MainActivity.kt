@@ -288,6 +288,31 @@ class MainActivity : FlutterActivity() {
           result.error("hardware_failed", e.message, null)
         }
 
+        // 诊断：原生环境补充信息（机型 / 厂商 / 系统版本），供诊断快照回填
+        "getDiagnosticEnv" -> result.success(
+          mapOf(
+            "platform" to "android",
+            "manufacturer" to Build.MANUFACTURER,
+            "model" to Build.MODEL,
+            "device" to Build.DEVICE,
+            "product" to Build.PRODUCT,
+            "osVersion" to Build.VERSION.RELEASE,
+            "sdkInt" to Build.VERSION.SDK_INT,
+          )
+        )
+
+        // 诊断：把诊断日志文本落到应用私有目录，回传文件绝对路径；
+        // 失败回 error，Dart 侧接住并以可复制文本兜底。
+        "exportDiagnosticLog" -> try {
+          val text = call.argument<String>("text") ?: ""
+          val dir = File(filesDir, "diagnostics").apply { mkdirs() }
+          val file = File(dir, "diagnostic-${System.currentTimeMillis()}.txt")
+          file.writeText(text, Charsets.UTF_8)
+          result.success(file.absolutePath)
+        } catch (e: Exception) {
+          result.error("diagnostic_export_failed", e.message, null)
+        }
+
         else -> result.notImplemented()
       }
     }

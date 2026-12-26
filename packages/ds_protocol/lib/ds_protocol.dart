@@ -12,6 +12,7 @@ export 'command.dart';
 export 'connection_diagnostics.dart';
 export 'device_info.dart';
 export 'dir_listing.dart';
+export 'diagnostic_snapshot.dart';
 export 'display_info.dart';
 export 'enum_decode.dart';
 export 'file_entry.dart';

@@ -916,6 +916,26 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(ReadHardwareInfo());
     return;
   }
+  if (method == "getDiagnosticEnv") {
+    result->Success(ReadDiagnosticEnv());
+    return;
+  }
+  if (method == "exportDiagnosticLog") {
+    std::string text;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("text"));
+      if (it != args->end()) {
+        if (const auto* s = std::get_if<std::string>(&it->second)) text = *s;
+      }
+    }
+    std::string path;
+    if (ExportDiagnosticLog(text, path)) {
+      result->Success(flutter::EncodableValue(path));
+    } else {
+      result->Success(flutter::EncodableValue());
+    }
+    return;
+  }
   if (method == "getClipboard") {
     result->Success(ReadClipboard());
     return;
@@ -1259,6 +1279,53 @@ void MeshPlatformHandler::HandleMethodCall(
   }
 
   result->NotImplemented();
+}
+
+flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
+  flutter::EncodableMap out;
+  out.emplace("platform", flutter::EncodableValue("windows"));
+
+  OSVERSIONINFOEXW os{};
+  os.dwOSVersionInfoSize = sizeof(os);
+  if (GetVersionExW(reinterpret_cast<OSVERSIONINFOW*>(&os))) {
+    out.emplace("majorVersion", static_cast<int64_t>(os.dwMajorVersion));
+    out.emplace("minorVersion", static_cast<int64_t>(os.dwMinorVersion));
+    out.emplace("buildNumber", static_cast<int64_t>(os.dwBuildNumber));
+    if (os.szCSDVersion[0] != L'\0') {
+      out.emplace("osVersion", WideToUtf8(os.szCSDVersion));
+    }
+  }
+
+  SYSTEM_INFO system_info{};
+  GetSystemInfo(&system_info);
+  out.emplace("processorArchitecture",
+              static_cast<int64_t>(system_info.wProcessorArchitecture));
+
+  return flutter::EncodableValue(std::move(out));
+}
+
+bool MeshPlatformHandler::ExportDiagnosticLog(const std::string& text,
+                                              std::string& out_path) {
+  WCHAR temp_dir[MAX_PATH]{};
+  if (GetTempPathW(MAX_PATH, temp_dir) == 0) return false;
+
+  WCHAR full[MAX_PATH]{};
+  swprintf_s(full, MAX_PATH, L"%sdiagnostic-%lld.txt", temp_dir,
+             static_cast<long long>(GetTickCount64()));
+
+  HANDLE file = CreateFileW(full, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return false;
+
+  const DWORD size = static_cast<DWORD>(text.size());
+  DWORD written = 0;
+  BOOL ok = WriteFile(file, size == 0 ? "" : text.data(), size, &written,
+                       nullptr);
+  CloseHandle(file);
+  if (!ok || written != size) return false;
+
+  out_path = WideToUtf8(full);
+  return true;
 }
 
 flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {

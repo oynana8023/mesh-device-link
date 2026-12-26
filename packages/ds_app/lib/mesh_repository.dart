@@ -980,6 +980,43 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 经原生桥读取本机系统环境信息（OS 版本 / 机型 / 原生错误缓冲等）；
+  /// 桥未挂载、方法未落地或读取失败时返回 null，不构造估算环境。
+  /// 诊断日志导出时调用，作为快照 [DiagnosticSnapshot.nativeEnv] 来源。
+  Future<Map<String, dynamic>?> readDiagnosticEnv() async {
+    final bridge = _platformBridge;
+    if (bridge == null) return null;
+    try {
+      final result =
+          await bridge.invokeMethod<Map<Object?, Object?>>('getDiagnosticEnv');
+      if (result == null) return null;
+      return result.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 经原生桥把诊断日志文本落盘 / 调起分享；返回原生给出的保存路径，
+  /// 未落地或失败时返回 null，UI 仍以可复制文本作为兜底。
+  Future<String?> exportDiagnosticLog(String text) async {
+    final bridge = _platformBridge;
+    if (bridge == null) return null;
+    try {
+      final result = await bridge.invokeMethod<String>(
+        'exportDiagnosticLog',
+        <String, Object?>{'text': text},
+      );
+      if (result == null || result.isEmpty) return null;
+      return result;
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 经原生桥读取本机系统剪贴板文本；无文本、桥未挂载或读取失败时返回 null。
   Future<String?> readLocalClipboardText() async {
     final bridge = _platformBridge;

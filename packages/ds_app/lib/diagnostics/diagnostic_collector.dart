@@ -1,0 +1,61 @@
+import 'package:ds_protocol/ds_protocol.dart';
+
+import '../mesh_repository.dart';
+
+/// 从仓库各子域聚合当前状态，组装一份可导出的 [DiagnosticSnapshot]。
+///
+/// 只读取仓储已有的内存快照与序列化结果，不发起新的控制 / 采集请求；
+/// 原生侧车环境信息经仓库桥接方法读取，未落地时保持空态。
+class DiagnosticCollector {
+  final MeshRepository repository;
+
+  const DiagnosticCollector(this.repository);
+
+  Future<DiagnosticSnapshot> collect() async {
+    final repo = repository;
+
+    // 中继密钥属敏感项，诊断日志只标记是否配置，不回传明文。
+    final settingsJson = Map<String, dynamic>.of(repo.settings.toJson());
+    settingsJson.remove('relayToken');
+    settingsJson['relayTokenConfigured'] = repo.settings.relayToken.isNotEmpty;
+
+    final local = <String, dynamic>{
+      'deviceId': repo.localDeviceId,
+      'displayName': repo.localDisplayName,
+      'type': repo.localType.name,
+      'platform': repo.platform.name,
+      'linkStatus': repo.linkStatus.name,
+      if (repo.linkError != null) 'linkError': repo.linkError,
+      if (repo.lanStatus != null) 'lanStatus': repo.lanStatus,
+      'lanAddresses': List<String>.of(repo.localLanAddresses),
+      if (repo.lanBroadcastError != null)
+        'lanBroadcastError': repo.lanBroadcastError,
+      if (repo.lanMulticastError != null)
+        'lanMulticastError': repo.lanMulticastError,
+      'networkPermissionGranted': repo.localNetworkPermissionGranted,
+      if (repo.localCapability != null)
+        'capability': repo.localCapability!.toJson(),
+      if (repo.localHardware != null) 'hardware': repo.localHardware!.toJson(),
+    };
+
+    final nativeEnv = await repo.readDiagnosticEnv();
+
+    return DiagnosticSnapshot(
+      capturedAt: DateTime.now().millisecondsSinceEpoch,
+      platform: repo.platform.name,
+      local: local,
+      peers: repo.peers.map((p) => p.toJson()).toList(),
+      pendingPairings: repo.pendingPairings.map((p) => p.toJson()).toList(),
+      alerts: repo.alerts.map((e) => e.toJson()).toList(),
+      audits: repo.audits.map((e) => e.toJson()).toList(),
+      transfers: repo.transfers.map((t) => t.toJson()).toList(),
+      notifications: repo.notifications.map((n) => n.toJson()).toList(),
+      clipboard: repo.clipboard.map((c) => c.toJson()).toList(),
+      quickActions: repo.quickActions.map((a) => a.toJson()).toList(),
+      peripheralSessions:
+          repo.peripheralSessions.map((s) => s.toJson()).toList(),
+      settings: settingsJson,
+      nativeEnv: nativeEnv,
+    );
+  }
+}

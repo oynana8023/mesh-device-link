@@ -40,6 +40,17 @@ abstract final class AppStrings {
   static const uninstallUnavailable = '卸载暂不可用';
   static const uninstallConfirmButton = '确认卸载';
 
+  // ---- 诊断日志导出 ----
+
+  static const diagExportTitle = '导出诊断日志';
+  static const diagExportSubtitle = '汇总本机状态、对端会话与错误记录，复制后可回传给开发者排查';
+  static const diagExportButton = '导出';
+  static const diagExportDialogTitle = '诊断日志';
+  static const diagExportCopy = '复制';
+  static const diagExportCopied = '已复制诊断日志';
+  static const diagExportSaved = '已保存到本机';
+  static const diagExportSaveFallback = '原生落盘暂不可用，可在下方长按选择复制文本';
+
   // ---- 中继 / 信令 ----
 
   static const relayTitle = '中继 / 信令服务';

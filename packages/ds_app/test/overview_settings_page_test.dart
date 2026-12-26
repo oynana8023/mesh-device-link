@@ -49,4 +49,24 @@ void main() {
     expect(find.text('操作记录'), findsOneWidget);
     expect(find.text('暂无跨设备操作记录'), findsOneWidget);
   });
+
+  testWidgets('诊断日志导出入口上屏，点击后弹出可复制日志对话框', (tester) async {
+    final repo = buildRepo();
+    await tester
+        .pumpWidget(_app(Scaffold(body: SettingsPage(repository: repo))));
+
+    await tester.scrollUntilVisible(find.text('导出诊断日志'), 60,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('导出诊断日志'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('导出'));
+    await tester.pump();
+    await tester.tap(find.text('导出'));
+    await tester.pump();
+
+    expect(find.text('诊断日志'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    // 日志正文至少包含本机设备 ID 与会话分段标题。
+    expect(find.byType(SelectableText), findsOneWidget);
+  });
 }

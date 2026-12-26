@@ -15,6 +15,7 @@ export 'pages/relay_url_field.dart';
 export 'pages/pairing_dialog.dart';
 export 'pages/quick_action_dialog.dart';
 export 'mesh_repository.dart';
+export 'diagnostics/diagnostic_collector.dart';
 export 'error_reporting.dart';
 export 'secret_store.dart';
 export 'settings_store.dart';

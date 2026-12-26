@@ -53,6 +53,11 @@ class MeshPlatformHandler {
   flutter::EncodableValue ReadBluetooth();
   flutter::EncodableValue ReadHardwareInfo();
 
+  // 诊断：原生环境补充信息（系统版本 / 处理器架构），供诊断快照回填。
+  flutter::EncodableValue ReadDiagnosticEnv();
+  // 诊断：把日志文本写到临时目录，回传窄串路径；失败返回 false。
+  bool ExportDiagnosticLog(const std::string& text, std::string& out_path);
+
   // 写/删 HKCU Run 自启动注册表项；失败回填 message 并返回 false。
   bool SetAutoStart(bool enabled, std::string& message);
 

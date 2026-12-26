@@ -1,6 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
+import 'package:ds_protocol/ds_protocol.dart';
 
+import '../diagnostics/diagnostic_collector.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'shared_widgets.dart';
@@ -125,6 +128,34 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        GlassPanel(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, color: DSTheme.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(strings.diagExportTitle,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                      strings.diagExportSubtitle,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () => _exportDiagnostics(context),
+                child: Text(strings.diagExportButton),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
           EmptyHint(text: strings.emptyAudit)
@@ -172,6 +203,54 @@ class SettingsPage extends StatelessWidget {
             child: Text(strings.uninstallConfirmButton),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 汇总本机 / 对端 / 错误记录为诊断日志：优先尝试原生落盘或分享，
+  /// 未落地时弹窗给出可复制文本，便于用户回传开发者排查。
+  Future<void> _exportDiagnostics(BuildContext context) async {
+    final strings = AppLocalizations.of(context).strings;
+    final snapshot = await DiagnosticCollector(repository).collect();
+    final text = diagnosticSnapshotToText(snapshot);
+    if (!context.mounted) return;
+
+    final savedPath = await repository.exportDiagnosticLog(text);
+    if (!context.mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(strings.diagExportDialogTitle),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            text,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(strings.diagExportCopied)),
+              );
+            },
+            child: Text(strings.diagExportCopy),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(strings.cancel),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(savedPath != null
+            ? strings.diagExportSaved
+            : strings.diagExportSaveFallback),
       ),
     );
   }

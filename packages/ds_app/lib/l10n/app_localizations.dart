@@ -159,6 +159,25 @@ class AppStringsDictionary {
   String get uninstallConfirmButton =>
       _isEn ? 'Confirm uninstall' : AppStrings.uninstallConfirmButton;
 
+  // ---- 诊断日志导出 ----
+
+  String get diagExportTitle =>
+      _isEn ? 'Export diagnostic log' : AppStrings.diagExportTitle;
+  String get diagExportSubtitle => _isEn
+      ? 'Collects local status, peer sessions and error records; copy and send back for troubleshooting'
+      : AppStrings.diagExportSubtitle;
+  String get diagExportButton => _isEn ? 'Export' : AppStrings.diagExportButton;
+  String get diagExportDialogTitle =>
+      _isEn ? 'Diagnostic log' : AppStrings.diagExportDialogTitle;
+  String get diagExportCopy => _isEn ? 'Copy' : AppStrings.diagExportCopy;
+  String get diagExportCopied =>
+      _isEn ? 'Diagnostic log copied' : AppStrings.diagExportCopied;
+  String get diagExportSaved =>
+      _isEn ? 'Saved to this device' : AppStrings.diagExportSaved;
+  String get diagExportSaveFallback => _isEn
+      ? 'Native saving is unavailable; copy the text below by long-pressing'
+      : AppStrings.diagExportSaveFallback;
+
   // ---- 审计回落 / 空态 ----
 
   String get unknownDevice =>
