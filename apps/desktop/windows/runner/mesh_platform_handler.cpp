@@ -7,6 +7,7 @@
 #include <wbemidl.h>
 #include <comdef.h>
 #include <oleauto.h>
+#include <winternl.h>
 #include <physicalmonitorenumerationapi.h>
 #include <lowlevelmonitorconfigurationapi.h>
 
@@ -1285,9 +1286,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
   flutter::EncodableMap out;
   out.emplace("platform", flutter::EncodableValue("windows"));
 
-  OSVERSIONINFOEXW os{};
+  OSVERSIONINFOW os{};
   os.dwOSVersionInfoSize = sizeof(os);
-  if (GetVersionExW(reinterpret_cast<OSVERSIONINFOW*>(&os))) {
+  if (RtlGetVersion(&os) == 0 /* STATUS_SUCCESS */) {
     out.emplace("majorVersion", static_cast<int64_t>(os.dwMajorVersion));
     out.emplace("minorVersion", static_cast<int64_t>(os.dwMinorVersion));
     out.emplace("buildNumber", static_cast<int64_t>(os.dwBuildNumber));
