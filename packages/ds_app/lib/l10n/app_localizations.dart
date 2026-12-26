@@ -108,7 +108,6 @@ class AppStringsDictionary {
   String get hwFieldDriver => _isEn ? 'Driver' : AppStrings.hwFieldDriver;
   String get hwFieldVendor => _isEn ? 'Vendor' : AppStrings.hwFieldVendor;
   String get hwFieldMac => _isEn ? 'MAC' : AppStrings.hwFieldMac;
-  String get hwFieldKind => _isEn ? 'Type' : AppStrings.hwFieldKind;
   String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
   String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
   String get hwFieldHealth => _isEn ? 'Health' : AppStrings.hwFieldHealth;

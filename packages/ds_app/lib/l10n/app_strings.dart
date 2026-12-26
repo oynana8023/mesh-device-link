@@ -205,7 +205,6 @@ abstract final class AppStrings {
   static const hwFieldDriver = '驱动';
   static const hwFieldVendor = '厂商';
   static const hwFieldMac = 'MAC 地址';
-  static const hwFieldKind = '类型';
   static const hwFieldArch = '架构';
   static const hwFieldBios = 'BIOS';
   static const hwFieldHealth = '健康';
