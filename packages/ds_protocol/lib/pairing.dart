@@ -65,7 +65,8 @@ class PairingRequest {
           asStringOrNull(json['deviceType']),
           DeviceType.unknown,
         ),
-        createdAt: asNonNegativeInt(json['createdAt'], 0),
+        // 兼容旧拼写 `createAt`（老插件 / 桌面端历史互通）；toJson 仍写 `createdAt`。
+        createdAt: asNonNegativeInt(json['createdAt'] ?? json['createAt'], 0),
         status: decodeEnum(
           PairingStatus.values,
           asStringOrNull(json['status']),

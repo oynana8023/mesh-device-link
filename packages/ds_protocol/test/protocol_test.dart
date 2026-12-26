@@ -1062,6 +1062,19 @@ void main() {
       });
       expect(pairing.createdAt, 0);
 
+      // 旧拼写 `createAt` 别名兼容：老端 / 桌面端历史互通仍可解码。
+      final legacyPairing = PairingRequest.fromJson(<String, dynamic>{
+        'createAt': 1700000000123,
+      });
+      expect(legacyPairing.createdAt, 1700000000123);
+
+      // 新旧键同时存在时以 `createdAt` 为准。
+      final bothPairing = PairingRequest.fromJson(<String, dynamic>{
+        'createdAt': 111,
+        'createAt': 222,
+      });
+      expect(bothPairing.createdAt, 111);
+
       final dirtyPairing = PairingRequest.fromJson(<String, dynamic>{
         'requestId': 1,
         'peerId': ['x'],
