@@ -5,6 +5,15 @@ import 'app_theme.dart';
 import 'glass_panel.dart';
 import 'l10n/ui_localizations.dart';
 
+/// 毫秒时长格式化为 `m:ss`；null / 非正返回空串，展示层据此跳过。
+String formatMediaMs(int? ms) {
+  if (ms == null || ms <= 0) return '';
+  final totalSeconds = ms ~/ 1000;
+  final minutes = totalSeconds ~/ 60;
+  final seconds = totalSeconds % 60;
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
 /// 媒体控制条：曲目信息 + 上一首 / 播放暂停 / 下一首 / 静音。
 ///
 /// 回调由应用层接到控制通道；无媒体会话时展示占位。
@@ -34,6 +43,10 @@ class MediaControlBar extends StatelessWidget {
     final strings = UiLocalizations.maybeOf(context)?.strings ??
         const UiStringsDictionary(UiLocale.zh);
     final playing = state?.playing ?? false;
+    final elapsed = [
+      formatMediaMs(state?.positionMs),
+      formatMediaMs(state?.durationMs),
+    ].where((s) => s.isNotEmpty).join(' / ');
 
     return GlassPanel(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -57,6 +70,12 @@ class MediaControlBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (elapsed.isNotEmpty)
+                  Text(
+                    elapsed,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.textSecondary),
+                  ),
               ],
             ),
           ),

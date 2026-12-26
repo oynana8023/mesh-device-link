@@ -417,6 +417,8 @@ void main() {
       hasNext: true,
       hasPrevious: true,
       muted: false,
+      positionMs: 65000,
+      durationMs: 220000,
     );
 
     // busy 态主按钮转进度；非主按钮回调仍可触发。
@@ -428,6 +430,7 @@ void main() {
       onMute: () => mute++,
     )));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('1:05 / 3:40'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.skip_previous));
     await tester.tap(find.byIcon(Icons.skip_next));
     await tester.tap(find.byIcon(Icons.volume_up));
