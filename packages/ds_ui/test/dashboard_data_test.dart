@@ -46,16 +46,19 @@ void main() {
         kind: 'audio',
         connected: true,
         batteryPercent: 80,
+        address: 'A8:11:22:33:44:55',
       );
       expect(b.name, '耳机');
       expect(b.kind, 'audio');
       expect(b.connected, isTrue);
       expect(b.batteryPercent, 80);
+      expect(b.address, 'A8:11:22:33:44:55');
 
       const off = BluetoothData(name: '鼠标');
       expect(off.connected, isFalse);
       expect(off.kind, isNull);
       expect(off.batteryPercent, isNull);
+      expect(off.address, isNull);
     });
   });
 

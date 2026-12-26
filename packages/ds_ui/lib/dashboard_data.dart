@@ -53,10 +53,14 @@ class BluetoothData {
   final bool connected;
   final int? batteryPercent;
 
+  /// 设备地址（MAC）；取不到为空串 / null，展示层跳过。
+  final String? address;
+
   const BluetoothData({
     required this.name,
     this.kind,
     this.connected = false,
     this.batteryPercent,
+    this.address,
   });
 }

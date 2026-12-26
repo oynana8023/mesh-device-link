@@ -63,6 +63,7 @@ class OverviewPage extends StatelessWidget {
               kind: strings.bluetoothKindLabel(b.kind),
               connected: b.connected,
               batteryPercent: b.batteryPercent,
+              address: b.address,
             ))
         .toList();
     final displays = repository.displaysOf(activeId);
@@ -487,6 +488,10 @@ class _BluetoothRow extends StatelessWidget {
                 Text(device.name, style: theme.textTheme.titleMedium),
                 Text(device.kind ?? strings.kindOther,
                     style: theme.textTheme.labelSmall),
+                if ((device.address ?? '').isNotEmpty)
+                  Text(device.address!,
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: DSTheme.textSecondary)),
               ],
             ),
           ),
