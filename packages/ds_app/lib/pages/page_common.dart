@@ -70,6 +70,30 @@ IconData typeIcon(DeviceType type) => switch (type) {
       DeviceType.unknown => Icons.devices_outlined,
     };
 
+/// 局域网发现日志是否应入审计错误条目：中英双语、大小写无关关键字匹配。
+///
+/// 仅作分级缓解：发现层日志尚未改成结构化状态码；后续改为结构化级别后
+/// 应替换关键字匹配。英文异常原文（如 `Operation not permitted`、
+/// `SocketException: ...`）会随诊断文案透传，故英文错误关键字一并纳入。
+bool isDiscoveryErrorLog(String message) {
+  if (message.isEmpty) return false;
+  const zh = ['失败', '异常', '错误', '拒绝', '超时', '不可达'];
+  const en = [
+    'fail',
+    'error',
+    'exception',
+    'refused',
+    'denied',
+    'unreachable',
+    'timeout',
+    'not permitted',
+    'eperm',
+    'unavailable',
+  ];
+  final lower = message.toLowerCase();
+  return zh.any(message.contains) || en.any(lower.contains);
+}
+
 /// 回执 → 可读提示文案：按错误码走本地字典；成功返回 null（不弹提示）。
 ///
 /// 固定前缀在 app 层翻译，原始 `message` 作为参数细节透传；control 层

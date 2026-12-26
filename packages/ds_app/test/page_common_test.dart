@@ -104,4 +104,27 @@ void main() {
           '操作失败');
     });
   });
+
+  group('发现日志错误分级', () {
+    test('中文错误关键字命中', () {
+      expect(isDiscoveryErrorLog('绑定 UDP 端口 37021 失败：...'), isTrue);
+      expect(isDiscoveryErrorLog('发现监听异常：...'), isTrue);
+      expect(isDiscoveryErrorLog('宣告发送失败（192.168.1.1）'), isTrue);
+    });
+
+    test('英文错误关键字大小写无关命中', () {
+      expect(isDiscoveryErrorLog('Operation not permitted'), isTrue);
+      expect(
+          isDiscoveryErrorLog('SocketException: Connection refused'), isTrue);
+      expect(isDiscoveryErrorLog('TIMEOUT waiting for peer'), isTrue);
+      expect(isDiscoveryErrorLog('FAILED to bind UDP socket'), isTrue);
+      expect(isDiscoveryErrorLog('EPERM errno = 1'), isTrue);
+    });
+
+    test('常规运行日志与空串不误判为错误', () {
+      expect(isDiscoveryErrorLog(''), isFalse);
+      expect(isDiscoveryErrorLog('局域网发现已启动（UDP 37021）'), isFalse);
+      expect(isDiscoveryErrorLog('已配置组播兜底发送 239.255.255.250'), isFalse);
+    });
+  });
 }

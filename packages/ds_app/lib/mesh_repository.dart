@@ -12,6 +12,7 @@ import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
 
 import 'error_reporting.dart';
 import 'error_reporting/error_reporter.dart';
+import 'pages/page_common.dart';
 import 'audit/audit_log.dart';
 import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
@@ -1623,10 +1624,7 @@ class MeshRepository extends ChangeNotifier {
   /// 发现链路日志出口：错误 / 异常入审计，常规运行状态仅更新可观测状态，避免审计刷屏。
   void _onLanDiscoveryLog(String message) {
     _setLanStatus(message);
-    final isError = message.contains('失败') ||
-        message.contains('异常') ||
-        message.contains('错误');
-    if (!isError) return;
+    if (!isDiscoveryErrorLog(message)) return;
     addAudit(AuditEntry(
       timestamp: DateTime.now().millisecondsSinceEpoch,
       actorDeviceId: localDeviceId,
