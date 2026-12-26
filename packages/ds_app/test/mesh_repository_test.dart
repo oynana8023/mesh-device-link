@@ -2509,6 +2509,28 @@ void main() {
     expect(speaker.closed, true);
   });
 
+  test('视频 sink 会话停止时预留 stopVideoRender，原生未实现不伪造', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final messenger = _RecordingMessenger();
+    final bridge = MethodChannel(
+        'com.devicemesh/control', const StandardMethodCodec(), messenger);
+    final repo = MeshRepository(
+        localDeviceId: 'local', channel: control, platformBridge: bridge);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    await repo.stopPeripheral();
+
+    expect(repo.peripheralSession, isNull);
+    expect(messenger.calls, contains('stopVideoRender'));
+    repo.dispose();
+  });
+
   test('链路离线断线进入重连，恢复后回到在线并归零计数', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);
@@ -3649,6 +3671,29 @@ class _FakeMessenger implements BinaryMessenger {
 
   @override
   Future<ByteData?>? send(String channel, ByteData? message) async => null;
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) {}
+}
+
+/// 记录 Dart → 原生 invokeMethod 方法名的 BinaryMessenger 假实现；
+/// 每条调用回成功信封，避免 MissingPluginException 干扰停止路径断言。
+class _RecordingMessenger implements BinaryMessenger {
+  final List<String> calls = <String>[];
+
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    PlatformMessageResponseCallback? callback,
+  ) async {}
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) async {
+    final call = const StandardMethodCodec().decodeMethodCall(message);
+    calls.add(call.method);
+    return const StandardMethodCodec().encodeSuccessEnvelope(true);
+  }
 
   @override
   void setMessageHandler(String channel, MessageHandler? handler) {}
