@@ -519,6 +519,17 @@ void main() {
     expect(find.byIcon(Icons.layers), findsOneWidget);
   });
 
+  testWidgets('ProcessTile PID 与包名并存时并列展示', (tester) async {
+    await tester.pumpWidget(wrap(ProcessTile(
+      name: '服务',
+      pid: 1234,
+      packageName: 'com.svc',
+      cpuPercent: 2.0,
+      memoryMb: 16,
+    )));
+    expect(find.text('PID 1234 · com.svc'), findsOneWidget);
+  });
+
   testWidgets('TrendChart 样本不足显示占位，等值样本不除零崩溃', (tester) async {
     await tester.pumpWidget(wrap(const TrendChart(values: [5.0])));
     expect(find.text('暂无足够数据'), findsOneWidget);

@@ -25,6 +25,10 @@ class ProcessTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = foreground ? DSTheme.primary : DSTheme.textSecondary;
+    final subtitle = <String>[
+      if (pid != null) 'PID $pid',
+      if (packageName != null && packageName!.isNotEmpty) packageName!,
+    ].join(' · ');
 
     return GlassPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -54,7 +58,7 @@ class ProcessTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
                 Text(
-                  pid != null ? 'PID $pid' : (packageName ?? ''),
+                  subtitle,
                   style: theme.textTheme.labelSmall,
                   overflow: TextOverflow.ellipsis,
                 ),
