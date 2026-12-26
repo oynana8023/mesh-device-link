@@ -75,6 +75,23 @@ void main() {
     expect(find.textContaining('device-internal-id'), findsNothing);
   });
 
+  testWidgets('AlertTile 有读数时在副标题追加触发值', (tester) async {
+    const event = AlertEvent(
+      timestamp: 1700000000000,
+      deviceId: 'device-internal-id',
+      key: 'cpu.usage',
+      level: AlertLevel.critical,
+      message: '占用偏高',
+      value: 87.5,
+    );
+    await tester.pumpWidget(wrap(const AlertTile(
+      event: event,
+      sourceLabel: '测试机',
+    )));
+
+    expect(find.textContaining('87.5'), findsOneWidget);
+  });
+
   testWidgets('DisplayTile 展示主屏标记、分辨率与亮度', (tester) async {
     await tester.pumpWidget(
       wrap(const DisplayTile(

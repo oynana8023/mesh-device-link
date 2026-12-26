@@ -27,12 +27,22 @@ class AlertTile extends StatelessWidget {
     return '${dt.month}/${dt.day} $h:$m';
   }
 
+  String _formatValue(double? v) {
+    if (v == null) return '';
+    return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final strings = UiLocalizations.maybeOf(context)?.strings ??
         const UiStringsDictionary(UiLocale.zh);
     final levelLabel = strings.alertLevelLabel(event.level);
+    final meta = <String>[
+      sourceLabel ?? event.deviceId,
+      _formatTime(event.timestamp),
+      if (event.value != null) _formatValue(event.value),
+    ].where((s) => s.isNotEmpty).join(' · ');
     return GlassPanel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -51,7 +61,7 @@ class AlertTile extends StatelessWidget {
                 Text(event.message, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 2),
                 Text(
-                  '${sourceLabel ?? event.deviceId} · ${_formatTime(event.timestamp)}',
+                  meta,
                   style: theme.textTheme.labelSmall,
                 ),
               ],
