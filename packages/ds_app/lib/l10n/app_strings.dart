@@ -320,6 +320,13 @@ String transferStatusLabel(TransferStatus status) => switch (status) {
       TransferStatus.canceled => '已取消',
     };
 
+/// 传输方向中文标签。
+String transferDirectionLabel(TransferDirection direction) =>
+    switch (direction) {
+      TransferDirection.download => '下载',
+      TransferDirection.upload => '上传',
+    };
+
 /// 特性标识 → 可读中文；未覆盖原样返回。
 String featureLabel(String feature) => switch (feature) {
       'telemetry' => '遥测',

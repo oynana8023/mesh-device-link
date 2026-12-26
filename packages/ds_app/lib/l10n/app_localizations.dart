@@ -563,6 +563,12 @@ class AppStringsDictionary {
         TransferStatus.canceled => _isEn ? 'Canceled' : '已取消',
       };
 
+  String transferDirectionLabel(TransferDirection direction) =>
+      switch (direction) {
+        TransferDirection.download => _isEn ? 'Download' : '下载',
+        TransferDirection.upload => _isEn ? 'Upload' : '上传',
+      };
+
   String quickActionKindLabel(QuickActionKind kind) => switch (kind) {
         QuickActionKind.shortcut => _isEn ? 'Shortcut' : '组合快捷键',
         QuickActionKind.launchApp => _isEn ? 'Launch app' : '启动应用',

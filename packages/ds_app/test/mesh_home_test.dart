@@ -147,6 +147,26 @@ void main() {
     expect(find.text('暂无剪贴板内容'), findsOneWidget);
   });
 
+  testWidgets('文件页传输任务展示方向 / 字节量 / 失败原因', (tester) async {
+    final repo = buildRepo();
+    repo.upsertTransfer(const FileTransferTask(
+      taskId: 't1',
+      name: 'demo.mp4',
+      remotePath: '/sd/demo.mp4',
+      direction: TransferDirection.upload,
+      status: TransferStatus.failed,
+      transferredBytes: 512000,
+      totalBytes: 1048576,
+      error: '连接中断',
+    ));
+    await pumpPage(tester, repo, FilesPage(repository: repo));
+
+    expect(find.text('demo.mp4'), findsOneWidget);
+    expect(find.textContaining('上传'), findsOneWidget);
+    expect(find.textContaining('500.0 KB / 1.0 MB'), findsOneWidget);
+    expect(find.text('连接中断'), findsOneWidget);
+  });
+
   testWidgets('告警页空态：无通知与告警时居中提示', (tester) async {
     final repo = buildRepo();
     await pumpPage(tester, repo, AlertsPage(repository: repo));

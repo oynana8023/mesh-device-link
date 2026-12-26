@@ -4,6 +4,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
+import 'page_common.dart';
 import 'shared_widgets.dart';
 
 /// 文件页：共享目录、传输任务、剪贴板收件（只读互访）。
@@ -58,36 +59,55 @@ class FilesPage extends StatelessWidget {
           if (transfers.isEmpty)
             EmptyHint(text: strings.emptyTransfer)
           else
-            ...transfers.map((t) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: GlassPanel(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.file_copy, color: DSTheme.primary),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(t.name,
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                              Text(strings.transferStatusLabel(t.status),
+            ...transfers.map((t) {
+              final byteText = t.totalBytes > 0
+                  ? '${t.transferredBytes > 0 ? formatBytes(t.transferredBytes) : '0 B'} / ${formatBytes(t.totalBytes)}'
+                  : t.transferredBytes > 0
+                      ? formatBytes(t.transferredBytes)
+                      : '';
+              final meta = <String>[
+                strings.transferDirectionLabel(t.direction),
+                byteText,
+              ].where((s) => s.isNotEmpty).join(' · ');
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: GlassPanel(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.file_copy, color: DSTheme.primary),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(t.name,
+                                style: Theme.of(context).textTheme.titleMedium),
+                            Text(strings.transferStatusLabel(t.status),
+                                style: Theme.of(context).textTheme.labelSmall),
+                            if (meta.isNotEmpty)
+                              Text(meta,
                                   style:
                                       Theme.of(context).textTheme.labelSmall),
-                            ],
-                          ),
+                            if (t.error != null && t.error!.isNotEmpty)
+                              Text(t.error!,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(color: DSTheme.danger)),
+                          ],
                         ),
-                        if (t.progress != null)
-                          Text('${(t.progress! * 100).toStringAsFixed(0)}%',
-                              style: Theme.of(context).textTheme.bodyMedium),
-                      ],
-                    ),
+                      ),
+                      if (t.progress != null)
+                        Text('${(t.progress! * 100).toStringAsFixed(0)}%',
+                            style: Theme.of(context).textTheme.bodyMedium),
+                    ],
                   ),
-                )),
+                ),
+              );
+            }),
           SectionHeader(
             title: strings.sectionClipboard,
             trailing: peer == null
