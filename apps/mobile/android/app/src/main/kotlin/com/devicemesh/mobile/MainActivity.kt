@@ -639,6 +639,12 @@ class MainActivity : FlutterActivity() {
   private fun diagnosticProbes(): List<Map<String, Any?>> {
     val probes = mutableListOf<Map<String, Any?>>()
 
+    // 机型 / 厂商：Build 静态属性，标识本机设备型号。
+    probes += probeEntry("device.model", "android.os.Build", "MODEL",
+      if (Build.MODEL.isNotBlank()) "ok" else "empty", Build.MODEL)
+    probes += probeEntry("device.vendor", "android.os.Build", "MANUFACTURER",
+      if (Build.MANUFACTURER.isNotBlank()) "ok" else "empty", Build.MANUFACTURER)
+
     // 电池：电量 / 电压 / 瞬时电流。
     val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1

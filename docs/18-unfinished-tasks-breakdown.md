@@ -1215,3 +1215,17 @@
 **边界 / 待真机**：
 - 内存类型以 SMBIOSMemoryType 为准；部分老主板该字段为 0/未知，类型行隐藏，不臆测 DDR 代际。
 - 整机型号在组装机上 WMI Model 常为通用字符串，与品牌机机型口径不同，真机探测表核对。
+
+### 32. 诊断暗门补整机型号与内存明细探测
+
+**背景**：诊断探测表原先只覆盖 OS/CPU/GPU/电池/风扇/热区，整机型号与内存条条数、类型是否读到，真机导出日志里看不到直接判断依据。本轮把这两项纳入探测。
+
+**本轮落地**：
+- Windows probes：`system.model`（`Win32_ComputerSystem.Model`）、`memory.type`（`PhysicalMemory.SMBIOSMemoryType` 首条）、`memory.modules`（PhysicalMemory 枚举计数）。
+- Android probes：`device.model`（`Build.MODEL`）、`device.vendor`（`Build.MANUFACTURER`），空值记 `empty`。
+- 探测口径沿用既有 ok / empty / error；新增项不改变协议模型，结果仍走 `nativeEnv.probes` 透传。
+
+**验证基线**：七处 analyze 0 issue；mobile 3、desktop 7 全绿；relay 42 pass / 0 fail。C++ 与 Kotlin 侧车编译由 CI build-desktop / build-android 兜底。
+
+**边界 / 待真机**：
+- 组装机 `ComputerSystem.Model` 常为通用字符串，类型字段可能为 0；探测结果如实记录，真机回传后核对是否需要补充别来源。

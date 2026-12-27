@@ -891,6 +891,26 @@ flutter::EncodableList BuildDiagnosticProbes() {
            true, "Win32_Processor");
   wmiProbe("gpu.name", L"SELECT * FROM Win32_VideoController", L"Name",
            false, "Win32_VideoController");
+  wmiProbe("system.model", L"SELECT * FROM Win32_ComputerSystem", L"Model",
+           false, "Win32_ComputerSystem");
+  wmiProbe("memory.type", L"SELECT * FROM Win32_PhysicalMemory",
+           L"SMBIOSMemoryType", true, "Win32_PhysicalMemory");
+
+  // 物理内存条条数：枚举计数，取不到实例记 empty。
+  {
+    long long moduleCount = 0;
+    bool memFound = false;
+    ForEachWmiInstance(services, L"SELECT * FROM Win32_PhysicalMemory",
+        [&](IWbemClassObject*) { memFound = true; ++moduleCount; });
+    if (memFound) {
+      probes.push_back(ProbeEntry("memory.modules", "Win32_PhysicalMemory",
+          "count", "ok", moduleCount, ""));
+    } else {
+      probes.push_back(ProbeEntry("memory.modules", "Win32_PhysicalMemory",
+          "count", "empty", flutter::EncodableValue(), "未枚举到内存条"));
+    }
+  }
+
   wmiProbe("battery.remaining", L"SELECT * FROM Win32_Battery",
            L"EstimatedChargeRemaining", true, "Win32_Battery");
   wmiProbe("fan.speed", L"SELECT * FROM Win32_Fan", L"CurrentRPM",
