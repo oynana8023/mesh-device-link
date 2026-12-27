@@ -1258,3 +1258,16 @@
 **验证基线**：ds_protocol 169、ds_app 266 全绿；其余 analyze 0 issue；relay 42 pass / 0 fail。
 
 **边界 / 待真机**：多显卡 / 移动端 GPU 命名差异真机核对；品牌定制名（如 OEM 显卡名）识别不出时厂商列留空，不臆测。
+
+### 35. 趋势观察键扩展与指标分组配色
+
+**背景**：概览趋势曲线原先只画 CPU 占用/温度、GPU 占用、内存占用、风扇五项；已被双端采集到的频率、GPU 温度、可用内存、存储占用、电量、网卡速率、亮度等无样本外的指标不进趋势图。指标强调色也只覆盖 CPU/GPU/内存/风扇/电池。
+
+**本轮落地**：
+- 趋势观察键纳入 cpu.frequency、gpu.temperature、memory.available、storage.used、battery.level、network.up/down、display.brightness；无样本的键仍自动隐藏，空态文案不变。
+- 指标强调色补 storage/disk 与 display 分组（warning），其余回落 seedColor。
+- 测试：新增分组配色断言；概览趋势由仓库 seriesOf 驱动，未改变采集协议。
+
+**验证基线**：ds_app 266 全绿；analyze 0 issue。
+
+**边界 / 待真机**：趋势曲线是否出图仍取决于真机实际上报的样本；未接通的指标不会凭空生成曲线。

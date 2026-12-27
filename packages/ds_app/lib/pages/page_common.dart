@@ -35,6 +35,8 @@ Color metricAccent(String key) {
   if (key.startsWith('memory')) return DSTheme.mint;
   if (key.startsWith('fan')) return DSTheme.peach;
   if (key.startsWith('battery')) return DSTheme.success;
+  if (key.startsWith('storage') || key.contains('disk')) return DSTheme.warning;
+  if (key.startsWith('display')) return DSTheme.warning;
   return DSTheme.seedColor;
 }
 

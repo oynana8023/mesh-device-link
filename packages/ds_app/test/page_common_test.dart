@@ -38,6 +38,8 @@ void main() {
       expect(metricAccent('memory.used'), DSTheme.mint);
       expect(metricAccent('fan.speed'), DSTheme.peach);
       expect(metricAccent('battery.level'), DSTheme.success);
+      expect(metricAccent('storage.used'), DSTheme.warning);
+      expect(metricAccent('display.brightness'), DSTheme.warning);
       expect(metricAccent('unknown.key'), DSTheme.seedColor);
     });
   });

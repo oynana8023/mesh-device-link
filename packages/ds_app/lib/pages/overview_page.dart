@@ -402,9 +402,17 @@ class _TrendSection extends StatelessWidget {
   static const _watchKeys = [
     'cpu.usage',
     'cpu.temperature',
+    'cpu.frequency',
     'gpu.usage',
+    'gpu.temperature',
     'memory.used',
+    'memory.available',
+    'storage.used',
+    'battery.level',
     'fan.speed',
+    'network.up',
+    'network.down',
+    'display.brightness',
   ];
 
   @override
