@@ -27,6 +27,7 @@ void main() {
               manufacturer: 'Kingston',
               partNumber: 'KHX1600',
               slot: 'DIMM 0',
+              memoryTypeCode: 24,
             ),
           ],
         ),
@@ -64,6 +65,7 @@ void main() {
           ),
         ],
         osCaption: 'Windows 10 Pro for Workstations 22H2 64 位',
+        machineModel: 'B85 整机',
         osArchitecture: '64-bit',
         kernelVersion: '19045.2965',
       );
@@ -83,7 +85,18 @@ void main() {
       expect(restored.monitors.single.widthPx, 1920);
       expect(restored.monitors.single.primary, true);
       expect(restored.osCaption, hw.osCaption);
+      expect(restored.machineModel, 'B85 整机');
       expect(restored.kernelVersion, '19045.2965');
+      expect(restored.memory!.modules.single.memoryTypeCode, 24);
+    });
+
+    test('内存类型编码映射常见类型，未知回落空串', () {
+      expect(memoryTypeName(24), 'DDR3');
+      expect(memoryTypeName(26), 'DDR4');
+      expect(memoryTypeName(34), 'DDR5');
+      expect(memoryTypeName(16), 'DDR');
+      expect(memoryTypeName(999), '');
+      expect(memoryTypeName(null), '');
     });
 
     test('空 JSON 解析后 isEmpty 为 true，各部分回落空态', () {

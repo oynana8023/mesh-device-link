@@ -102,12 +102,17 @@ class MemoryModuleSpec {
   /// 插槽位置（DeviceLocator）。
   final String slot;
 
+  /// SMBIOS 内存类型编码（`Win32_PhysicalMemory.SMBIOSMemoryType`）；
+  /// 未知为 null。可读名称见 [memoryTypeName]。
+  final int? memoryTypeCode;
+
   const MemoryModuleSpec({
     this.capacityBytes,
     this.speedMhz,
     this.manufacturer = '',
     this.partNumber = '',
     this.slot = '',
+    this.memoryTypeCode,
   });
 
   Map<String, dynamic> toJson() => {
@@ -116,6 +121,7 @@ class MemoryModuleSpec {
         'manufacturer': manufacturer,
         'partNumber': partNumber,
         'slot': slot,
+        'memoryTypeCode': memoryTypeCode,
       };
 
   factory MemoryModuleSpec.fromJson(Map<String, dynamic> json) =>
@@ -125,8 +131,24 @@ class MemoryModuleSpec {
         manufacturer: asStringOrEmpty(json['manufacturer']),
         partNumber: asStringOrEmpty(json['partNumber']),
         slot: asStringOrEmpty(json['slot']),
+        memoryTypeCode: asNullableNonNegativeInt(json['memoryTypeCode']),
       );
 }
+
+/// SMBIOS 内存类型编码 → 可读名称。
+///
+/// 仅映射消费机常见类型；识别不出返回空串，不猜测。编码口径见
+/// Win32_PhysicalMemory.SMBIOSMemoryType。
+String memoryTypeName(int? code) => switch (code) {
+      16 => 'DDR',
+      21 => 'DDR2',
+      24 => 'DDR3',
+      26 => 'DDR4',
+      28 => 'LPDDR3',
+      29 => 'LPDDR4',
+      34 => 'DDR5',
+      _ => '',
+    };
 
 /// 内存规格。
 class MemorySpec {
@@ -332,6 +354,9 @@ class HardwareInfo {
   /// 操作系统名称，如 `Windows 10 Pro for Workstations 22H2 64 位`。
   final String osCaption;
 
+  /// 整机型号（`Win32_ComputerSystem.Model`），如品牌机机型；未知为空串。
+  final String machineModel;
+
   /// 操作系统架构，如 `64-bit`；未知为空串。
   final String osArchitecture;
 
@@ -348,6 +373,7 @@ class HardwareInfo {
     this.audio = const [],
     this.monitors = const [],
     this.osCaption = '',
+    this.machineModel = '',
     this.osArchitecture = '',
     this.kernelVersion = '',
   });
@@ -363,6 +389,7 @@ class HardwareInfo {
       audio.isEmpty &&
       monitors.isEmpty &&
       osCaption.isEmpty &&
+      machineModel.isEmpty &&
       osArchitecture.isEmpty &&
       kernelVersion.isEmpty;
 
@@ -376,6 +403,7 @@ class HardwareInfo {
         'audio': audio.map((a) => a.toJson()).toList(),
         'monitors': monitors.map((m) => m.toJson()).toList(),
         'osCaption': osCaption,
+        'machineModel': machineModel,
         'osArchitecture': osArchitecture,
         'kernelVersion': kernelVersion,
       };
@@ -412,6 +440,7 @@ class HardwareInfo {
           (e) => MonitorSpec.fromJson(e.cast<String, dynamic>()),
         ),
         osCaption: asStringOrEmpty(json['osCaption']),
+        machineModel: asStringOrEmpty(json['machineModel']),
         osArchitecture: asStringOrEmpty(json['osArchitecture']),
         kernelVersion: asStringOrEmpty(json['kernelVersion']),
       );

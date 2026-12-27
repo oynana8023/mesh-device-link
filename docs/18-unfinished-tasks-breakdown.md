@@ -1198,3 +1198,20 @@
 **边界 / 待真机**：
 - 通用层（鼠标键盘/媒体键/音量/整机规格）跨版本跨厂商可读，但 UAC 提权窗口输入注入、品牌机 EC 等仍受桌面隔离与厂商接口限制，真机探测表确认。
 - 厂商私有层未引入 NVML/ADL/EC 依赖前不上报；新环境以诊断日志回传的 `ok/empty/error` 探测结果为准，再补专属分支。
+
+### 31. 静态规格补整机型号与内存类型
+
+**背景**：对照图吧工具箱“型号信息”一行与内存条明细，原模型缺整机型号（机型）与内存类型（DDR3/DDR4/DDR5）。本轮在标准 WMI 可读范围内补齐。
+
+**本轮落地**：
+- 协议模型 `hardware_info.dart`：`HardwareInfo` 新增 `machineModel`（整机型号，`Win32_ComputerSystem.Model`）；`MemoryModuleSpec` 新增 `memoryTypeCode`（SMBIOS 内存类型编码），配套纯函数 `memoryTypeName(code)` 映射常见 DDR/DDR2/DDR3/DDR4/LPDDR3/LPDDR4/DDR5，未知返空。往返 JSON 与脏值兜底贯通。
+- Windows 侧车：`Win32_ComputerSystem.Model` 填入 `machineModel`；`Win32_PhysicalMemory.SMBIOSMemoryType` 填入 `memoryTypeCode`。
+- Android 侧车：`Build.MODEL` 填入 `machineModel`；手机内存条明细不可枚举，模块列表保持空。
+- UI 硬件卡片：系统分组展示整机型号行；内存频率行前置内存类型（如 `DDR3 · 8.0 GB · 1333 MHz`），类型识别不出则跳过不占位。
+- 测试：模型往返保留新字段；类型编码映射常见/未知/null 分支；卡片渲染整机型号与类型行断言。
+
+**验证基线**：ds_protocol 166、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 266、mobile 3、desktop 7 全绿；relay 42 pass / 0 fail；analyze 0 issue。
+
+**边界 / 待真机**：
+- 内存类型以 SMBIOSMemoryType 为准；部分老主板该字段为 0/未知，类型行隐藏，不臆测 DDR 代际。
+- 整机型号在组装机上 WMI Model 常为通用字符串，与品牌机机型口径不同，真机探测表核对。

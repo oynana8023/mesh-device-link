@@ -76,6 +76,7 @@ class HardwareSpecCard extends StatelessWidget {
                 _InfoRow(
                   label: strings.hwFieldFreq,
                   value: [
+                    memoryTypeName(m.memoryTypeCode),
                     formatBytes(m.capacityBytes),
                     m.speedMhz != null ? '${m.speedMhz} MHz' : '',
                   ].where((s) => s.isNotEmpty).join(' · '),
@@ -182,6 +183,8 @@ class HardwareSpecCard extends StatelessWidget {
     }
 
     final osRows = [
+      if (hw.machineModel.isNotEmpty)
+        _InfoRow(label: strings.hwFieldModel, value: hw.machineModel),
       _InfoRow(label: strings.hwFieldModel, value: hw.osCaption),
       _InfoRow(label: strings.hwFieldArch, value: hw.osArchitecture),
       _InfoRow(label: strings.hwFieldKernel, value: hw.kernelVersion),

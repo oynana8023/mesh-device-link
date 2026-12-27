@@ -1773,14 +1773,18 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
         mod.emplace("manufacturer", WmiPropString(m, L"Manufacturer"));
         mod.emplace("partNumber", WmiPropString(m, L"PartNumber"));
         mod.emplace("slot", WmiPropString(m, L"DeviceLocator"));
+        mod.emplace("memoryTypeCode",
+                    static_cast<int64_t>(WmiPropInt(m, L"SMBIOSMemoryType")));
         modules.push_back(flutter::EncodableValue(std::move(mod)));
       });
 
-      // 内存总量：优先 WMI，缺失回落 GlobalMemoryStatusEx。
+      // 内存总量：优先 WMI，缺失回落 GlobalMemoryStatusEx；同时取整机型号。
       long long totalMem = 0;
+      std::string machineModel;
       ForEachWmiInstance(services, L"SELECT * FROM Win32_ComputerSystem",
                          [&](IWbemClassObject* cs) {
         totalMem = WmiPropInt(cs, L"TotalPhysicalMemory");
+        machineModel = WmiPropString(cs, L"Model");
       });
       if (totalMem <= 0) {
         MEMORYSTATUSEX mem{};
@@ -1882,6 +1886,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
         out.emplace("osArchitecture", WmiPropString(os, L"OSArchitecture"));
         out.emplace("kernelVersion", WmiPropString(os, L"BuildNumber"));
       });
+      if (!machineModel.empty()) {
+        out.emplace("machineModel", flutter::EncodableValue(machineModel));
+      }
 
       services->Release();
     }

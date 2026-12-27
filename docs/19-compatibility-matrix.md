@@ -89,6 +89,7 @@
 | A. 通用 | 媒体五键（`WM_APPCOMMAND` 广播前台会话） | Win7+ | 不挑厂商；前台无媒体会话时按键无响应属正常 | 静态审查；真机待确认 |
 | A. 通用 | 主音量（Core Audio `IMMDeviceEnumerator`） | Vista+ | 不挑厂商；无默认渲染端点时音量读数留空 | 静态审查；真机待确认 |
 | A. 通用 | CPU 占用（`GetSystemTimes`）、内存总量/可用（`GlobalMemoryStatusEx`）、磁盘容量（`GetDiskFreeSpaceEx`）、进程列表、剪贴板 | 系统 API / WMI 通用类 | Intel/AMD 均可读；WMI 整机规格（CPU/主板/BIOS/显卡/内存/磁盘/网卡/声卡/显示器）枚举走 `root\cimv2` | 静态审查；真机待确认 |
+| A. 通用 | 整机型号（`Win32_ComputerSystem.Model`）、内存类型（`Win32_PhysicalMemory.SMBIOSMemoryType`） | WMI 通用类；组装机 Model 可能为通用字符串 | 类型编码映射 DDR/DDR4/DDR5 等常见代际，字段为 0/未知时隐藏类型行，不臆测代际 | 静态审查；真机待确认 |
 | B. 版本 / 设备依赖 | 屏幕亮度（`WmiMonitorBrightnessInstances` + DDC/CI 兜底） | 接口随显示器/BIOS 暴露；老主机或部分外接屏不提供 | 探测不到则亮度读数留空、调节回 `unsupported`，不强制走厂商私有驱动 | 静态审查；真机待确认 |
 | B. 版本 / 设备依赖 | ACPI 热区温度（`MSAcpi_ThermalZoneTemperature`） | 随主板/BIOS 暴露，多为综合温度而非 CPU 核心 | 不可用时温度键不出现，不估算填充 | 静态审查；真机待确认 |
 | C. 厂商私有（标准接口读不到） | CPU/GPU 封装功耗、逐核心温度、GPU 温度/占用/显存、风扇占空比、各路电压电流、主板/内存/SSD 温度 | 需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库 | 注册表预留键，未引入对应依赖前不上报；接入后按厂商分支补采集 | 待引入依赖 + 真机 |

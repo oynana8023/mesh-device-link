@@ -866,6 +866,7 @@ class MainActivity : FlutterActivity() {
       ),
       "osCaption" to "Android ${Build.VERSION.RELEASE}",
       "osArchitecture" to abi,
+      "machineModel" to Build.MODEL,
       "kernelVersion" to (System.getProperty("os.version") ?: ""),
     )
   }

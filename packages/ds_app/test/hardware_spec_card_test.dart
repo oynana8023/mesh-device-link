@@ -30,6 +30,7 @@ void main() {
               manufacturer: 'Kingston',
               partNumber: 'KHX1600',
               slot: 'DIMM 0',
+              memoryTypeCode: 24,
             ),
           ],
         ),
@@ -60,6 +61,7 @@ void main() {
           ),
         ],
         osCaption: 'Windows 10 Pro',
+        machineModel: 'B85 整机',
         osArchitecture: '64-bit',
         kernelVersion: '19045',
       );
@@ -93,7 +95,7 @@ void main() {
     expect(find.text('3.50 GHz'), findsOneWidget);
     expect(find.text('16.0 GB'), findsOneWidget);
     expect(find.text('Kingston · KHX1600'), findsOneWidget);
-    expect(find.text('8.0 GB · 1333 MHz'), findsOneWidget);
+    expect(find.text('DDR3 · 8.0 GB · 1333 MHz'), findsOneWidget);
     expect(find.text('DIMM 0'), findsOneWidget);
     expect(find.text('1.0'), findsOneWidget);
     expect(find.text('Radeon RX 580 · AMD'), findsOneWidget);
@@ -103,6 +105,7 @@ void main() {
     expect(find.text('WiFi USB Adapter · 无线网络'), findsOneWidget);
     expect(find.text('H15F8[SKG1502] · 默认显示器 · 主屏'), findsOneWidget);
     expect(find.text('1920 × 1080'), findsOneWidget);
+    expect(find.text('B85 整机'), findsOneWidget);
     expect(find.text('Windows 10 Pro'), findsOneWidget);
   });
 }
