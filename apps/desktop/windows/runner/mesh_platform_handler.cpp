@@ -1856,6 +1856,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
     telemetry.emplace(kv.first, kv.second);
   }
 
+  // 开机以来运行时长（ms）：kernel32 GetTickCount64，含系统休眠后的 ticks 口径。
+  telemetry.emplace("system.uptime", static_cast<int64_t>(GetTickCount64()));
+
   telemetry.emplace("processes", flutter::EncodableValue(std::move(ProcessList())));
 
   return flutter::EncodableValue(std::move(telemetry));

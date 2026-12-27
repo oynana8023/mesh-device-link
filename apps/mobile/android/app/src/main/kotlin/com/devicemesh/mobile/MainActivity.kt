@@ -15,6 +15,7 @@ import android.os.Debug
 import android.os.Environment
 import android.os.HardwarePropertiesManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -819,6 +820,7 @@ class MainActivity : FlutterActivity() {
       "cpu.temperature" to cpuTemp,
       "gpu.temperature" to gpuTemp,
       "mainboard.temperature" to skinTemp,
+      "system.uptime" to SystemClock.elapsedRealtime(),
       "processes" to processes,
     )
   }

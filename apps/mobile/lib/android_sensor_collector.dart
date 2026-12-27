@@ -372,6 +372,15 @@ class AndroidSensorCollector implements SensorCollector {
     );
   }
 
+  @override
+  Future<SystemSummary> collectSummary() async {
+    final telemetry = await _readTelemetry();
+    final uptime = telemetry['system.uptime'];
+    return SystemSummary(
+      uptimeMs: uptime is num ? uptime.toInt() : 0,
+    );
+  }
+
   BluetoothKind _kindFromString(String? raw) {
     switch (raw) {
       case 'headset':

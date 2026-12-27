@@ -1298,3 +1298,17 @@
 **验证基线**：desktop 8 全绿、analyze 0 issue；C++ 由 build-desktop 流水线兜底编译。
 
 **边界 / 待真机**：GetIfTable 为接口级 IP 计数，不含回环；按进程 / 按应用的流量归属、WiFi 信号强度标准接口未覆盖，留真机探测表后再补。
+
+### 38. 贯通 SystemSummary 运行时长本机采集与上报
+
+**背景**：概览概览条预留运行时长（SystemSummary.uptimeMs），但双端均未组装本机概要，该值恒为 0；入站 summary 链路已通，缺本机生成与上报。
+
+**本轮落地**：
+- 采集器抽象新增 `collectSummary()`，默认空概要；EmptySensorCollector 对称覆写。
+- Windows C++ `GetTickCount64()` 回读 `system.uptime`(ms)；Android Kotlin `SystemClock.elapsedRealtime()` 回读同键。
+- 双端采集器覆写 `collectSummary`，从遥测键解析 uptimeMs；仓库 `_collectLocal` 采集概要并 `replaceSummary(local)`，`_reportToPeers` 随遥测共享向在线对端 `sendSummary`。
+- 测试：双端 collector 补概要断言；仓库 5 个 fake 采集器补齐 collectSummary 实现。
+
+**验证基线**：ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 266 / mobile 4 / desktop 9 全绿；relay 42 pass；analyze 0 issue。
+
+**边界 / 待真机**：平均负载 loadAverage1m/5m、活动连接数 activeConnections 标准接口未采集，留 null；后续可经性能计数器 / 网络表补齐。

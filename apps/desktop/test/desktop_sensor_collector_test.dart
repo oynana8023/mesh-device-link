@@ -153,6 +153,15 @@ void main() {
     expect(devices.first.connected, isTrue);
   });
 
+  test('getTelemetry 回读运行时长时映射为概要 uptimeMs', () async {
+    final collector = DesktopSensorCollector(
+      channel: buildChannel((call) => {'system.uptime': 3 * 3600 * 1000}),
+    );
+
+    final summary = await collector.collectSummary();
+    expect(summary.uptimeMs, closeTo(3 * 3600 * 1000, 1e-6));
+  });
+
   test('原生通道无处理者时返回空快照，不抛异常', () async {
     final collector = DesktopSensorCollector(
       channel: buildChannel(null),

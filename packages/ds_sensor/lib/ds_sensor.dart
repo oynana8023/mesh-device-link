@@ -28,6 +28,10 @@ abstract class SensorCollector {
 
   /// 当前活跃媒体会话状态；无会话返回 null。默认 null。
   Future<MediaState?> collectMediaState() async => null;
+
+  /// 整机概览摘要（运行时长 / 平均负载 / 活动连接）。默认空概要，
+  /// 平台按需覆写；读不到的字段留空，不估算填充。
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 /// 空采集器：无系统权限 / 占位环境下返回空快照，不编造读数。
@@ -54,4 +58,7 @@ class EmptySensorCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }

@@ -3447,6 +3447,9 @@ class _FakeCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 class _MediaCollector implements SensorCollector {
@@ -3473,6 +3476,9 @@ class _MediaCollector implements SensorCollector {
   @override
   Future<MediaState?> collectMediaState() async =>
       const MediaState(playing: true, title: '夜曲', artist: '周杰伦');
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 class _ConfigCollector implements SensorCollector {
@@ -3500,6 +3506,9 @@ class _ConfigCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 /// 采集器桩：所有采集调用永不回包，用于验证超时兜底不会永久占用采集锁。
@@ -3529,6 +3538,9 @@ class _HangingCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 /// 采集器桩：本机指标采集直接抛错，用于验证采集异常被 catch 记错误态、
@@ -3555,6 +3567,9 @@ class _FailingCollector implements SensorCollector {
 
   @override
   Future<MediaState?> collectMediaState() async => null;
+
+  @override
+  Future<SystemSummary> collectSummary() async => const SystemSummary();
 }
 
 /// 脚本化中继桩：首连注册可配置失败，之后恢复成功，用于验证断线重连自愈。

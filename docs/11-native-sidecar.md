@@ -20,6 +20,7 @@
 | `memory.used` / `memory.available` | `GlobalMemoryStatusEx` | — |
 | `storage.used` / `storage.total` | `GetDiskFreeSpaceEx` | — |
 | `network.up` / `network.down` | IP Helper `GetIfTable` 两次采样累加非回环接口字节计数（KB/s） | 首次无基线不上报 |
+| `system.uptime` | `GetTickCount64()`（ms，开机以来运行时长） | 映射到概览概要 `SystemSummary.uptimeMs` |
 | `cpu.temperature` | WMI `MSAcpi_ThermalZoneTemperature`（ACPI 热区，不区分封装 / 核心） | 不显示卡片 |
 | `fan.speed` | WMI `Win32_Fan.CurrentRPM`（回退 `DesiredSpeed`） | 不显示卡片 |
 | `audio.volume` / `display.brightness` | Core Audio 标量 / WMI 亮度实例回读 | 端点 / 监视器不暴露则不上报 |
