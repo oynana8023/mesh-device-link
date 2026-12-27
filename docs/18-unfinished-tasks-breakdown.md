@@ -1148,3 +1148,20 @@
 - 同步粒度为现有 5s 周期遥测轮询；命令下发成功后对端要等下一轮采集才刷新，事件级即时推送属未落地项。
 - Windows 外接显示器若不暴露 WMI 亮度接口，亮度读数不上报（不伪造）；Android 亮度读系统全局值，应用内临时窗口亮度与系统全局的差异待真机核对。
 - 静音态、媒体播放位置等其余被控状态的双向对齐未纳入本轮。
+
+### 28. 硬件传感器维度补齐（温度 / 风扇 / 电压 / 电流 / 功耗）
+
+**背景**：对照 AIDA64 / 图吧工具箱截图，概览指标此前只覆盖电量、内存、CPU 占用、存储、音量、亮度；温度、风扇转速、电压、电流、功耗等维度在注册表已预留键但双端原生未回读。本轮把标准系统 API 可读的维度接入遥测，读不到的键诚实不上报，不估算填充。
+
+**本轮落地（云端 Dart + 双端原生骨架）**：
+- Windows C++ 侧车：新增 `ThermalZoneTemperatures()`（WMI `root/wmi` `MSAcpi_ThermalZoneTemperature.CurrentTemperature`，0.1 K 转 °C；备选 `Win32_PerfFormattedData_Counters_ThermalZoneInformation.HighPrecisionTemperature`）与 `FanSpeeds()`（`root/cimv2` `Win32_Fan.CurrentRPM`，缺失回退 `DesiredSpeed`）；`ReadTelemetry()` 注入 `cpu.temperature` / `fan.speed`。`WmiPropInt` 补 `VT_I2/VT_UI2/VT_UI4/VT_I8` 类型分支，修正 `VT_UI4` 误用 `lVal` 读取的截断风险。
+- Android Kotlin 侧车：`telemetry()` 回读电池电压（`EXTRA_VOLTAGE` mV→V）、瞬时电流（`BATTERY_PROPERTY_CURRENT_NOW` µA→A，取绝对值）、瞬时功耗 W=|电流|×电压；经 `HardwarePropertiesManager` 取 CPU / GPU / 机身（skin）温度（`TEMPERATURE_CURRENT`），`SecurityException` / 越界（<-20 或 >150 °C）兜底空；注入 `system.voltage` / `system.current` / `battery.power` / `cpu.temperature` / `gpu.temperature` / `mainboard.temperature`。
+- Dart 采集器：`AndroidSensorCollector` / `DesktopSensorCollector` 白名单与解析补本轮新键；`AndroidSensorCollector` 构造开放可选 `channel` 注入（对齐 desktop）；`page_common` 图标补电流（`flash_on`）分支，温度 / 电压 / 功耗 / 风扇沿用既有图标配色。
+- 测试：desktop 补热区温度 + 风扇转速映射 1 例；mobile 新建采集器测试，补温度 / 电压 / 电流 / 功耗映射与空通道兜底 2 例。
+
+**验证基线**：ds_protocol 160、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 265、mobile 3、desktop 7 全绿；relay 42 pass / 0 fail；七处 analyze 0 issue。
+
+**可读 / 不可读边界（诚实口径）**：
+- 标准系统 API 可读并已接入：Windows ACPI 综合热区温度、Win32_Fan 转速；Android 电池电压 / 电流 / 瞬时功耗，CPU/GPU/skin 温度（受权限限制，普通应用常取不到）。
+- 标准 WMI / 系统 API 读不到、本轮保持不上报：CPU 逐核心温度、GPU 核心温度 / 占用 / 显存、CPU/GPU 封装功耗、主板/内存/SSD 温度、各路电压电流、风扇占空比。这些需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库，云端 Linux 无工具链无法链接验证，留注册表预留键，真机接入第三方驱动后再补采集器分支。
+- 温度读数口径：Windows ACPI 热区多为主板 / 机箱综合温度，不保证是 CPU 核心；Android `HardwarePropertiesManager` 普通应用常抛 `SecurityException`，取不到时对应键不出现在快照中，不显示占位读数。

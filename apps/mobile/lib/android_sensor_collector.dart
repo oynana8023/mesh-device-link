@@ -8,8 +8,11 @@ import 'package:ds_sensor/ds_sensor.dart';
 /// ActivityManager / StatFs / TrafficStats / /proc/stat）。平台读不到或未授权
 /// 的字段直接不返回；进程的 CPU 占用在未取到系统两次采样读数时记 0，不做估算填充。
 class AndroidSensorCollector implements SensorCollector {
-  /// 与 Kotlin 侧 `MainActivity.CHANNEL` 保持一致。
-  static const MethodChannel _channel = MethodChannel('com.devicemesh/control');
+  /// 与 Kotlin 侧 `MainActivity.CHANNEL` 保持一致；测试可注入 mock messenger 通道。
+  final MethodChannel _channel;
+
+  AndroidSensorCollector({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('com.devicemesh/control');
 
   static const _supportedKeys = [
     'battery.level',
@@ -24,6 +27,12 @@ class AndroidSensorCollector implements SensorCollector {
     'network.down',
     'audio.volume',
     'display.brightness',
+    'cpu.temperature',
+    'gpu.temperature',
+    'mainboard.temperature',
+    'system.voltage',
+    'system.current',
+    'battery.power',
   ];
 
   @override
@@ -161,6 +170,66 @@ class AndroidSensorCollector implements SensorCollector {
         value: brightness.toDouble(),
         unit: '%',
         label: '亮度',
+      ));
+    }
+
+    final cpuTemp = telemetry['cpu.temperature'];
+    if (cpuTemp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.temperature',
+        value: cpuTemp.toDouble(),
+        unit: '°C',
+        label: 'CPU 温度',
+      ));
+    }
+
+    final gpuTemp = telemetry['gpu.temperature'];
+    if (gpuTemp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'gpu.temperature',
+        value: gpuTemp.toDouble(),
+        unit: '°C',
+        label: 'GPU 温度',
+      ));
+    }
+
+    final boardTemp = telemetry['mainboard.temperature'];
+    if (boardTemp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'mainboard.temperature',
+        value: boardTemp.toDouble(),
+        unit: '°C',
+        label: '主板温度',
+      ));
+    }
+
+    final voltage = telemetry['system.voltage'];
+    if (voltage is num) {
+      metrics.add(TelemetryMetric(
+        key: 'system.voltage',
+        value: voltage.toDouble(),
+        unit: 'V',
+        label: '电压',
+      ));
+    }
+
+    final current = telemetry['system.current'];
+    if (current is num) {
+      metrics.add(TelemetryMetric(
+        key: 'system.current',
+        value: current.toDouble(),
+        unit: 'A',
+        label: '电流',
+      ));
+    }
+
+    final power = telemetry['battery.power'];
+    if (power is num) {
+      metrics.add(TelemetryMetric(
+        key: 'battery.power',
+        value: power.toDouble(),
+        unit: 'W',
+        label: '实时功耗',
       ));
     }
 

@@ -62,6 +62,28 @@ void main() {
     expect(cpu.value, closeTo(42.5, 1e-6));
   });
 
+  test('getTelemetry 回传热区温度与风扇转速时映射为对应指标', () async {
+    final collector = DesktopSensorCollector(
+      channel: buildChannel((call) => {
+            'cpu.temperature': 43.2,
+            'fan.speed': 1357,
+          }),
+    );
+
+    final metrics = await collector.collect();
+    final keys = metrics.map((m) => m.key).toSet();
+
+    expect(keys, containsAll(<String>['cpu.temperature', 'fan.speed']));
+
+    final temp = metrics.firstWhere((m) => m.key == 'cpu.temperature');
+    expect(temp.value, closeTo(43.2, 1e-6));
+    expect(temp.unit, '°C');
+
+    final fan = metrics.firstWhere((m) => m.key == 'fan.speed');
+    expect(fan.value, closeTo(1357, 1e-6));
+    expect(fan.unit, 'rpm');
+  });
+
   test('getClipboard 回传文本时构造剪贴板条目', () async {
     final collector = DesktopSensorCollector(
       channel: buildChannel((call) => {

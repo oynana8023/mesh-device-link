@@ -14,6 +14,7 @@
 #include <vector>
 #include <functional>
 #include <optional>
+#include <cmath>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -114,6 +115,8 @@ flutter::EncodableMap StorageStatus() {
   return out;
 }
 
+
+
 // 从 WMI 实例读取字符串属性；缺失或类型不符返回空串，不编造。
 std::string WmiPropString(IWbemClassObject* obj, const wchar_t* prop) {
   VARIANT var;
@@ -138,10 +141,16 @@ long long WmiPropInt(IWbemClassObject* obj, const wchar_t* prop) {
   HRESULT hr = obj->Get(_bstr_t(prop), 0, &var, nullptr, nullptr);
   long long out = 0;
   if (SUCCEEDED(hr)) {
-    if (var.vt == VT_I4 || var.vt == VT_UI4) {
+    if (var.vt == VT_I4) {
       out = var.lVal;
+    } else if (var.vt == VT_UI4) {
+      out = var.ulVal;
+    } else if (var.vt == VT_I2 || var.vt == VT_UI2) {
+      out = var.iVal;
     } else if (var.vt == VT_UI1) {
       out = var.bVal;
+    } else if (var.vt == VT_I8) {
+      out = var.llVal;
     } else if (var.vt == VT_UI8) {
       out = static_cast<long long>(var.ullVal);
     } else if (var.vt == VT_BSTR && var.bstrVal != nullptr) {
@@ -174,6 +183,101 @@ void ForEachWmiInstance(
   }
   if (obj != nullptr) obj->Release();
   enumerator->Release();
+}
+
+// ACPI 热区温度（°C）。标准 WMI 不区分 CPU/GPU/主板，首条有效读数作为综合温度；
+// 部分机型仅暴露主板 / 机箱热区，不保证是 CPU 核心温度。CurrentTemperature 单位
+// 为 0.1 开尔文；读不到或越界返回空映射，不估算填充。
+flutter::EncodableMap ThermalZoneTemperatures() {
+  flutter::EncodableMap out;
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) return out;
+
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\wmi"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    locator->Release();
+    return out;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  double cpuTemp = NAN;
+  // 首选 MSAcpi_ThermalZoneTemperature。
+  ForEachWmiInstance(
+      services, L"SELECT * FROM MSAcpi_ThermalZoneTemperature",
+      [&](IWbemClassObject* inst) {
+        if (!std::isnan(cpuTemp)) return;
+        long long kelvin = WmiPropInt(inst, L"CurrentTemperature");
+        if (kelvin > 0) {
+          double c = kelvin / 10.0 - 273.15;
+          if (c > -20.0 && c < 150.0) cpuTemp = c;
+        }
+      });
+  // 备选性能计数器热区 HighPrecisionTemperature。
+  if (std::isnan(cpuTemp)) {
+    ForEachWmiInstance(
+        services,
+        L"SELECT * FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
+        [&](IWbemClassObject* inst) {
+          if (!std::isnan(cpuTemp)) return;
+          long long kelvin = WmiPropInt(inst, L"HighPrecisionTemperature");
+          if (kelvin > 0) {
+            double c = kelvin / 10.0 - 273.15;
+            if (c > -20.0 && c < 150.0) cpuTemp = c;
+          }
+        });
+  }
+  if (!std::isnan(cpuTemp)) {
+    out.emplace("cpu.temperature", cpuTemp);
+  }
+
+  services->Release();
+  locator->Release();
+  return out;
+}
+
+// 风扇转速（RPM）。标准 WMI Win32_Fan 多数消费机不暴露，常为空；
+// CurrentRPM 缺失时回退 DesiredSpeed，均读不到返回空映射。
+flutter::EncodableMap FanSpeeds() {
+  flutter::EncodableMap out;
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) return out;
+
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\cimv2"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    locator->Release();
+    return out;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  std::optional<long long> rpm;
+  ForEachWmiInstance(services, L"SELECT * FROM Win32_Fan",
+      [&](IWbemClassObject* inst) {
+        if (rpm.has_value()) return;
+        long long current = WmiPropInt(inst, L"CurrentRPM");
+        if (current <= 0) current = WmiPropInt(inst, L"DesiredSpeed");
+        if (current > 0) rpm = current;
+      });
+  if (rpm.has_value()) {
+    out.emplace("fan.speed", static_cast<double>(*rpm));
+  }
+
+  services->Release();
+  locator->Release();
+  return out;
 }
 
 // 媒体控制 APPCOMMAND 命令码（winuser.h 不导出 APPCOMMAND_* 常量，按系统值定义）。
@@ -1435,6 +1539,14 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
   // 当前屏幕亮度（0-100）：WMI 首条实例 CurrentBrightness；不暴露则不上报。
   if (auto brightness = GetCurrentBrightnessPercent()) {
     telemetry.emplace("display.brightness", static_cast<double>(*brightness));
+  }
+
+  // 温度 / 风扇：ACPI 热区与 Win32_Fan；标准 WMI 读不到则对应键不上报。
+  for (const auto& kv : ThermalZoneTemperatures()) {
+    telemetry.emplace(kv.first, kv.second);
+  }
+  for (const auto& kv : FanSpeeds()) {
+    telemetry.emplace(kv.first, kv.second);
   }
 
   telemetry.emplace("processes", flutter::EncodableValue(std::move(ProcessList())));

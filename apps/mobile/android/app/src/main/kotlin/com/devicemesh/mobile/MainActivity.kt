@@ -13,6 +13,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Debug
 import android.os.Environment
+import android.os.HardwarePropertiesManager
 import android.os.StatFs
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -620,6 +621,40 @@ class MainActivity : FlutterActivity() {
     val temp = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
     val batteryPct = if (level >= 0 && scale > 0) level * 100.0 / scale else null
 
+    // 电池电压（mV → V）；旧机型取不到为 null。
+    val voltageMv = battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+    val voltage = if (voltageMv in 1..60000) voltageMv / 1000.0 else null
+    // 瞬时电流（µA → A）；部分设备返回负值（放电方向），取绝对值。
+    val batteryService =
+        getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val currentNow =
+        batteryService?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0L
+    val currentA = if (currentNow != 0L) Math.abs(currentNow) / 1_000_000.0 else null
+    val powerW = if (voltage != null && currentA != null) currentA * voltage else null
+
+    // CPU / GPU / 机身温度：HardwarePropertiesManager 需设备所有者 / VR 权限，
+    // 普通应用通常抛 SecurityException；读不到对应类别返回 null，不估算。
+    var cpuTemp: Double? = null
+    var gpuTemp: Double? = null
+    var skinTemp: Double? = null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      try {
+        val hpm =
+            getSystemService(Context.HARDWARE_PROPERTIES_SERVICE) as? HardwarePropertiesManager
+        if (hpm != null) {
+          fun firstTemp(type: Int): Double? {
+            val arr = hpm.getDeviceTemperatures(
+                type, HardwarePropertiesManager.TEMPERATURE_CURRENT)
+            val v = arr.firstOrNull() ?: return null
+            return if (v.isFinite() && v > -20f && v < 150f) v.toDouble() else null
+          }
+          cpuTemp = firstTemp(HardwarePropertiesManager.DEVICE_TEMPERATURE_CPU)
+          gpuTemp = firstTemp(HardwarePropertiesManager.DEVICE_TEMPERATURE_GPU)
+          skinTemp = firstTemp(HardwarePropertiesManager.DEVICE_TEMPERATURE_SKIN)
+        }
+      } catch (e: SecurityException) { /* 无权限，兜底空 */ } catch (e: Exception) { /* 兜底空 */ }
+    }
+
     val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     val memoryInfo = ActivityManager.MemoryInfo()
     am.getMemoryInfo(memoryInfo)
@@ -666,6 +701,12 @@ class MainActivity : FlutterActivity() {
       "network.up" to netUp,
       "audio.volume" to volumePct,
       "display.brightness" to brightnessPct,
+      "system.voltage" to voltage,
+      "system.current" to currentA,
+      "battery.power" to powerW,
+      "cpu.temperature" to cpuTemp,
+      "gpu.temperature" to gpuTemp,
+      "mainboard.temperature" to skinTemp,
       "processes" to processes,
     )
   }

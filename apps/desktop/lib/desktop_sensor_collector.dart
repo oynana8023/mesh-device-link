@@ -27,6 +27,8 @@ class DesktopSensorCollector implements SensorCollector {
     'storage.total',
     'audio.volume',
     'display.brightness',
+    'cpu.temperature',
+    'fan.speed',
   ];
 
   @override
@@ -125,6 +127,26 @@ class DesktopSensorCollector implements SensorCollector {
         value: brightness.toDouble(),
         unit: '%',
         label: '亮度',
+      ));
+    }
+
+    final cpuTemp = telemetry['cpu.temperature'];
+    if (cpuTemp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.temperature',
+        value: cpuTemp.toDouble(),
+        unit: '°C',
+        label: 'CPU 温度',
+      ));
+    }
+
+    final fan = telemetry['fan.speed'];
+    if (fan is num) {
+      metrics.add(TelemetryMetric(
+        key: 'fan.speed',
+        value: fan.toDouble(),
+        unit: 'rpm',
+        label: '风扇转速',
       ));
     }
 

@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 IconData metricIcon(String key) {
   if (key.contains('temperature')) return Icons.thermostat;
   if (key.contains('voltage')) return Icons.electrical_services;
+  if (key.contains('current')) return Icons.flash_on;
   if (key.contains('power') ||
       key.contains('watt') ||
       key.contains('consumption')) {
