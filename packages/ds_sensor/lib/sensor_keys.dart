@@ -6,6 +6,7 @@ enum SensorCategory {
   storage,
   battery,
   display,
+  audio,
   process,
   system,
 }
@@ -67,6 +68,8 @@ class SensorKey {
       SensorKey._('power.draw', '整机功耗', 'W', SensorCategory.system);
   static const displayBrightness =
       SensorKey._('display.brightness', '亮度', '%', SensorCategory.display);
+  static const audioVolume =
+      SensorKey._('audio.volume', '音量', '%', SensorCategory.audio);
   static const networkUp =
       SensorKey._('network.up', '上行速率', 'KB/s', SensorCategory.system);
   static const networkDown =
@@ -118,6 +121,7 @@ class SensorKey {
     systemVoltage,
     systemCurrent,
     displayBrightness,
+    audioVolume,
     networkUp,
     networkDown,
     networkConnections,

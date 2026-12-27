@@ -17,6 +17,14 @@ class TelemetryStore {
   List<TelemetryMetric> metricsOf(String peerId) =>
       List.unmodifiable(_metrics[peerId] ?? const []);
 
+  /// 取某对端最近一次某指标读数；未上报该键返回 null。
+  double? metricValueOf(String peerId, String key) {
+    for (final m in _metrics[peerId] ?? const <TelemetryMetric>[]) {
+      if (m.key == key) return m.value;
+    }
+    return null;
+  }
+
   /// 该设备是否曾上报过遥测帧（区分"未收到帧"与"对端暂无读数"）。
   bool hasTelemetrySeen(String peerId) => _telemetrySeen.contains(peerId);
 

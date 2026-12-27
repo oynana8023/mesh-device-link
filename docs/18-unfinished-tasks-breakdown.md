@@ -602,7 +602,7 @@
 **真机反馈核对（静态审查，证据在源码）**：双方链路在线、本机遥测非空；外设五开关置灰、调音量等命令无入口。
 
 - **P10-1 已落地命令 UI 入口补齐（✅ 云端 Dart/UI 落地）**：原生 `executeCommand` 已实现 `volumeSet` / `displayBrightnessSet` / `flashlightToggle` / `ringPhone` / `mediaStop`，但概览此前仅暴露 4 个媒体命令。新增 `SystemControlPanel`（ds_ui），经 `commandAvailable` 按对端能力独立判定：音量 / 亮度滑块（0-100，拖动结束下发）、闪光灯 toggle、响铃寻机、媒体停止；对端不支持即置灰，Windows 空目录自然不出现。
-  - 诚实性约束：音量 / 亮度当前无对端状态回环，滑块初始位置仅占位，不代表对端当前档位，面板注明"以目标值下发，未同步对端当前值"。
+  - 状态回环：音量 / 亮度当前档位由两侧侧车纳入周期遥测回读——Android `AudioManager` 媒体音量档位 / 最大档位归一化、`Settings.System` 屏幕亮度 0-255 归一化；Windows `IAudioEndpointVolume.GetMasterVolumeLevelScalar`、WMI `WmiMonitorBrightnessInstances.CurrentBrightness`。概览面板打开 / 收到遥测帧时读取对端最近一次读数回填滑块；拖动期间（onChanged 置拖动态）不被外部帧打断，松手才下发。未收到读数前保留占位 50；本机本地改动由下一轮周期采集回读上行，事件级即时推送（不等下一轮轮询）仍待状态通道落地。
   - 测试：ds_ui 补 2 条 Widget 回归（全禁用不触发回调 / 可用态触发并回传闪光灯状态）；ds_ui 28 → 30。
 - **P10-2 外设禁用文案诚实化（✅ 落地）**：`peripheralSelectHint` 由"选择对端设备后可用"改为"需先选择对端设备"，去掉"选了即可用"的承诺；已连但角色管线未接通仍显示"该外设管线尚未接通"，避免误读为连接问题。
 
@@ -610,7 +610,7 @@
 
 - 外设原生管线 B-01/B-02、C-01~04：麦克风 / 喇叭 Dart 骨架与原生桥接在，端到端音质 / 双向通话未真机闭环；摄像头 / 副屏原生回 unsupported；收音机扩展无原生映射（占位卡片，待决策保留 / 下线）。
 - E-02 Windows 受控命令全回 unsupported，桌面端命令目录为空。
-- 音量 / 亮度当前值回环待状态通道落地后补滑块真实档位同步。
+- 音量 / 亮度当前值已纳入周期遥测回读并回填滑块（本轮落地）；事件级即时推送（本机改动不等下一轮 5s 轮询即刷新对端）待状态通道落地。
 
 ## 12. 本轮云端落地记录（P11：控制不可用原因诊断上屏 + 热点发现兜底梳理）
 
@@ -1130,3 +1130,21 @@
 **边界 / 待办**：
 - 本轮只收紧中继标签长度，不改变合法 kind 的分类口径；截断只作用于中继层标签，不截断业务 `payload`（payload 大小仍由 64 KiB 上限兜底）。
 - 剩余缺口仍为原生 / 真机阻塞项，云端 Linux 不可替代；未接通管线一律回 `unsupported`，不伪造成功回执。
+
+### 27. 音量 / 亮度双向状态对齐（周期遥测回读回填滑块）
+
+**背景**：此前 `SystemControlPanel` 音量 / 亮度滑块写死 50 占位，未接对端实时档位；目标为双端软件打开即显示对端当前音量 / 亮度，之后无论手机调、电脑本地调，另一端都经同一遥测通道同步更新。
+
+**本轮落地（云端 Dart + 双端原生骨架）**：
+- 协议 / 注册表：`ds_sensor` 新增 `audio.volume`（0-100，`%`，新分类 `audio`）；`display.brightness` 复用既有键；`page_common` 图标 / 强调色补音量（`volume_up`）/ 亮度（`brightness_medium`）分支。
+- 仓库取值：`TelemetryStore.metricValueOf(peerId, key)` 按键取最近一次读数（未上报该键返回 null）；`MeshRepository.metricValueOf` 门面转发。
+- UI：`SystemControlPanel` 接收外部 `volume` / `brightness`（0-100），`didUpdateWidget` 在非拖动状态同步最新读数；拖动期间（onChanged 置拖动态）不被外部帧打断，松手才下发；概览页从 `metricValueOf` 取 `audio.volume` / `display.brightness` 传入面板。
+- 原生回读：Android `telemetry()` 回读媒体音量（`STREAM_MUSIC` 档位 / 最大档位归一化）与屏幕亮度（`Settings.System` 0-255 归一化）；Windows `ReadTelemetry()` 回读主音量（`GetMasterVolumeLevelScalar` ×100）与当前亮度（`WmiMonitorBrightnessInstances.CurrentBrightness`，`WmiPropInt` 补 `VT_UI1` 分支）；读不到的键不上报，不估算填充。
+- 测试：补 store 取值命中 / 未命中 1 例；面板初始值绑定、外部刷新同步、拖动中不被打断、空态占位 4 例。
+
+**验证基线**：ds_protocol 160、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 265 全绿；relay 42 pass / 0 fail；五包 analyze 0 issue。
+
+**边界 / 待真机**：
+- 同步粒度为现有 5s 周期遥测轮询；命令下发成功后对端要等下一轮采集才刷新，事件级即时推送属未落地项。
+- Windows 外接显示器若不暴露 WMI 亮度接口，亮度读数不上报（不伪造）；Android 亮度读系统全局值，应用内临时窗口亮度与系统全局的差异待真机核对。
+- 静音态、媒体播放位置等其余被控状态的双向对齐未纳入本轮。

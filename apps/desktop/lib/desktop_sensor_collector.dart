@@ -25,6 +25,8 @@ class DesktopSensorCollector implements SensorCollector {
     'cpu.usage',
     'storage.used',
     'storage.total',
+    'audio.volume',
+    'display.brightness',
   ];
 
   @override
@@ -103,6 +105,26 @@ class DesktopSensorCollector implements SensorCollector {
         value: storageUsed.toDouble(),
         unit: 'GB',
         label: '已用存储',
+      ));
+    }
+
+    final volume = telemetry['audio.volume'];
+    if (volume is num) {
+      metrics.add(TelemetryMetric(
+        key: 'audio.volume',
+        value: volume.toDouble(),
+        unit: '%',
+        label: '音量',
+      ));
+    }
+
+    final brightness = telemetry['display.brightness'];
+    if (brightness is num) {
+      metrics.add(TelemetryMetric(
+        key: 'display.brightness',
+        value: brightness.toDouble(),
+        unit: '%',
+        label: '亮度',
       ));
     }
 

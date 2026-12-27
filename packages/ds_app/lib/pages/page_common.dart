@@ -21,6 +21,8 @@ IconData metricIcon(String key) {
   if (key.startsWith('battery')) return Icons.battery_full;
   if (key.contains('disk') || key.contains('storage')) return Icons.sd_storage;
   if (key.startsWith('network')) return Icons.wifi;
+  if (key.startsWith('audio')) return Icons.volume_up;
+  if (key == 'display.brightness') return Icons.brightness_medium;
   if (key.startsWith('power')) return Icons.bolt;
   return Icons.insights;
 }

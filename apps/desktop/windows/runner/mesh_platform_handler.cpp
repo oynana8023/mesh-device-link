@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <optional>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -139,6 +140,8 @@ long long WmiPropInt(IWbemClassObject* obj, const wchar_t* prop) {
   if (SUCCEEDED(hr)) {
     if (var.vt == VT_I4 || var.vt == VT_UI4) {
       out = var.lVal;
+    } else if (var.vt == VT_UI1) {
+      out = var.bVal;
     } else if (var.vt == VT_UI8) {
       out = static_cast<long long>(var.ullVal);
     } else if (var.vt == VT_BSTR && var.bstrVal != nullptr) {
@@ -595,6 +598,75 @@ bool SetBrightnessDdcCi(int percent, std::string& message) {
 bool SetScreenBrightness(int percent, std::string& message) {
   if (SetBrightnessWmi(percent, message)) return true;
   return SetBrightnessDdcCi(percent, message);
+}
+
+// 当前主音量（0-1）：经默认渲染端点回读；端点不可用或读取失败返回 nullopt。
+std::optional<double> GetMasterVolumeScalar() {
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) return std::nullopt;
+
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
+    enumerator->Release();
+    return std::nullopt;
+  }
+
+  IAudioEndpointVolume* endpoint_volume = nullptr;
+  hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&endpoint_volume));
+  device->Release();
+  if (FAILED(hr)) {
+    enumerator->Release();
+    return std::nullopt;
+  }
+
+  float scalar = 0.0f;
+  hr = endpoint_volume->GetMasterVolumeLevelScalar(&scalar);
+  endpoint_volume->Release();
+  enumerator->Release();
+  if (FAILED(hr)) return std::nullopt;
+  if (scalar < 0.0f) scalar = 0.0f;
+  if (scalar > 1.0f) scalar = 1.0f;
+  return static_cast<double>(scalar);
+}
+
+// 当前屏幕亮度（0-100）：root\wmi WmiMonitorBrightnessInstances 首条 CurrentBrightness；
+// 监视器不暴露 WMI 亮度接口时返回 nullopt，不估算填充。
+std::optional<int> GetCurrentBrightnessPercent() {
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) return std::nullopt;
+
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\wmi"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    locator->Release();
+    return std::nullopt;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  std::optional<int> result;
+  ForEachWmiInstance(
+      services, L"SELECT * FROM WmiMonitorBrightnessInstances",
+      [&](IWbemClassObject* inst) {
+        if (result.has_value()) return;
+        long long val = WmiPropInt(inst, L"CurrentBrightness");
+        if (val >= 0 && val <= 100) result = static_cast<int>(val);
+      });
+
+  services->Release();
+  locator->Release();
+  return result;
 }
 
 }  // namespace
@@ -1353,6 +1425,16 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
     }
     last_cpu_total_ = total;
     last_cpu_idle_ = idle_now;
+  }
+
+  // 当前主音量（0-100）：默认渲染端点标量 ×100；端点不可用不上报该键。
+  if (auto volume = GetMasterVolumeScalar()) {
+    telemetry.emplace("audio.volume", static_cast<double>(*volume * 100.0));
+  }
+
+  // 当前屏幕亮度（0-100）：WMI 首条实例 CurrentBrightness；不暴露则不上报。
+  if (auto brightness = GetCurrentBrightnessPercent()) {
+    telemetry.emplace("display.brightness", static_cast<double>(*brightness));
   }
 
   telemetry.emplace("processes", flutter::EncodableValue(std::move(ProcessList())));

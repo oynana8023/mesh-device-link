@@ -7,8 +7,9 @@ import 'l10n/ui_localizations.dart';
 /// 系统控制面板：音量 / 亮度 / 闪光灯 / 响铃 / 媒体停止。
 ///
 /// 回调由应用层接到控制通道；每个控件按对端能力声明独立判定可用性，
-/// 对端不支持时置灰，不暴露未落地入口。音量 / 亮度以目标值下发，当前未
-/// 同步对端实时值，滑块初始位置仅为占位，不代表对端当前档位。
+/// 对端不支持时置灰，不暴露未落地入口。音量 / 亮度的当前档位由对端遥测
+/// 读数传入（[volume] / [brightness]，0-100）；未收到读数时保留占位值，
+/// 用户正在拖动期间不被外部刷新打断。
 class SystemControlPanel extends StatefulWidget {
   /// 音量命令是否可下发。
   final bool canVolume;
@@ -24,6 +25,12 @@ class SystemControlPanel extends StatefulWidget {
 
   /// 媒体停止命令是否可下发。
   final bool canStop;
+
+  /// 对端当前音量档位（0-100）；未收到遥测读数为 null。
+  final int? volume;
+
+  /// 对端当前亮度档位（0-100）；未收到遥测读数为 null。
+  final int? brightness;
 
   /// 音量（0-100）下发回调；仅在拖动结束时触发。
   final void Function(int volume)? onVolume;
@@ -47,6 +54,8 @@ class SystemControlPanel extends StatefulWidget {
     this.canFlashlight = false,
     this.canRing = false,
     this.canStop = false,
+    this.volume,
+    this.brightness,
     this.onVolume,
     this.onBrightness,
     this.onFlashlight,
@@ -59,14 +68,33 @@ class SystemControlPanel extends StatefulWidget {
 }
 
 class _SystemControlPanelState extends State<SystemControlPanel> {
-  /// 音量占位档位（0-100）；未同步对端当前值。
-  int _volume = 50;
+  /// 音量档位（0-100）；收到对端遥测读数前为占位 50。
+  late int _volume = widget.volume ?? 50;
 
-  /// 亮度占位档位（0-100）；未同步对端当前值。
-  int _brightness = 50;
+  /// 亮度档位（0-100）；收到对端遥测读数前为占位 50。
+  late int _brightness = widget.brightness ?? 50;
 
   /// 闪光灯本地开关态。
   bool _flashlightOn = false;
+
+  /// 音量滑块是否正在被拖动；拖动期间不被外部遥测刷新打断。
+  bool _volumeDragging = false;
+
+  /// 亮度滑块是否正在被拖动；拖动期间不被外部遥测刷新打断。
+  bool _brightnessDragging = false;
+
+  @override
+  void didUpdateWidget(covariant SystemControlPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_volumeDragging && widget.volume != null && widget.volume != _volume) {
+      _volume = widget.volume!;
+    }
+    if (!_brightnessDragging &&
+        widget.brightness != null &&
+        widget.brightness != _brightness) {
+      _brightness = widget.brightness!;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,8 +113,15 @@ class _SystemControlPanelState extends State<SystemControlPanel> {
             note: strings.sysVolumeNote,
             value: _volume.toDouble(),
             enabled: widget.canVolume,
-            onChanged: (v) => setState(() => _volume = v.round()),
-            onEnd: (v) => widget.onVolume?.call(v.round()),
+            onChanged: (v) {
+              _volumeDragging = true;
+              setState(() => _volume = v.round());
+            },
+            onEnd: (v) {
+              _volumeDragging = false;
+              setState(() => _volume = v.round());
+              widget.onVolume?.call(v.round());
+            },
           ),
           const SizedBox(height: 10),
           _SliderRow(
@@ -95,8 +130,15 @@ class _SystemControlPanelState extends State<SystemControlPanel> {
             note: strings.sysVolumeNote,
             value: _brightness.toDouble(),
             enabled: widget.canBrightness,
-            onChanged: (v) => setState(() => _brightness = v.round()),
-            onEnd: (v) => widget.onBrightness?.call(v.round() / 100.0),
+            onChanged: (v) {
+              _brightnessDragging = true;
+              setState(() => _brightness = v.round());
+            },
+            onEnd: (v) {
+              _brightnessDragging = false;
+              setState(() => _brightness = v.round());
+              widget.onBrightness?.call(v.round() / 100.0);
+            },
           ),
           const SizedBox(height: 12),
           Wrap(

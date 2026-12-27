@@ -161,6 +161,9 @@ class OverviewPage extends StatelessWidget {
         canFlashlight: canRun(DeviceCommand.flashlightToggle),
         canRing: canRun(DeviceCommand.ringPhone),
         canStop: canRun(DeviceCommand.mediaStop),
+        volume: repository.metricValueOf(activeId, 'audio.volume')?.round(),
+        brightness:
+            repository.metricValueOf(activeId, 'display.brightness')?.round(),
         onVolume: (v) => _dispatch(context, repository, peerId,
             DeviceCommand.volumeSet, {'volume': v}),
         onBrightness: (b) => _dispatch(context, repository, peerId,

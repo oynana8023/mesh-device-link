@@ -22,6 +22,8 @@ class AndroidSensorCollector implements SensorCollector {
     'storage.total',
     'network.up',
     'network.down',
+    'audio.volume',
+    'display.brightness',
   ];
 
   @override
@@ -139,6 +141,26 @@ class AndroidSensorCollector implements SensorCollector {
         value: netUp.toDouble(),
         unit: 'KB/s',
         label: '上行速率',
+      ));
+    }
+
+    final volume = telemetry['audio.volume'];
+    if (volume is num) {
+      metrics.add(TelemetryMetric(
+        key: 'audio.volume',
+        value: volume.toDouble(),
+        unit: '%',
+        label: '音量',
+      ));
+    }
+
+    final brightness = telemetry['display.brightness'];
+    if (brightness is num) {
+      metrics.add(TelemetryMetric(
+        key: 'display.brightness',
+        value: brightness.toDouble(),
+        unit: '%',
+        label: '亮度',
       ));
     }
 

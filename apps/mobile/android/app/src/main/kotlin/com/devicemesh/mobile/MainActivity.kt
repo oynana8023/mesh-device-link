@@ -640,6 +640,19 @@ class MainActivity : FlutterActivity() {
     val (storageTotal, storageAvail) = storageStats()
     val (netDown, netUp) = networkRates()
 
+    // 当前媒体音量（0-100）：STREAM_MUSIC 档位 / 最大档位归一化。
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val maxStream = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val currentStream = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val volumePct = if (maxStream > 0) currentStream * 100.0 / maxStream else null
+
+    // 当前屏幕亮度（0-100）：系统全局亮度 0-255 归一化；读不到为 null。
+    val brightnessRaw = try {
+      Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+    } catch (e: Exception) { -1 }
+    val brightnessPct =
+        if (brightnessRaw in 0..255) brightnessRaw * 100.0 / 255.0 else null
+
     return mapOf(
       "battery.level" to batteryPct,
       "battery.temperature" to if (temp >= 0) temp / 10.0 else null,
@@ -651,6 +664,8 @@ class MainActivity : FlutterActivity() {
       "storage.used" to (storageTotal - storageAvail),
       "network.down" to netDown,
       "network.up" to netUp,
+      "audio.volume" to volumePct,
+      "display.brightness" to brightnessPct,
       "processes" to processes,
     )
   }

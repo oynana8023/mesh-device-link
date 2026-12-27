@@ -368,6 +368,10 @@ class MeshRepository extends ChangeNotifier {
   List<TelemetryMetric> metricsOf(String peerId) =>
       _telemetry.metricsOf(peerId);
 
+  /// 取某对端最近一次某指标读数；未上报该键返回 null。
+  double? metricValueOf(String peerId, String key) =>
+      _telemetry.metricValueOf(peerId, key);
+
   /// 该设备是否曾上报过遥测帧（区分"未收到帧"与"对端暂无读数"）。
   bool hasTelemetrySeen(String peerId) => _telemetry.hasTelemetrySeen(peerId);
   List<ProcessEntry> processesOf(String peerId) =>
