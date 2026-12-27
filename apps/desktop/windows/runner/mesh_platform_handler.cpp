@@ -17,10 +17,6 @@
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
 
-// 当前 SDK 头文件未导出 RtlGetVersion 原型，这里前向声明；
-// 用它替代已弃用的 GetVersionExW 读取系统版本。ntdll 默认链接，无需额外库。
-extern "C" LONG RtlGetVersion(OSVERSIONINFOW* lpVersionInformation);
-
 namespace {
 
 // 宽字符转 UTF-8 窄串；入参为空或转换失败时返回空串，不编造名称。
@@ -1289,17 +1285,8 @@ flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
   flutter::EncodableMap out;
   out.emplace("platform", flutter::EncodableValue("windows"));
 
-  OSVERSIONINFOW os{};
-  os.dwOSVersionInfoSize = sizeof(os);
-  if (RtlGetVersion(&os) == 0 /* STATUS_SUCCESS */) {
-    out.emplace("majorVersion", static_cast<int64_t>(os.dwMajorVersion));
-    out.emplace("minorVersion", static_cast<int64_t>(os.dwMinorVersion));
-    out.emplace("buildNumber", static_cast<int64_t>(os.dwBuildNumber));
-    if (os.szCSDVersion[0] != L'\0') {
-      out.emplace("osVersion", WideToUtf8(os.szCSDVersion));
-    }
-  }
-
+  // 系统版本号走 WMI Win32_OperatingSystem 补齐；此处先用 kernel32
+  // 已链接的 GetSystemInfo 给出处理器架构，避免引入 ntdll 未解析符号。
   SYSTEM_INFO system_info{};
   GetSystemInfo(&system_info);
   out.emplace("processorArchitecture",
