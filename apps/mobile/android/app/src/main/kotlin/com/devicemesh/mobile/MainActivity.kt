@@ -30,6 +30,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.view.KeyEvent
+import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -678,7 +679,7 @@ class MainActivity : FlutterActivity() {
 
     // 传感器清单：列出本机注册的全部传感器类型 / 厂商，便于核对可用温度 / 加速度等。
     val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-    val sensors = sensorManager?.getSensorList(SensorManager.TYPE_ALL) ?: emptyList()
+    val sensors = sensorManager?.getSensorList(Sensor.TYPE_ALL) ?: emptyList()
     val sensorNames = sensors.joinToString(", ") { "${it.name}(${it.type})" }
     probes += probeEntry("sensors.list", "SensorManager", "getSensorList(TYPE_ALL)",
       if (sensors.isNotEmpty()) "ok" else "empty", sensors.size, sensorNames)
