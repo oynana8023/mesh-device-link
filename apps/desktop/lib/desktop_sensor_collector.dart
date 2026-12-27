@@ -23,6 +23,7 @@ class DesktopSensorCollector implements SensorCollector {
     'memory.used',
     'memory.available',
     'cpu.usage',
+    'cpu.frequency',
     'storage.used',
     'storage.total',
     'audio.volume',
@@ -88,6 +89,16 @@ class DesktopSensorCollector implements SensorCollector {
         value: cpuUsage.toDouble(),
         unit: '%',
         label: 'CPU 占用',
+      ));
+    }
+
+    final cpuFreq = telemetry['cpu.frequency'];
+    if (cpuFreq is num) {
+      metrics.add(TelemetryMetric(
+        key: 'cpu.frequency',
+        value: cpuFreq.toDouble(),
+        unit: 'MHz',
+        label: 'CPU 频率',
       ));
     }
 

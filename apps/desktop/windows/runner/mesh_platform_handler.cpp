@@ -280,6 +280,43 @@ flutter::EncodableMap FanSpeeds() {
   return out;
 }
 
+// CPU 当前运行频率（MHz）。标准 WMI Win32_Processor.CurrentClockSpeed；
+// 多处理器取首条有效读数，读不到不上报该键，不估算填充。
+flutter::EncodableMap CurrentCpuClock() {
+  flutter::EncodableMap out;
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) return out;
+
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\cimv2"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    locator->Release();
+    return out;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  std::optional<long long> mhz;
+  ForEachWmiInstance(services, L"SELECT * FROM Win32_Processor",
+      [&](IWbemClassObject* inst) {
+        if (mhz.has_value()) return;
+        long long cur = WmiPropInt(inst, L"CurrentClockSpeed");
+        if (cur > 0) mhz = cur;
+      });
+  if (mhz.has_value()) {
+    out.emplace("cpu.frequency", static_cast<double>(*mhz));
+  }
+
+  services->Release();
+  locator->Release();
+  return out;
+}
+
 // 媒体控制 APPCOMMAND 命令码（winuser.h 不导出 APPCOMMAND_* 常量，按系统值定义）。
 // 经 WM_APPCOMMAND 广播到前台媒体会话，等价于系统媒体按键。
 constexpr int kAppCommandMediaNextTrack = 11;
@@ -889,6 +926,8 @@ flutter::EncodableList BuildDiagnosticProbes() {
            true, "Win32_Processor");
   wmiProbe("cpu.load", L"SELECT * FROM Win32_Processor", L"LoadPercentage",
            true, "Win32_Processor");
+  wmiProbe("cpu.frequency", L"SELECT * FROM Win32_Processor",
+           L"CurrentClockSpeed", true, "Win32_Processor");
   wmiProbe("gpu.name", L"SELECT * FROM Win32_VideoController", L"Name",
            false, "Win32_VideoController");
   wmiProbe("system.model", L"SELECT * FROM Win32_ComputerSystem", L"Model",
@@ -1728,6 +1767,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
     telemetry.emplace(kv.first, kv.second);
   }
   for (const auto& kv : FanSpeeds()) {
+    telemetry.emplace(kv.first, kv.second);
+  }
+  for (const auto& kv : CurrentCpuClock()) {
     telemetry.emplace(kv.first, kv.second);
   }
 

@@ -39,6 +39,7 @@ void main() {
             'memory.total': 8 * 1024 * 1024 * 1024,
             'memory.available': 3 * 1024 * 1024 * 1024,
             'cpu.usage': 42.5,
+            'cpu.frequency': 3500.0,
             'storage.total': 256.0,
             'storage.used': 120.0,
             'battery.level': 88.0,
@@ -60,6 +61,9 @@ void main() {
         ]));
     final cpu = metrics.firstWhere((m) => m.key == 'cpu.usage');
     expect(cpu.value, closeTo(42.5, 1e-6));
+    final freq = metrics.firstWhere((m) => m.key == 'cpu.frequency');
+    expect(freq.value, closeTo(3500.0, 1e-6));
+    expect(freq.unit, 'MHz');
   });
 
   test('getTelemetry 回传热区温度与风扇转速时映射为对应指标', () async {

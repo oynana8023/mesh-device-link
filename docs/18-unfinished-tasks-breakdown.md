@@ -1271,3 +1271,16 @@
 **验证基线**：ds_app 266 全绿；analyze 0 issue。
 
 **边界 / 待真机**：趋势曲线是否出图仍取决于真机实际上报的样本；未接通的指标不会凭空生成曲线。
+
+### 36. Windows 遥测补 CPU 当前频率
+
+**背景**：Android 侧车已上报 cpu.frequency；Windows 遥测原先只有占用/温度/风扇，当前运行频率未上报，概览趋势该键无样本。
+
+**本轮落地**：
+- C++ 新增 CurrentCpuClock()：经标准 WMI Win32_Processor.CurrentClockSpeed 读取首条有效频率（MHz），读不到不上报；ReadTelemetry 汇入 cpu.frequency。
+- 诊断探测表补 cpu.frequency（CurrentClockSpeed）一条，便于真机核对接口可用性。
+- desktop 采集器白名单与解析对齐 cpu.frequency（MHz），与 Android 侧口径一致；测试补频率断言。
+
+**验证基线**：desktop 7 全绿、analyze 0 issue；C++ 由 build-desktop 流水线兜底编译。
+
+**边界 / 待真机**：CurrentClockSpeed 为 WMI 上报值，部分机型可能恒等于标称频率；逐核心频率、GPU 频率标准接口读不到，留厂商私有层。
