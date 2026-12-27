@@ -1245,3 +1245,16 @@
 **边界 / 待真机**：
 - 显示器刷新率（`VideoController.CurrentRefreshRate`）需与显卡输出 / 显示器配对对齐，本轮未纳入；真机探测表确认后再补。
 - 组装机 / 虚拟适配器 Speed 常为 0、NetConnectionStatus 为未知，相关行隐藏不占位；Android 网卡速率本轮未采集，留 null。
+
+### 34. GPU 厂商名归一化
+
+**背景**：原显卡厂商字段直接取 WMI `VideoProcessor`，常与型号重复或为空；卡片不能稳定显示 NVIDIA / AMD / Intel。
+
+**本轮落地**：
+- 纯函数 `gpuVendorFromModel(gpuName)`：从型号名关键词提取 NVIDIA（GeForce/RTX/GTX）、AMD（Radeon/Vega）、Intel（UHD/Iris/HD Graphics）、Qualcomm（Adreno）、ARM（Mali）；识别不出返空。
+- 硬件卡片：原生 vendor 非空用原值，为空时按型号名兜底归类，避免显卡行只显示型号。
+- 测试：各厂商识别与未知回落；卡片以空 vendor + Radeon 型号渲染出 AMD 兜底。
+
+**验证基线**：ds_protocol 169、ds_app 266 全绿；其余 analyze 0 issue；relay 42 pass / 0 fail。
+
+**边界 / 待真机**：多显卡 / 移动端 GPU 命名差异真机核对；品牌定制名（如 OEM 显卡名）识别不出时厂商列留空，不臆测。

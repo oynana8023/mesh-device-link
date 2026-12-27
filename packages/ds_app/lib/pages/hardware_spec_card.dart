@@ -94,8 +94,10 @@ class HardwareSpecCard extends StatelessWidget {
         rows: [
           ...hw.gpus.map((g) => _InfoRow(
                 label: strings.hwFieldModel,
-                value:
-                    [g.name, g.vendor].where((s) => s.isNotEmpty).join(' · '),
+                value: [
+                  g.name,
+                  g.vendor.isNotEmpty ? g.vendor : gpuVendorFromModel(g.name),
+                ].where((s) => s.isNotEmpty).join(' · '),
               )),
           ...hw.gpus.expand((g) => [
                 _InfoRow(

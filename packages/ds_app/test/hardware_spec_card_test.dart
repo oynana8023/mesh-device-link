@@ -35,7 +35,7 @@ void main() {
           ],
         ),
         gpus: const [
-          GpuSpec(name: 'Radeon RX 580', adapterMemoryMb: 8192, vendor: 'AMD'),
+          GpuSpec(name: 'Radeon RX 580', adapterMemoryMb: 8192),
         ],
         disks: const [
           DiskSpec(

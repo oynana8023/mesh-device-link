@@ -44,4 +44,19 @@ void main() {
       expect(cpuVendorFromModel('Unknown Processor'), '');
     });
   });
+
+  group('gpuVendorFromModel', () {
+    test('从显卡名提取 NVIDIA / AMD / Intel / Qualcomm', () {
+      expect(gpuVendorFromModel('NVIDIA GeForce RTX 3060'), 'NVIDIA');
+      expect(gpuVendorFromModel('GeForce GTX 1660'), 'NVIDIA');
+      expect(gpuVendorFromModel('Radeon RX 580'), 'AMD');
+      expect(gpuVendorFromModel('Intel(R) UHD Graphics 730'), 'Intel');
+      expect(gpuVendorFromModel('Qualcomm Adreno 730'), 'Qualcomm');
+    });
+
+    test('识别不出返回空串', () {
+      expect(gpuVendorFromModel(''), '');
+      expect(gpuVendorFromModel('Unknown Display'), '');
+    });
+  });
 }

@@ -40,3 +40,30 @@ String cpuVendorFromModel(String modelName) {
   if (m.contains('arm')) return 'ARM';
   return '';
 }
+
+/// 从显卡型号名提取厂商标识；识别不出返回空串。
+///
+/// 型号名样例：`NVIDIA GeForce RTX 3060`、`Radeon RX 580`、
+/// `Intel(R) UHD Graphics 730`、`Qualcomm Adreno 730`。
+String gpuVendorFromModel(String gpuName) {
+  final m = gpuName.toLowerCase();
+  if (m.contains('nvidia') ||
+      m.contains('geforce') ||
+      m.contains('ge force') ||
+      m.contains('rtx') ||
+      m.contains('gtx')) {
+    return 'NVIDIA';
+  }
+  if (m.contains('amd') || m.contains('radeon') || m.contains('vega')) {
+    return 'AMD';
+  }
+  if (m.contains('intel') ||
+      m.contains('uhd') ||
+      m.contains('iris') ||
+      m.contains(' hd graphics')) {
+    return 'Intel';
+  }
+  if (m.contains('qualcomm') || m.contains('adreno')) return 'Qualcomm';
+  if (m.contains('mali')) return 'ARM';
+  return '';
+}
