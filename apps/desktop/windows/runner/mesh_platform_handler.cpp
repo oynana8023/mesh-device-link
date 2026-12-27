@@ -1869,6 +1869,16 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
         net.emplace("name", name);
         net.emplace("macAddress", mac);
         net.emplace("kind", kind);
+        const long long speed = WmiPropInt(n, L"Speed");
+        if (speed > 0) {
+          net.emplace("speedBps", static_cast<int64_t>(speed));
+        }
+        const long long connStatus =
+            WmiPropInt(n, L"NetConnectionStatus");
+        if (connStatus != 0) {
+          // 7 = 已连接；其余状态记为未连接。
+          net.emplace("connected", connStatus == 7);
+        }
         networks.push_back(flutter::EncodableValue(std::move(net)));
       });
       out.emplace("networks", flutter::EncodableValue(std::move(networks)));

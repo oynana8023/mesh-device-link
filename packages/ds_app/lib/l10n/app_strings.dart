@@ -216,6 +216,9 @@ abstract final class AppStrings {
   static const hwFieldDriver = '驱动';
   static const hwFieldVendor = '厂商';
   static const hwFieldMac = 'MAC 地址';
+  static const hwFieldSpeed = '链路速率';
+  static const netOnline = '已连接';
+  static const netOffline = '未连接';
   static const hwFieldArch = '架构';
   static const hwFieldBios = 'BIOS';
   static const hwFieldVersion = '版本';

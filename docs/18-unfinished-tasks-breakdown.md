@@ -1229,3 +1229,19 @@
 
 **边界 / 待真机**：
 - 组装机 `ComputerSystem.Model` 常为通用字符串，类型字段可能为 0；探测结果如实记录，真机回传后核对是否需要补充别来源。
+
+### 33. 网卡链路速率与连接状态
+
+**背景**：对照图吧工具箱网卡一项，原网卡规格只有名称 / MAC / 类型，缺链路速率与是否在线。本轮在标准 WMI 可读范围内补齐。
+
+**本轮落地**：
+- 协议模型 `NetworkAdapterSpec` 新增 `speedBps`（链路速率 bps，可空）与 `connected`（已连接，可空）；解码新增 `asNullableBool`，脏类型回落 null。
+- Windows 侧车：`Win32_NetworkAdapter.Speed` 填 `speedBps`（>0 才填）；`NetConnectionStatus`（7=已连接）映射 `connected`，状态未知留空。
+- UI 硬件卡片：网卡名称行末尾显示在线 / 未连接；新增链路速率行，按 bps 格式化为 Gbps / Mbps / kbps；无速率读数时隐藏该行。
+- 测试：模型往返保留新字段、脏类型回落；卡片渲染在线状态与速率断言。
+
+**验证基线**：ds_protocol 167、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 266、mobile 3、desktop 7 全绿；relay 42 pass / 0 fail；analyze 0 issue。
+
+**边界 / 待真机**：
+- 显示器刷新率（`VideoController.CurrentRefreshRate`）需与显卡输出 / 显示器配对对齐，本轮未纳入；真机探测表确认后再补。
+- 组装机 / 虚拟适配器 Speed 常为 0、NetConnectionStatus 为未知，相关行隐藏不占位；Android 网卡速率本轮未采集，留 null。

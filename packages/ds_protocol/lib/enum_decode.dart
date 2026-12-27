@@ -29,6 +29,9 @@ num asNumOr(Object? value, num fallback) =>
 /// 安全读取布尔字段：值为 null 或类型不符时回落 [fallback]。
 bool asBoolOr(Object? value, bool fallback) => value is bool ? value : fallback;
 
+/// 安全读取可空布尔字段：值为 null 或类型不符时返回 null。
+bool? asNullableBool(Object? value) => value is bool ? value : null;
+
 /// 安全读取非负整数：值为 null / 类型不符 / 非有限数（NaN、Infinity）/
 /// 负值时回落 [fallback]。用于时间戳、字节量、计数等不得为负的字段。
 int asNonNegativeInt(Object? value, int fallback) {

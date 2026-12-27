@@ -108,6 +108,9 @@ class AppStringsDictionary {
   String get hwFieldDriver => _isEn ? 'Driver' : AppStrings.hwFieldDriver;
   String get hwFieldVendor => _isEn ? 'Vendor' : AppStrings.hwFieldVendor;
   String get hwFieldMac => _isEn ? 'MAC' : AppStrings.hwFieldMac;
+  String get hwFieldSpeed => _isEn ? 'Link Speed' : AppStrings.hwFieldSpeed;
+  String get netOnline => _isEn ? 'Connected' : AppStrings.netOnline;
+  String get netOffline => _isEn ? 'Disconnected' : AppStrings.netOffline;
   String get hwFieldArch => _isEn ? 'Architecture' : AppStrings.hwFieldArch;
   String get hwFieldBios => _isEn ? 'BIOS' : AppStrings.hwFieldBios;
   String get hwFieldVersion => _isEn ? 'Version' : AppStrings.hwFieldVersion;

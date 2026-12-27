@@ -44,11 +44,13 @@ void main() {
               interfaceType: 'NVMe',
               health: 'OK'),
         ],
-        networks: const [
+        networks: [
           NetworkAdapterSpec(
               name: 'WiFi USB Adapter',
               macAddress: 'A8-11-22-33-44-55',
-              kind: 'wifi'),
+              kind: 'wifi',
+              speedBps: 1000000000,
+              connected: true),
         ],
         audio: const [AudioAdapterSpec(name: 'HD Audio Device')],
         monitors: const [
@@ -102,7 +104,8 @@ void main() {
     expect(find.text('8.0 GB'), findsOneWidget);
     expect(find.text('Flash War S500 Pro · NVMe'), findsOneWidget);
     expect(find.text('476.9 GB'), findsOneWidget);
-    expect(find.text('WiFi USB Adapter · 无线网络'), findsOneWidget);
+    expect(find.text('WiFi USB Adapter · 无线网络 · 已连接'), findsOneWidget);
+    expect(find.text('1.0 Gbps'), findsOneWidget);
     expect(find.text('H15F8[SKG1502] · 默认显示器 · 主屏'), findsOneWidget);
     expect(find.text('1920 × 1080'), findsOneWidget);
     expect(find.text('B85 整机'), findsOneWidget);

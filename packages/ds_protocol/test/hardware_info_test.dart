@@ -52,6 +52,8 @@ void main() {
             name: 'WiFi 6 802.11ax USB Adapter',
             macAddress: 'A8-44-11-22-33-44',
             kind: 'wifi',
+            speedBps: 1200000000,
+            connected: true,
           ),
         ],
         audio: [AudioAdapterSpec(name: 'High Definition Audio Device')],
@@ -80,6 +82,8 @@ void main() {
       expect(restored.gpus.single.adapterMemoryMb, 8192);
       expect(restored.disks.single.model, 'Flash War S500 Pro');
       expect(restored.networks.single.kind, 'wifi');
+      expect(restored.networks.single.speedBps, 1200000000);
+      expect(restored.networks.single.connected, true);
       expect(restored.audio.single.name, 'High Definition Audio Device');
       expect(restored.monitors.single.modelName, 'H15F8[SKG1502]');
       expect(restored.monitors.single.widthPx, 1920);
@@ -152,6 +156,17 @@ void main() {
       expect(cpu.physicalCores, null);
       expect(cpu.logicalThreads, null);
       expect(cpu.architecture, '');
+    });
+    test('网卡链路字段脏值回落 null，不抛异常', () {
+      final net = NetworkAdapterSpec.fromJson({
+        'name': 'ETH',
+        'kind': 'ethernet',
+        'speedBps': 'many',
+        'connected': 'yes',
+      });
+      expect(net.speedBps, null);
+      expect(net.connected, null);
+      expect(net.kind, 'ethernet');
     });
   });
 

@@ -260,16 +260,26 @@ class NetworkAdapterSpec {
   /// 链路类型：`wifi` / `ethernet` / 未知 `unknown`。
   final String kind;
 
+  /// 链路速率（bps）；未知或未连接为 null。
+  final int? speedBps;
+
+  /// 是否已连接到网络；未知为 null。
+  final bool? connected;
+
   const NetworkAdapterSpec({
     this.name = '',
     this.macAddress = '',
     this.kind = 'unknown',
+    this.speedBps,
+    this.connected,
   });
 
   Map<String, dynamic> toJson() => {
         'name': name,
         'macAddress': macAddress,
         'kind': kind,
+        'speedBps': speedBps,
+        'connected': connected,
       };
 
   factory NetworkAdapterSpec.fromJson(Map<String, dynamic> json) =>
@@ -279,6 +289,8 @@ class NetworkAdapterSpec {
         kind: asStringOrEmpty(json['kind']).isEmpty
             ? 'unknown'
             : asStringOrEmpty(json['kind']),
+        speedBps: asNullableNonNegativeInt(json['speedBps']),
+        connected: asNullableBool(json['connected']),
       );
 }
 

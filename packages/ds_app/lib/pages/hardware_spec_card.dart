@@ -137,9 +137,15 @@ class HardwareSpecCard extends StatelessWidget {
         rows: [
           ...hw.networks.map((n) => _InfoRow(
                 label: strings.hwFieldModel,
-                value: [n.name, _kindLabel(n.kind)]
-                    .where((s) => s.isNotEmpty)
-                    .join(' · '),
+                value: [
+                  n.name,
+                  _kindLabel(n.kind),
+                  _netState(n.connected, strings),
+                ].where((s) => s.isNotEmpty).join(' · '),
+              )),
+          ...hw.networks.map((n) => _InfoRow(
+                label: strings.hwFieldSpeed,
+                value: _netSpeed(n.speedBps),
               )),
           ...hw.networks.map(
               (n) => _InfoRow(label: strings.hwFieldMac, value: n.macAddress)),
@@ -239,6 +245,18 @@ class HardwareSpecCard extends StatelessWidget {
         'ethernet' => strings.hwKindEthernet,
         _ => '',
       };
+
+  String _netState(bool? connected, AppStringsDictionary dict) {
+    if (connected == null) return '';
+    return connected ? dict.netOnline : dict.netOffline;
+  }
+
+  String? _netSpeed(int? bps) {
+    if (bps == null || bps <= 0) return null;
+    if (bps >= 1000000000) return '${(bps / 1e9).toStringAsFixed(1)} Gbps';
+    if (bps >= 1000000) return '${(bps / 1e6).toStringAsFixed(0)} Mbps';
+    return '${(bps / 1e3).toStringAsFixed(0)} kbps';
+  }
 }
 
 /// 单条键值行：标签左对齐次要色，值右侧；值为空时不可见。
