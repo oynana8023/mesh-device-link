@@ -7,7 +7,6 @@
 #include <wbemidl.h>
 #include <comdef.h>
 #include <oleauto.h>
-#include <winternl.h>
 #include <physicalmonitorenumerationapi.h>
 #include <lowlevelmonitorconfigurationapi.h>
 
@@ -17,6 +16,10 @@
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
+
+// 当前 SDK 头文件未导出 RtlGetVersion 原型，这里前向声明；
+// 用它替代已弃用的 GetVersionExW 读取系统版本。ntdll 默认链接，无需额外库。
+extern "C" LONG RtlGetVersion(OSVERSIONINFOW* lpVersionInformation);
 
 namespace {
 
