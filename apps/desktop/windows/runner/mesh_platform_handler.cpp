@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <iphlpapi.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <wbemidl.h>
@@ -15,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <cmath>
+#include <cstdlib>
 
 #include <flutter/encodable_value.h>
 #include <flutter/standard_method_codec.h>
@@ -867,6 +869,36 @@ flutter::EncodableList BuildDiagnosticProbes() {
         flutter::EncodableValue(), "监视器未暴露 WMI 亮度接口"));
   }
 
+  // 网络接口字节计数：GetIfTable 枚举非回环接口数；取不到表记 error。
+  {
+    PMIB_IFTABLE netTable = nullptr;
+    DWORD netSize = 0;
+    DWORD netHr = GetIfTable(nullptr, &netSize, FALSE);
+    if (netHr == ERROR_BUFFER_OVERFLOW) {
+      netTable = static_cast<PMIB_IFTABLE>(malloc(netSize));
+      if (netTable != nullptr &&
+          GetIfTable(netTable, &netSize, FALSE) == NO_ERROR) {
+        DWORD nonLoop = 0;
+        for (DWORD i = 0; i < netTable->dwNumEntries; ++i) {
+          if (netTable->table[i].dwType != IF_TYPE_SOFTWARE_LOOPBACK) {
+            ++nonLoop;
+          }
+        }
+        probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
+            "GetIfTable", "ok", static_cast<int64_t>(nonLoop), ""));
+      } else {
+        probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
+            "GetIfTable", "error", flutter::EncodableValue(),
+            "接口表读取失败"));
+      }
+      free(netTable);
+    } else {
+      probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
+          "GetIfTable", "error", flutter::EncodableValue(),
+          "GetIfTable 容量查询失败"));
+    }
+  }
+
   // —— WMI root\cimv2 ——
   IWbemLocator* locator = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
@@ -1716,6 +1748,54 @@ bool MeshPlatformHandler::ExportDiagnosticLog(const std::string& text,
   return true;
 }
 
+// 网络上下行速率（KB/s）。经 IP Helper GetIfTable 累加各物理 / 无线接口的
+// IP 字节计数（排除回环），与上次采样差值除以时间间隔换算；首次无基线或
+// 间隔过短不上报，计数回退（接口重置）时跳过本次，不产生负速率。
+flutter::EncodableMap MeshPlatformHandler::NetworkThroughput() {
+  flutter::EncodableMap result;
+
+  PMIB_IFTABLE table = nullptr;
+  DWORD size = 0;
+  if (GetIfTable(nullptr, &size, FALSE) != ERROR_BUFFER_OVERFLOW) return result;
+  table = static_cast<PMIB_IFTABLE>(malloc(size));
+  if (table == nullptr) return result;
+  if (GetIfTable(table, &size, FALSE) != NO_ERROR) {
+    free(table);
+    return result;
+  }
+
+  long long in_octets = 0;
+  long long out_octets = 0;
+  for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+    const auto& row = table->table[i];
+    // 排除软件回环接口；未连接接口字节计数通常为 0，自然不计入速率。
+    if (row.dwType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+    in_octets += static_cast<long long>(row.dwInOctets);
+    out_octets += static_cast<long long>(row.dwOutOctets);
+  }
+  free(table);
+
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(net_mutex_);
+  const bool hasBaseline =
+      last_net_time_ != std::chrono::steady_clock::time_point{} &&
+      last_in_octets_ > 0;
+  if (hasBaseline) {
+    const double secs =
+        std::chrono::duration<double>(now - last_net_time_).count();
+    const long long din = in_octets - last_in_octets_;
+    const long long dout = out_octets - last_out_octets_;
+    if (secs > 0.05 && din >= 0 && dout >= 0) {
+      result.emplace("network.down", static_cast<double>(din / 1024.0 / secs));
+      result.emplace("network.up", static_cast<double>(dout / 1024.0 / secs));
+    }
+  }
+  last_in_octets_ = in_octets;
+  last_out_octets_ = out_octets;
+  last_net_time_ = now;
+  return result;
+}
+
 flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
   flutter::EncodableMap telemetry;
 
@@ -1770,6 +1850,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
     telemetry.emplace(kv.first, kv.second);
   }
   for (const auto& kv : CurrentCpuClock()) {
+    telemetry.emplace(kv.first, kv.second);
+  }
+  for (const auto& kv : NetworkThroughput()) {
     telemetry.emplace(kv.first, kv.second);
   }
 

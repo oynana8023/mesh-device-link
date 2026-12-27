@@ -4,6 +4,7 @@
 #include <flutter/method_channel.h>
 #include <audioclient.h>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -28,6 +29,12 @@ class MeshPlatformHandler {
   long long last_cpu_total_ = 0;
   long long last_cpu_idle_ = 0;
 
+  // 网络两次采样基线，用于计算两次调用间的上下行速率（KB/s）。
+  std::mutex net_mutex_;
+  long long last_in_octets_ = 0;
+  long long last_out_octets_ = 0;
+  std::chrono::steady_clock::time_point last_net_time_;
+
   // WASAPI 渲染回放：默认渲染端点的音频客户端与渲染客户端惰性初始化；
   // 格式以端点混音格式为准，对端 PCM 编码匹配属编码协商阶段收尾。
   std::mutex audio_mutex_;
@@ -50,6 +57,8 @@ class MeshPlatformHandler {
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   flutter::EncodableValue ReadTelemetry();
+  // 网络两次采样差值换算上下行速率（KB/s）；首次无基线不上报。
+  flutter::EncodableMap NetworkThroughput();
   flutter::EncodableValue ReadBluetooth();
   flutter::EncodableValue ReadHardwareInfo();
 

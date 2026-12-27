@@ -1284,3 +1284,17 @@
 **验证基线**：desktop 7 全绿、analyze 0 issue；C++ 由 build-desktop 流水线兜底编译。
 
 **边界 / 待真机**：CurrentClockSpeed 为 WMI 上报值，部分机型可能恒等于标称频率；逐核心频率、GPU 频率标准接口读不到，留厂商私有层。
+
+### 37. Windows 遥测补网络上下行速率
+
+**背景**：Android 侧车经 TrafficStats 上报 network.up/down；Windows 原先无网络流量遥测，概览趋势该组键无样本。
+
+**本轮落地**：
+- C++ 新增 NetworkThroughput()：经 IP Helper GetIfTable 累加各非回环接口 IP 字节计数，与上次采样差值除以时间间隔换算 KB/s；首次无基线不上报，接口计数回退（差值为负）跳过本次，不产生负速率。
+- ReadTelemetry 汇入 network.up / network.down，单位与口径对齐 Android（KB/s）。
+- 诊断探测表补 network.interfaces（GetIfTable 枚举非回环接口数），ok/empty/error 口径沿用。
+- CMake 链接 iphlpapi.lib；desktop 采集器白名单与解析对齐，测试补速率断言。
+
+**验证基线**：desktop 8 全绿、analyze 0 issue；C++ 由 build-desktop 流水线兜底编译。
+
+**边界 / 待真机**：GetIfTable 为接口级 IP 计数，不含回环；按进程 / 按应用的流量归属、WiFi 信号强度标准接口未覆盖，留真机探测表后再补。

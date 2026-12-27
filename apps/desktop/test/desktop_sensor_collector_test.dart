@@ -88,6 +88,28 @@ void main() {
     expect(fan.unit, 'rpm');
   });
 
+  test('getTelemetry 回传网络上下行速率时映射为对应指标', () async {
+    final collector = DesktopSensorCollector(
+      channel: buildChannel((call) => {
+            'network.down': 128.5,
+            'network.up': 32.0,
+          }),
+    );
+
+    final metrics = await collector.collect();
+    final keys = metrics.map((m) => m.key).toSet();
+
+    expect(keys, containsAll(<String>['network.down', 'network.up']));
+
+    final down = metrics.firstWhere((m) => m.key == 'network.down');
+    expect(down.value, closeTo(128.5, 1e-6));
+    expect(down.unit, 'KB/s');
+
+    final up = metrics.firstWhere((m) => m.key == 'network.up');
+    expect(up.value, closeTo(32.0, 1e-6));
+    expect(up.unit, 'KB/s');
+  });
+
   test('getClipboard 回传文本时构造剪贴板条目', () async {
     final collector = DesktopSensorCollector(
       channel: buildChannel((call) => {

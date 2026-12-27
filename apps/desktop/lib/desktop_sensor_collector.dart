@@ -26,6 +26,8 @@ class DesktopSensorCollector implements SensorCollector {
     'cpu.frequency',
     'storage.used',
     'storage.total',
+    'network.up',
+    'network.down',
     'audio.volume',
     'display.brightness',
     'cpu.temperature',
@@ -118,6 +120,25 @@ class DesktopSensorCollector implements SensorCollector {
         value: storageUsed.toDouble(),
         unit: 'GB',
         label: '已用存储',
+      ));
+    }
+
+    final netDown = telemetry['network.down'];
+    if (netDown is num) {
+      metrics.add(TelemetryMetric(
+        key: 'network.down',
+        value: netDown.toDouble(),
+        unit: 'KB/s',
+        label: '下行速率',
+      ));
+    }
+    final netUp = telemetry['network.up'];
+    if (netUp is num) {
+      metrics.add(TelemetryMetric(
+        key: 'network.up',
+        value: netUp.toDouble(),
+        unit: 'KB/s',
+        label: '上行速率',
       ));
     }
 
