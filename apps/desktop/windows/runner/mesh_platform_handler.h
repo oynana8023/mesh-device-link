@@ -2,6 +2,7 @@
 
 #include <flutter/flutter_engine.h>
 #include <flutter/method_channel.h>
+#include <flutter/encodable_value.h>
 #include <audioclient.h>
 #include <atomic>
 #include <chrono>
