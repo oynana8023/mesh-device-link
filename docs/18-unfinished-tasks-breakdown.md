@@ -33,6 +33,7 @@
 | F-06 | 中继鉴权加固（阶段1 止血） | 时序安全比较+Bearer 规范化+未配令牌告警+宽松模式来源限制已落地；公网强制鉴权/限流待部署侧收口 | 服务端 | 阶段1 | 云端部分落地 | P1 |
 | F-07 | 开机自启动设置项 | 原生接线已落地：Android `BootReceiver`（BOOT_COMPLETED/QUICKBOOT_POWERON，读原生 prefs 开关拉起主界面）+ Windows HKCU `Run` 注册表项写/删；UI 开关启用、设置变更经 `setAutoStart` 下发两端侧车。真机后台拉起受厂商省电/后台启动策略限制、注册表项随安装器生效，待目标机型/PC 验收 | Android 真机 + Windows | 阶段5/阶段6 | 部分落地 | P3 |
 | F-08 | 文件互访 / 目录浏览通道 | 协议新增 `fileList`/`fileTransfer` kind，仓库入站分发骨架已接（fileRead/fileCopy 校验后入库；空任务 ID 脏任务丢弃不入队；未授权记 denied 审计；脏条目过滤）；传输任务方向/字节量/失败原因已上屏；原生目录遍历/分片收发/断点续传/文件选择发起动作待侧车 | 双端 + 协议 | 阶段5/待定 | 部分阻塞 | P3 |
+| F-09 | 诊断日志导出 | Dart 快照聚合 + 可读文本 + 设置页可复制兜底已落地；原生 `getDiagnosticEnv`/`exportDiagnosticLog` 钩子已接，Android 机型/厂商/版本、Windows OS 版本号与真机落盘路径待联调核对 | 双端 | 阶段5/阶段6 | 部分落地 | P3 |
 
 > 优先级：P1 主流程/安全/高频；P2 一致性/体验/覆盖；P3 打磨项。阻塞项必须在对应原生/真机环境完成验收后核销。
 
@@ -403,22 +404,22 @@
 **SEC-01（宽松模式来源限制，本轮收口）**：新增 `isTrustedLocalAddress`（回环/RFC1918/链路本地/IPv6 ULA）；未配令牌时仅可信本地/内网来源放行，公网远端 401；启动日志区分「鉴权已启用」与「宽松本地模式」。补地址判定纯函数单测与公网 401/内网放行 HTTP 用例，relay 单测 15 → 17。
 - **仍待跟进（部署侧，非云端代码可闭环）**：公网部署应强制令牌（启动期未配则拒绝监听）；可选按设备/来源做限流与连接数上限；鉴权失败日志不记录令牌本身。
 
-### F-07 诊断日志导出（真机参数回传）
+### F-09 诊断日志导出（真机参数回传）
 
 **现状**：云端 Linux 无真机、无 Windows 工具链，无法直接采集机型/传感器/原生错误；改为在真机软件内预留「采集暗门」——运行后汇总已采集参数，可导出为文本日志回传开发者分析。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
-| F-07.1 | Dart 侧结构化诊断快照聚合：本机身份/链路/局域网/能力/硬件、对端会话、待配对、告警、审计、传输、通知、剪贴板、快捷动作、外设会话、设置（中继密钥脱敏，仅标记是否配置） | Dart 纯层 | 各子域入仓内容完整进快照；密钥明文不落日志 |
-| F-07.2 | 快照可读文本格式化；设置页「维护」区提供导出入口，弹窗内文本可长按选择/一键复制 | Dart UI | 无原生桥时仍可复制文本兜底 |
-| F-07.3 | 原生侧车预留 `getDiagnosticEnv`（机型/厂商/系统版本/架构）与 `exportDiagnosticLog`（日志落盘回路径）；失败回 error，Dart 接住走复制兜底 | Android / Windows | 真机落盘文件可读；未落地不伪造保存成功 |
-| F-07.4 | 真机导出样本回传后，回填传感器/机型/拓扑缺口到 `docs/20–25` 勾选表 | 真机 | 回传样本可对照清单补齐读数维度 |
+| F-09.1 | Dart 侧结构化诊断快照聚合：本机身份/链路/局域网/能力/硬件、对端会话、待配对、告警、审计、传输、通知、剪贴板、快捷动作、外设会话、设置（中继密钥脱敏，仅标记是否配置） | Dart 纯层 | 各子域入仓内容完整进快照；密钥明文不落日志 |
+| F-09.2 | 快照可读文本格式化；设置页「维护」区提供导出入口，弹窗内文本可长按选择/一键复制 | Dart UI | 无原生桥时仍可复制文本兜底 |
+| F-09.3 | 原生侧车预留 `getDiagnosticEnv` 与 `exportDiagnosticLog`（日志落盘回路径）；失败回 error，Dart 接住走复制兜底。Android 回机型/厂商/系统版本/SDK；Windows 回平台 + 处理器架构，OS 版本号待 WMI `Win32_OperatingSystem` 补齐 | Android / Windows | 真机落盘文件可读；未落地不伪造保存成功 |
+| F-09.4 | 真机导出样本回传后，回填传感器/机型/拓扑缺口到 `docs/20–25` 勾选表 | 真机 | 回传样本可对照清单补齐读数维度 |
 
-**本轮落地（纯 Dart + 原生钩子骨架，已单测/ analyze 回归）**：
+**本轮落地（纯 Dart + 原生钩子骨架，已单测/ analyze 回归，CI 三流水线全绿）**：
 - `ds_protocol`：`DiagnosticSnapshot` 模型 + `diagnosticSnapshotToText` 纯函数，JSON 往返与脏数据兜底有测试。
 - `ds_app`：`DiagnosticCollector` 从仓库各 getter 读取内存快照，不发起新采集；中继令牌脱敏；`MeshRepository` 预留 `readDiagnosticEnv` / `exportDiagnosticLog` 桥方法，MissingPlugin 与异常均空兜底。
 - 设置页维护区新增「导出诊断日志」面板：收集后弹窗展示可复制文本，优先尝试原生落盘，失败提示手动复制；中英字典齐全。
-- 原生侧车：Android `MainActivity.kt` 与 Windows `mesh_platform_handler.cpp` 已接入 `getDiagnosticEnv` / `exportDiagnosticLog` 分支；**真机落盘路径、机型/系统版本字段需在真机联调核对**（云端无对应工具链，未伪造读数）。
+- 原生侧车：Android `MainActivity.kt` 回 `Build` 机型/厂商/系统版本/SDK；Windows `mesh_platform_handler.cpp` 回平台 + `GetSystemInfo` 处理器架构，日志写临时目录回路径。**真机落盘路径、Android 机型字段、Windows OS 版本号需在真机联调核对**（云端无对应工具链，未伪造读数；Windows 版本号因 `GetVersionExW` 弃用、`RtlGetVersion` 链接符号未解析，暂留待 WMI 补齐）。
 
 ### F-03 国际化文案抽离（阶段6）
 

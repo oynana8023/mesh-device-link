@@ -187,7 +187,7 @@
 
 ### 待真机 / 原生环境验收（云端不可替代，保持 `unsupported` 口径）
 
-- **诊断回传**：`getDiagnosticEnv` 机型/厂商/系统版本/架构字段真机核对；`exportDiagnosticLog` 真机落盘路径与文件可读性；导出样本回传后回填传感器/机型/拓扑缺口。
+- **诊断回传**：`getDiagnosticEnv` 字段真机核对（Android 机型/厂商/系统版本/SDK；Windows 平台 + 处理器架构，OS 版本号待 WMI 补齐）；`exportDiagnosticLog` 真机落盘路径与文件可读性；导出样本回传后回填传感器/机型/拓扑缺口。
 
 - **M-A**：控制链路真机双向闭环；UDP 发现 EPERM 在真实机型的根因。
 - **M-B**：AudioRecord/AudioTrack 与 WASAPI 真机音质、抖动缓冲、重采样、资源泄漏核对。
