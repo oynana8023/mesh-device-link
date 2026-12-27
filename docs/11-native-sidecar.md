@@ -13,16 +13,19 @@
 
 ### 2.1 采集接口（返回标准 `TelemetryMetric` / `ProcessEntry` / `BluetoothDevice`）
 
-| 指标键 | 来源 | 读不到处理 |
+| 指标键 | 来源（当前落地） | 读不到处理 |
 |---|---|---|
-| `cpu.usage` / `cpu.frequency` | CPU 性能计数器 | 不显示卡片 |
-| `gpu.usage` / `gpu.memory` | 显卡驱动 / 性能计数器 | 不显示卡片 |
-| `memory.used` / `memory.available` | 全局内存状态 | — |
-| `cpu/gpu/disk/mainboard.temperature` | 主板传感器 / 驱动（LibreHardwareMonitor 类库） | 不显示卡片 |
-| `fan.speed` | 风扇转速传感器 | 不显示卡片 |
-| `power.draw` | 整机功耗读数 | 不显示卡片 |
-| `storage.used` / `storage.health` / `disk.temperature` | 磁盘 SMART / 存储控制器 | 标注“不支持” |
-| 进程列表 | 进程枚举 + CPU/内存占用 | 受保护进程不强行读取 |
+| `cpu.usage` | `GetSystemTimes` 两次采样差值 | 首次无基线不上报 |
+| `cpu.frequency` | WMI `Win32_Processor.CurrentClockSpeed`（MHz） | 不显示卡片 |
+| `memory.used` / `memory.available` | `GlobalMemoryStatusEx` | — |
+| `storage.used` / `storage.total` | `GetDiskFreeSpaceEx` | — |
+| `network.up` / `network.down` | IP Helper `GetIfTable` 两次采样累加非回环接口字节计数（KB/s） | 首次无基线不上报 |
+| `cpu.temperature` | WMI `MSAcpi_ThermalZoneTemperature`（ACPI 热区，不区分封装 / 核心） | 不显示卡片 |
+| `fan.speed` | WMI `Win32_Fan.CurrentRPM`（回退 `DesiredSpeed`） | 不显示卡片 |
+| `audio.volume` / `display.brightness` | Core Audio 标量 / WMI 亮度实例回读 | 端点 / 监视器不暴露则不上报 |
+| `gpu.usage` / `gpu.memory` / `gpu.temperature` | 显卡驱动 / NVML / ADL（厂商私有层） | 不显示卡片 |
+| `mainboard.temperature` / `disk.temperature` / `power.draw` | 主板 EC / 磁盘 SMART / 功耗传感器（厂商私有层） | 标注“不支持” |
+| 进程列表 | 进程枚举；CPU / 内存占用待性能计数器补齐 | 受保护进程不强行读取 |
 | 蓝牙外设 | 系统蓝牙设备列表 | 空列表 |
 
 ### 2.2 控制接口（先过权限位，再执行）
