@@ -30,6 +30,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.view.KeyEvent
+import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -289,7 +290,8 @@ class MainActivity : FlutterActivity() {
           result.error("hardware_failed", e.message, null)
         }
 
-        // 诊断：原生环境补充信息（机型 / 厂商 / 系统版本），供诊断快照回填
+        // 诊断：原生环境补充信息（机型 / 厂商 / 系统版本）+ 接口实测探测表，
+        // 供诊断快照回填；读不到的项如实记 empty / error，不伪造读数。
         "getDiagnosticEnv" -> result.success(
           mapOf(
             "platform" to "android",
@@ -299,6 +301,7 @@ class MainActivity : FlutterActivity() {
             "product" to Build.PRODUCT,
             "osVersion" to Build.VERSION.RELEASE,
             "sdkInt" to Build.VERSION.SDK_INT,
+            "probes" to diagnosticProbes(),
           )
         )
 
@@ -611,6 +614,108 @@ class MainActivity : FlutterActivity() {
         "connected" to true,
       )
     }
+  }
+
+  private fun probeEntry(
+    key: String,
+    interfaceName: String,
+    method: String,
+    status: String,
+    value: Any? = null,
+    message: String = "",
+  ): Map<String, Any?> = buildMap {
+    put("key", key)
+    put("interface", interfaceName)
+    put("method", method)
+    put("status", status)
+    if (value != null) put("value", value)
+    if (message.isNotEmpty()) put("message", message)
+  }
+
+  /// 诊断暗门：枚举本机计划读取的系统接口，逐个试跑一次，记录
+  /// 接口 / 方法 / 状态（ok / empty / error）/ 取值 / 备注，随诊断日志导出回传。
+  /// 读不到的项如实记 empty / error，不伪造读数。
+  private fun diagnosticProbes(): List<Map<String, Any?>> {
+    val probes = mutableListOf<Map<String, Any?>>()
+
+    // 电池：电量 / 电压 / 瞬时电流。
+    val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val pct = if (level >= 0 && scale > 0) level * 100.0 / scale else null
+    probes += probeEntry("battery.level", "ACTION_BATTERY_CHANGED", "EXTRA_LEVEL",
+      if (pct != null) "ok" else "empty", pct)
+
+    val voltageMv = battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+    val voltageOk = voltageMv in 1..60000
+    probes += probeEntry("battery.voltage", "ACTION_BATTERY_CHANGED", "EXTRA_VOLTAGE",
+      if (voltageOk) "ok" else "empty",
+      if (voltageOk) voltageMv / 1000.0 else null)
+
+    val batteryService = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val currentNow =
+      batteryService?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0L
+    probes += probeEntry("battery.current", "BatteryManager",
+      "BATTERY_PROPERTY_CURRENT_NOW",
+      if (currentNow != 0L) "ok" else "empty",
+      if (currentNow != 0L) Math.abs(currentNow) / 1_000_000.0 else null)
+
+    // 媒体音量档位 / 最大档位。
+    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val volMax = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val volPct = if (volMax > 0) vol * 100.0 / volMax else vol.toDouble()
+    probes += probeEntry("audio.volume", "AudioManager", "STREAM_MUSIC",
+      "ok", volPct, "max=$volMax")
+
+    // 屏幕亮度（系统全局 0-255 归一化）。
+    val brightnessRaw = Settings.System.getInt(contentResolver,
+      Settings.System.SCREEN_BRIGHTNESS, -1)
+    val brightnessOk = brightnessRaw in 0..255
+    probes += probeEntry("display.brightness", "Settings.System", "SCREEN_BRIGHTNESS",
+      if (brightnessOk) "ok" else "empty",
+      if (brightnessOk) brightnessRaw * 100.0 / 255.0 else null)
+
+    // 传感器清单：列出本机注册的全部传感器类型 / 厂商，便于核对可用温度 / 加速度等。
+    val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    val sensors = sensorManager?.getSensorList(SensorManager.TYPE_ALL) ?: emptyList()
+    val sensorNames = sensors.joinToString(", ") { "${it.name}(${it.type})" }
+    probes += probeEntry("sensors.list", "SensorManager", "getSensorList(TYPE_ALL)",
+      if (sensors.isNotEmpty()) "ok" else "empty", sensors.size, sensorNames)
+
+    // HardwarePropertiesManager 温度（普通应用常被拒权限，取不到记 error / empty）。
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      val hpm = getSystemService(Context.HARDWARE_PROPERTIES_SERVICE) as?
+        HardwarePropertiesManager
+      fun tempOf(type: Int): Pair<String, Any?> {
+        if (hpm == null) return "empty" to null
+        return try {
+          val arr = hpm.getDeviceTemperatures(
+            type, HardwarePropertiesManager.TEMPERATURE_CURRENT)
+          val v = arr.firstOrNull()
+          if (v != null && v.isFinite() && v > -20f && v < 150f) {
+            "ok" to v.toDouble()
+          } else {
+            "empty" to null
+          }
+        } catch (e: SecurityException) {
+          "error" to null
+        } catch (e: Exception) {
+          "error" to null
+        }
+      }
+      val (cpuS, cpuV) = tempOf(HardwarePropertiesManager.DEVICE_TEMPERATURE_CPU)
+      probes += probeEntry("cpu.temperature", "HardwarePropertiesManager",
+        "DEVICE_TEMPERATURE_CPU", cpuS, cpuV)
+      val (gpuS, gpuV) = tempOf(HardwarePropertiesManager.DEVICE_TEMPERATURE_GPU)
+      probes += probeEntry("gpu.temperature", "HardwarePropertiesManager",
+        "DEVICE_TEMPERATURE_GPU", gpuS, gpuV)
+      val (skinS, skinV) = tempOf(HardwarePropertiesManager.DEVICE_TEMPERATURE_SKIN)
+      probes += probeEntry("mainboard.temperature", "HardwarePropertiesManager",
+        "DEVICE_TEMPERATURE_SKIN", skinS, skinV)
+    }
+
+    return probes
   }
 
   /// 采集本机遥测快照（读不到的字段返回 null，不编造读数）。

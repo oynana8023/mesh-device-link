@@ -103,7 +103,13 @@ void main() {
     final messenger = TestDefaultBinaryMessenger(_NoopMessenger());
     final channel =
         MethodChannel(channelName, const StandardMethodCodec(), messenger);
-    final env = <String, Object?>{'os': 'Windows 10', 'model': 'Xeon'};
+    final env = <String, Object?>{
+      'os': 'Windows 10',
+      'model': 'Xeon',
+      'probes': [
+        {'key': 'cpu.temperature', 'status': 'ok', 'value': 43.2},
+      ],
+    };
     messenger.setMockMessageHandler(channelName, (message) async {
       final call = const StandardMethodCodec().decodeMethodCall(message);
       expect(call.method, 'getDiagnosticEnv');
@@ -119,6 +125,9 @@ void main() {
     final snapshot = await DiagnosticCollector(repo).collect();
     expect(snapshot.nativeEnv?['os'], 'Windows 10');
     expect(snapshot.nativeEnv?['model'], 'Xeon');
+    final probes = snapshot.nativeEnv?['probes'];
+    expect(probes, isA<List>());
+    expect((probes as List).first['key'], 'cpu.temperature');
   });
 }
 

@@ -773,6 +773,165 @@ std::optional<int> GetCurrentBrightnessPercent() {
   return result;
 }
 
+// 单条诊断探测结果；value 为空时不带该字段，message 记录失败原因 / 备注。
+flutter::EncodableMap ProbeEntry(const std::string& key,
+                                const std::string& interfaceName,
+                                const std::string& method,
+                                const std::string& status,
+                                const flutter::EncodableValue& value,
+                                const std::string& message) {
+  flutter::EncodableMap e;
+  e.emplace("key", flutter::EncodableValue(key));
+  e.emplace("interface", flutter::EncodableValue(interfaceName));
+  e.emplace("method", flutter::EncodableValue(method));
+  e.emplace("status", flutter::EncodableValue(status));
+  if (!value.IsNull()) e.emplace("value", value);
+  if (!message.empty()) e.emplace("message", flutter::EncodableValue(message));
+  return e;
+}
+
+// 诊断暗门：枚举本机计划读取的原生接口，逐个试跑一次，记录
+// 接口 / 方法 / 状态（ok / empty / error）/ 取值 / 备注，随诊断日志导出回传。
+// 云端无法替代真机验证；读不到的项如实记 empty / error，不伪造读数。
+flutter::EncodableList BuildDiagnosticProbes() {
+  flutter::EncodableList probes;
+
+  // —— 不经 WMI 的原生 API ——
+  SYSTEM_INFO sys_info{};
+  GetSystemInfo(&sys_info);
+  probes.push_back(ProbeEntry("system.arch", "GetSystemInfo", "wProcessorArchitecture",
+      "ok", static_cast<int64_t>(sys_info.wProcessorArchitecture), ""));
+
+  auto mem = MemoryStatus();
+  if (mem.count("memory.total")) {
+    probes.push_back(ProbeEntry("memory.total", "GlobalMemoryStatusEx", "ullTotalPhys",
+        "ok", mem["memory.total"], ""));
+  } else {
+    probes.push_back(ProbeEntry("memory.total", "GlobalMemoryStatusEx", "ullTotalPhys",
+        "error", flutter::EncodableValue(), "GlobalMemoryStatusEx 失败"));
+  }
+
+  if (auto vol = GetMasterVolumeScalar()) {
+    probes.push_back(ProbeEntry("audio.volume", "IMMDeviceEnumerator",
+        "GetMasterVolumeLevelScalar", "ok", static_cast<double>(*vol * 100.0), ""));
+  } else {
+    probes.push_back(ProbeEntry("audio.volume", "IMMDeviceEnumerator",
+        "GetMasterVolumeLevelScalar", "error", flutter::EncodableValue(),
+        "默认渲染端点不可用"));
+  }
+
+  if (auto brightness = GetCurrentBrightnessPercent()) {
+    probes.push_back(ProbeEntry("display.brightness", "WMI root\\wmi",
+        "WmiMonitorBrightnessInstances.CurrentBrightness", "ok",
+        static_cast<int64_t>(*brightness), ""));
+  } else {
+    probes.push_back(ProbeEntry("display.brightness", "WMI root\\wmi",
+        "WmiMonitorBrightnessInstances.CurrentBrightness", "empty",
+        flutter::EncodableValue(), "监视器未暴露 WMI 亮度接口"));
+  }
+
+  // —— WMI root\cimv2 ——
+  IWbemLocator* locator = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
+                                IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator));
+  if (FAILED(hr)) {
+    probes.push_back(ProbeEntry("wmi.cimv2", "IWbemLocator", "ConnectServer",
+        "error", flutter::EncodableValue(), "WMI 定位器创建失败"));
+    return probes;
+  }
+  IWbemServices* services = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\cimv2"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &services);
+  if (FAILED(hr)) {
+    probes.push_back(ProbeEntry("wmi.cimv2", "IWbemLocator", "ConnectServer",
+        "error", flutter::EncodableValue(), "root\\cimv2 连接失败"));
+    locator->Release();
+    return probes;
+  }
+  CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                    EOAC_NONE);
+
+  auto wmiProbe = [&](const char* key, const wchar_t* wql, const wchar_t* prop,
+                      bool numeric, const char* iface) {
+    bool found = false;
+    std::string text;
+    long long num = 0;
+    ForEachWmiInstance(services, wql, [&](IWbemClassObject* inst) {
+      if (found) return;
+      found = true;
+      if (numeric) {
+        num = WmiPropInt(inst, prop);
+      } else {
+        text = WmiPropString(inst, prop);
+      }
+    });
+    if (!found) {
+      probes.push_back(ProbeEntry(key, iface, WideToUtf8(prop), "empty",
+          flutter::EncodableValue(), "未枚举到实例"));
+    } else if (!numeric && text.empty()) {
+      probes.push_back(ProbeEntry(key, iface, WideToUtf8(prop), "empty",
+          flutter::EncodableValue(), "属性为空"));
+    } else {
+      probes.push_back(ProbeEntry(key, iface, WideToUtf8(prop), "ok",
+          numeric ? flutter::EncodableValue(num) : flutter::EncodableValue(text), ""));
+    }
+  };
+
+  wmiProbe("os.caption", L"SELECT * FROM Win32_OperatingSystem", L"Caption",
+           false, "Win32_OperatingSystem");
+  wmiProbe("os.version", L"SELECT * FROM Win32_OperatingSystem", L"Version",
+           false, "Win32_OperatingSystem");
+  wmiProbe("cpu.model", L"SELECT * FROM Win32_Processor", L"Name",
+           false, "Win32_Processor");
+  wmiProbe("cpu.cores", L"SELECT * FROM Win32_Processor", L"NumberOfCores",
+           true, "Win32_Processor");
+  wmiProbe("cpu.load", L"SELECT * FROM Win32_Processor", L"LoadPercentage",
+           true, "Win32_Processor");
+  wmiProbe("gpu.name", L"SELECT * FROM Win32_VideoController", L"Name",
+           false, "Win32_VideoController");
+  wmiProbe("battery.remaining", L"SELECT * FROM Win32_Battery",
+           L"EstimatedChargeRemaining", true, "Win32_Battery");
+  wmiProbe("fan.speed", L"SELECT * FROM Win32_Fan", L"CurrentRPM",
+           true, "Win32_Fan");
+
+  services->Release();
+
+  // —— WMI root\wmi 热区温度 ——
+  IWbemServices* wmi = nullptr;
+  hr = locator->ConnectServer(_bstr_t(L"root\\wmi"), nullptr, nullptr, nullptr,
+                              0, nullptr, nullptr, &wmi);
+  if (SUCCEEDED(hr) && wmi != nullptr) {
+    CoSetProxyBlanket(wmi, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                      RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                      EOAC_NONE);
+    bool found = false;
+    long long kelvin = 0;
+    ForEachWmiInstance(wmi, L"SELECT * FROM MSAcpi_ThermalZoneTemperature",
+        [&](IWbemClassObject* inst) {
+          if (found) return;
+          found = true;
+          kelvin = WmiPropInt(inst, L"CurrentTemperature");
+        });
+    if (found && kelvin > 0) {
+      double c = kelvin / 10.0 - 273.15;
+      probes.push_back(ProbeEntry("cpu.temperature", "MSAcpi_ThermalZoneTemperature",
+          "CurrentTemperature", "ok", c, ""));
+    } else {
+      probes.push_back(ProbeEntry("cpu.temperature", "MSAcpi_ThermalZoneTemperature",
+          "CurrentTemperature", "empty", flutter::EncodableValue(), "热区温度不可用"));
+    }
+    wmi->Release();
+  } else {
+    probes.push_back(ProbeEntry("cpu.temperature", "MSAcpi_ThermalZoneTemperature",
+        "CurrentTemperature", "error", flutter::EncodableValue(), "root\\wmi 连接失败"));
+  }
+
+  locator->Release();
+  return probes;
+}
+
 }  // namespace
 
 bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
@@ -1467,6 +1626,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
   GetSystemInfo(&system_info);
   out.emplace("processorArchitecture",
               static_cast<int64_t>(system_info.wProcessorArchitecture));
+
+  // 诊断暗门：本机各原生接口的实测探测结果（ok / empty / error + 取值 / 备注）。
+  out.emplace("probes", flutter::EncodableValue(BuildDiagnosticProbes()));
 
   return flutter::EncodableValue(std::move(out));
 }

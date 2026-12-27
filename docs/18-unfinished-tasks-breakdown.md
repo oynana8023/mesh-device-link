@@ -1165,3 +1165,20 @@
 - 标准系统 API 可读并已接入：Windows ACPI 综合热区温度、Win32_Fan 转速；Android 电池电压 / 电流 / 瞬时功耗，CPU/GPU/skin 温度（受权限限制，普通应用常取不到）。
 - 标准 WMI / 系统 API 读不到、本轮保持不上报：CPU 逐核心温度、GPU 核心温度 / 占用 / 显存、CPU/GPU 封装功耗、主板/内存/SSD 温度、各路电压电流、风扇占空比。这些需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库，云端 Linux 无工具链无法链接验证，留注册表预留键，真机接入第三方驱动后再补采集器分支。
 - 温度读数口径：Windows ACPI 热区多为主板 / 机箱综合温度，不保证是 CPU 核心；Android `HardwarePropertiesManager` 普通应用常抛 `SecurityException`，取不到时对应键不出现在快照中，不显示占位读数。
+
+### 29. 诊断暗门：原生接口探测表随诊断日志导出
+
+**背景**：云端 Linux 无真机 / 无 Windows 工具链，部分硬件接口是否可读、返回什么值只能在用户真机上确认。此前诊断快照的 `nativeEnv` 只回填机型 / 系统版本，缺少"哪个接口通、哪个不通、读到什么"的实测记录。本轮在诊断导出里留一个原生探测暗门：软件在本机把计划读取的接口逐个试跑一次，把结果写进诊断日志，用户导出回传后据此补采集分支。
+
+**本轮落地（协议文本渲染 + 双端原生探测 + Dart 透传）**：
+- 协议：`diagnosticSnapshotToText` 渲染 `nativeEnv.probes` 探测表，每条 `[status] key · interface · method · value / message`；状态口径 `ok=读到值 / empty=接口存在但无数据 / error=调用失败或无权限`。
+- Windows C++：`BuildDiagnosticProbes()` 枚举实测——原生 API（`GetSystemInfo` 架构、`GlobalMemoryStatusEx` 内存总量、`IMMDeviceEnumerator` 主音量、`WmiMonitorBrightnessInstances` 亮度）；WMI `root\cimv2`（`Win32_OperatingSystem` 版本/型号、`Win32_Processor` 型号/核心数/占用、`Win32_VideoController` 显卡名、`Win32_Battery` 剩余电量、`Win32_Fan` 转速）；WMI `root\wmi`（`MSAcpi_ThermalZoneTemperature` 热区温度）。`ReadDiagnosticEnv()` 把探测表并入 `probes` 字段。
+- Android Kotlin：`diagnosticProbes()` 实测——电池电量 / 电压 / 瞬时电流、媒体音量档位、系统亮度、`SensorManager` 全部传感器清单（名称 / 类型 / 厂商）、`HardwarePropertiesManager` 的 CPU/GPU/skin 温度；`getDiagnosticEnv()` 并入 `probes`。
+- Dart 透传：`readDiagnosticEnv` / `DiagnosticCollector` 原样透传 `probes`，不改快照结构；补协议文本渲染 1 例、采集器透传 1 例测试。
+
+**验证基线**：ds_protocol 161、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 265、mobile 3、desktop 7 全绿；relay 42 pass / 0 fail；七处 analyze 0 issue。
+
+**边界 / 待真机**：
+- 探测表只记录标准系统 API / WMI 可触达的接口；NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方通道未纳入探测，需引入对应库后再补 probe 项。
+- `empty` 与 `error` 的区别：接口可枚举但属性为空 / 无实例记 `empty`；连接失败、抛异常或无权限记 `error` 并带 message；回传日志据此判断是驱动缺失还是权限问题。
+- 探测在导出诊断快照时即时跑一次，不做后台轮询；探针结果随快照一次性打包，密钥等敏感项仍按既有脱敏规则不落明文。

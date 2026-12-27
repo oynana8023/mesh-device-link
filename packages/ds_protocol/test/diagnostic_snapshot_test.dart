@@ -66,5 +66,48 @@ void main() {
       expect(text, contains('告警事件（1）'));
       expect(text, contains('（无）'));
     });
+
+    test('文本格式化渲染原生接口探测表（ok / empty / error）', () {
+      final snapshot = DiagnosticSnapshot(
+        capturedAt: 1700000000000,
+        platform: 'windows',
+        local: const {},
+        nativeEnv: const {
+          'os': 'Windows 10',
+          'probes': [
+            {
+              'key': 'cpu.temperature',
+              'interface': 'MSAcpi_ThermalZoneTemperature',
+              'method': 'CurrentTemperature',
+              'status': 'ok',
+              'value': 43.2,
+            },
+            {
+              'key': 'fan.speed',
+              'interface': 'Win32_Fan',
+              'method': 'CurrentRPM',
+              'status': 'empty',
+              'message': '未枚举到实例',
+            },
+            {
+              'key': 'gpu.name',
+              'interface': 'Win32_VideoController',
+              'method': 'Name',
+              'status': 'error',
+              'message': '查询失败',
+            },
+          ],
+        },
+      );
+
+      final text = diagnosticSnapshotToText(snapshot);
+      expect(text, contains('原生接口探测（3）'));
+      expect(text, contains('[ok] cpu.temperature'));
+      expect(text, contains('value: 43.2'));
+      expect(text, contains('[empty] fan.speed'));
+      expect(text, contains('未枚举到实例'));
+      expect(text, contains('[error] gpu.name'));
+      expect(text, contains('查询失败'));
+    });
   });
 }

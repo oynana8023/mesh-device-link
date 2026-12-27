@@ -174,7 +174,30 @@ String diagnosticSnapshotToText(DiagnosticSnapshot snapshot) {
 
   if (snapshot.nativeEnv != null) {
     buf.writeln('## 原生环境');
-    snapshot.nativeEnv!.forEach((k, v) => buf.writeln('$k: $v'));
+    snapshot.nativeEnv!.forEach((k, v) {
+      if (k == 'probes') return;
+      buf.writeln('$k: $v');
+    });
+
+    final probes = snapshot.nativeEnv!['probes'];
+    if (probes is List && probes.isNotEmpty) {
+      buf.writeln();
+      buf.writeln('## 原生接口探测（${probes.length}）');
+      buf.writeln('状态：ok=读到值 / empty=接口存在但无数据 / error=调用失败或无权限');
+      for (final raw in probes) {
+        if (raw is! Map) continue;
+        final key = raw['key'] ?? raw['interface'] ?? '?';
+        final status = raw['status'] ?? '?';
+        final value = raw['value'];
+        final message = raw['message'];
+        final interfaceName = raw['interface'];
+        final line = StringBuffer('[$status] $key');
+        if (interfaceName != null) line.write(' · $interfaceName');
+        if (value != null) line.write(' · value: $value');
+        if (message != null && '$message'.isNotEmpty) line.write(' · $message');
+        buf.writeln(line.toString());
+      }
+    }
   }
 
   return buf.toString();
