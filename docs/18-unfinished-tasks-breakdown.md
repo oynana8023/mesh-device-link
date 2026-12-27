@@ -1311,4 +1311,4 @@
 
 **验证基线**：ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 266 / mobile 4 / desktop 9 全绿；relay 42 pass；analyze 0 issue。
 
-**边界 / 待真机**：平均负载 loadAverage1m/5m、活动连接数 activeConnections 标准接口未采集，留 null；后续可经性能计数器 / 网络表补齐。
+**边界 / 待真机**：平均负载 loadAverage1m/5m、活动连接数 activeConnections 标准接口未采集，留 null；后续可经性能计数器 / 网络表补齐。双端诊断探测表另补 `system.uptime` 条目（GetTickCount64 / elapsedRealtime），便于真机核对运行时长接口。

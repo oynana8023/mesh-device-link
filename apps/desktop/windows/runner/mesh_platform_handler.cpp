@@ -869,6 +869,10 @@ flutter::EncodableList BuildDiagnosticProbes() {
         flutter::EncodableValue(), "监视器未暴露 WMI 亮度接口"));
   }
 
+  // 开机以来运行时长（ms）：kernel32 GetTickCount64，恒可读。
+  probes.push_back(ProbeEntry("system.uptime", "kernel32", "GetTickCount64",
+      "ok", static_cast<int64_t>(GetTickCount64()), ""));
+
   // 网络接口字节计数：GetIfTable 枚举非回环接口数；取不到表记 error。
   {
     PMIB_IFTABLE netTable = nullptr;

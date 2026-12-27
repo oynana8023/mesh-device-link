@@ -684,6 +684,10 @@ class MainActivity : FlutterActivity() {
       if (brightnessOk) "ok" else "empty",
       if (brightnessOk) brightnessRaw * 100.0 / 255.0 else null)
 
+    // 开机以来运行时长（ms）：SystemClock.elapsedRealtime 恒可读。
+    probes += probeEntry("system.uptime", "SystemClock", "elapsedRealtime",
+      "ok", SystemClock.elapsedRealtime())
+
     // 传感器清单：列出本机注册的全部传感器类型 / 厂商，便于核对可用温度 / 加速度等。
     val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     val sensors = sensorManager?.getSensorList(Sensor.TYPE_ALL) ?: emptyList()
