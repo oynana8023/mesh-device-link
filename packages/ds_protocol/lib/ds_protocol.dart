@@ -21,6 +21,7 @@ export 'history_sample.dart';
 export 'hardware_info.dart';
 export 'media_state.dart';
 export 'notification_entry.dart';
+export 'os_compat.dart';
 export 'pairing.dart';
 export 'pairing_code.dart';
 export 'pairing_guard.dart';

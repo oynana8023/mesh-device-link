@@ -98,6 +98,18 @@ void main() {
     expect(snapshot.local['deviceId'], 'local');
   });
 
+  test('快照回填 Windows 版本名与 CPU 厂商派生标签', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.setLocalHardware(HardwareInfo(
+      kernelVersion: '22621',
+      cpu: const CpuSpec(modelName: 'AMD Ryzen 5 5600X 6-Core Processor'),
+    ));
+
+    final snapshot = await DiagnosticCollector(repo).collect();
+    expect(snapshot.local['osMarketingName'], 'Windows 11');
+    expect(snapshot.local['cpuVendor'], 'AMD');
+  });
+
   test('原生环境信息经桥接回填到快照', () async {
     const channelName = 'devicemesh/diagnostic-test';
     final messenger = TestDefaultBinaryMessenger(_NoopMessenger());

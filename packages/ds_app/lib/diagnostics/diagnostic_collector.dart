@@ -38,6 +38,17 @@ class DiagnosticCollector {
       if (repo.localHardware != null) 'hardware': repo.localHardware!.toJson(),
     };
 
+    // 派生环境标签：Windows 营销版本名（按 BuildNumber）与 CPU 厂商，
+    // 便于诊断日志一眼区分跨版本 / 跨厂商环境；识别不出留空，不猜测。
+    final hardware = repo.localHardware;
+    if (hardware != null) {
+      final build = int.tryParse(hardware.kernelVersion);
+      final marketing = windowsMarketingName(build);
+      if (marketing.isNotEmpty) local['osMarketingName'] = marketing;
+      final vendor = cpuVendorFromModel(hardware.cpu?.modelName ?? '');
+      if (vendor.isNotEmpty) local['cpuVendor'] = vendor;
+    }
+
     final nativeEnv = await repo.readDiagnosticEnv();
 
     return DiagnosticSnapshot(

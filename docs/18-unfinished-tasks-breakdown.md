@@ -1182,3 +1182,19 @@
 - 探测表只记录标准系统 API / WMI 可触达的接口；NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方通道未纳入探测，需引入对应库后再补 probe 项。
 - `empty` 与 `error` 的区别：接口可枚举但属性为空 / 无实例记 `empty`；连接失败、抛异常或无权限记 `error` 并带 message；回传日志据此判断是驱动缺失还是权限问题。
 - 探测在导出诊断快照时即时跑一次，不做后台轮询；探针结果随快照一次性打包，密钥等敏感项仍按既有脱敏规则不落明文。
+
+### 30. 跨 OS 版本 / 硬件厂商兼容识别与分层口径
+
+**背景**：软件不能只在单机验证；需明确同一安装包在 Win7/8/8.1/10/11、Intel/AMD/高通、不同主板/品牌机上哪些能力通用、哪些依赖版本或厂商私有库。本轮把环境识别纯函数落地，并在兼容矩阵里按依赖范围分层。
+
+**本轮落地（纯 Dart 协议层 + 文档）**：
+- 协议层新增 `os_compat.dart`：`windowsMarketingName(build)` 按 WMI `BuildNumber` 分界识别 Win7/8/8.1/10/11（≥22000=Win11，10240–21999=Win10，9600=8.1，9200=8，7600/7601=7；缺失/XP 及更早返空）；`cpuVendorFromModel(model)` 从型号名提取 Intel/AMD/Qualcomm/ARM。
+- 诊断快照：`DiagnosticCollector` 在 local 回填派生标签 `osMarketingName` / `cpuVendor`；识别不出留空，不猜测。
+- 兼容矩阵 `docs/19` 新增 §5.1：控制/读数按 A 通用（SendInput/APPCOMMAND/Core Audio/系统 API 与通用 WMI）、B 版本/设备依赖（亮度 WMI+DDC、ACPI 热区）、C 厂商私有（功耗/逐核心/GPU/显存/EC 温度风扇，需 NVML/ADL/EC 库）三层标注；写明版本识别以 BuildNumber 为准、兜底空态口径。
+- 测试：os_compat 分界/厂商提取 5 例；诊断快照版本名/厂商标签回填 1 例。
+
+**验证基线**：ds_protocol 165、ds_sensor 18、ds_control 212、ds_ui 67、ds_app 266、mobile 3、desktop 7 全绿；relay 42 pass / 0 fail；analyze 0 issue。
+
+**边界 / 待真机**：
+- 通用层（鼠标键盘/媒体键/音量/整机规格）跨版本跨厂商可读，但 UAC 提权窗口输入注入、品牌机 EC 等仍受桌面隔离与厂商接口限制，真机探测表确认。
+- 厂商私有层未引入 NVML/ADL/EC 依赖前不上报；新环境以诊断日志回传的 `ok/empty/error` 探测结果为准，再补专属分支。

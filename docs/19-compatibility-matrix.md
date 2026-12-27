@@ -79,6 +79,25 @@
 | 文本输入 `keyText` | 未落地 | 已落地（SendInput UNICODE 注入，不走按键映射） |
 | 桌面其余 Win32 会话命令 | — | 空集合（全回 unsupported） |
 
+### 5.1 Windows 跨版本 / 跨硬件厂商兼容分层
+
+> 目标：同一套安装包在不同 Windows 版本（7/8/8.1/10/11）、不同 CPU 厂商（Intel/AMD/高通）、不同主板/品牌机上行为可预期。下表按「接口依赖范围」分层，读不到的能力回空态 / `unsupported`，不伪造读数。
+
+| 分层 | 能力 / 接口 | 依赖范围 | 兼容口径 | 验证状态 |
+|---|---|---|---|---|
+| A. 通用（Win7 及以上，Intel/AMD 均可） | 鼠标移动/点击/滚动/拖拽、键盘快捷键/文本注入（`SendInput` / `SetCursorPos`） | Win XP+ 系统 API，不挑 CPU 厂商 | 标准用户会话内可用；UAC 提权窗口的输入注入受桌面隔离限制 | 静态审查；真机待确认 |
+| A. 通用 | 媒体五键（`WM_APPCOMMAND` 广播前台会话） | Win7+ | 不挑厂商；前台无媒体会话时按键无响应属正常 | 静态审查；真机待确认 |
+| A. 通用 | 主音量（Core Audio `IMMDeviceEnumerator`） | Vista+ | 不挑厂商；无默认渲染端点时音量读数留空 | 静态审查；真机待确认 |
+| A. 通用 | CPU 占用（`GetSystemTimes`）、内存总量/可用（`GlobalMemoryStatusEx`）、磁盘容量（`GetDiskFreeSpaceEx`）、进程列表、剪贴板 | 系统 API / WMI 通用类 | Intel/AMD 均可读；WMI 整机规格（CPU/主板/BIOS/显卡/内存/磁盘/网卡/声卡/显示器）枚举走 `root\cimv2` | 静态审查；真机待确认 |
+| B. 版本 / 设备依赖 | 屏幕亮度（`WmiMonitorBrightnessInstances` + DDC/CI 兜底） | 接口随显示器/BIOS 暴露；老主机或部分外接屏不提供 | 探测不到则亮度读数留空、调节回 `unsupported`，不强制走厂商私有驱动 | 静态审查；真机待确认 |
+| B. 版本 / 设备依赖 | ACPI 热区温度（`MSAcpi_ThermalZoneTemperature`） | 随主板/BIOS 暴露，多为综合温度而非 CPU 核心 | 不可用时温度键不出现，不估算填充 | 静态审查；真机待确认 |
+| C. 厂商私有（标准接口读不到） | CPU/GPU 封装功耗、逐核心温度、GPU 温度/占用/显存、风扇占空比、各路电压电流、主板/内存/SSD 温度 | 需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库 | 注册表预留键，未引入对应依赖前不上报；接入后按厂商分支补采集 | 待引入依赖 + 真机 |
+| C. 厂商私有 | 品牌机/笔记本 EC 风扇转速、电池健康循环次数、机身侧键 | 各厂商 EC 接口私有 | 标准 WMI `Win32_Fan` 多数消费机不暴露，读不到记 `empty` | 待真机探测 + 厂商库 |
+
+**版本识别口径**：Win8.1 起 `GetVersionEx` 在未加应用清单时会回退成 6.2，因此营销版本名以 WMI `Win32_OperatingSystem.BuildNumber` 为准分界（7600/7601=Win7，9200=Win8，9600=Win8.1，10240–21999=Win10，≥22000=Win11）；解析纯函数见 `os_compat.dart`，诊断快照额外回填 `osMarketingName` / `cpuVendor` 标签。
+
+**跨环境兜底原则**：任一原生接口连接失败、抛异常或返回空，诊断探测表记 `error` / `empty` 并带 message；对应指标在概览不显示占位假值，控制命令回 `unsupported`。新环境是否可读，以诊断日志导出回传的探测结果为准，再补专属采集分支。
+
 **编码兜底目录**：音频 `pcm16`；视频 `rawYuv`。压缩编码（Opus/AAC、H.264/H.265）未落地。
 
 **红线/高危**：远程关机不提供；重启/睡眠/唤醒/锁屏/注销/进程拉起/进程终止/拍照等高危命令默认禁止进入落地目录。
