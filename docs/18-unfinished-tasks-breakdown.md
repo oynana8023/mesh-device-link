@@ -99,7 +99,7 @@
 
 ### B-02 Windows WASAPI 采集与回放
 
-**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集在 `StartAudioCapture` 按 `source` 参数化（见 13.ai T3），Dart 侧 `_nativeStartSource` 对麦克风角色透传 `source='mic'`，端点选择链路已闭合；真机音质、抖动与资源释放待验收。
+**现状**：loopback 系统声采集与渲染回放均已落地（见 13.ag）；麦克风物理端点（eCapture）采集在 `StartAudioCapture` 按 `source` 参数化（见 13.ai T3），Dart 侧 `_nativeStartSource` 对麦克风角色透传 `source='mic'`，端点选择链路已闭合；Dart 仓库映射已把 speaker 作为 source 的会话接到 `startSystemAudioCapture`/`stopSystemAudioCapture`（缺省采 loopback，不传 `source='mic'`），与 microphone 物理麦克风轨道互斥；真机音质、抖动与资源释放待验收。
 
 | 子步骤 | 动作 | 环境 | 验收标准 |
 |---|---|---|---|
@@ -1365,3 +1365,19 @@
 
 **边界 / 待真机**：采集 / 回放骨架（WASAPI loopback + eCapture、AudioRecord / AudioTrack）与 Dart 会话桥接此前已落地，本轮只补端点诊断可见性；真实出声 / 出麦、抖动缓冲、规格对齐、编码本体（Opus/AAC）与重复启停资源释放仍待真机联调。下一份真机日志按 `audio.capture`/`audio.render`/`audio.mic`/`audio.devices` 状态定位卡点。
 
+
+### 43. 双向音频：speaker 系统声上行轨道 Dart 仓库接线
+
+**背景**：双向音频两个场景——① 手机充当电脑音响：电脑把本机系统回放声（loopback）上行推给手机外放；② 电脑连接的音响充当手机音响：把对端推送来的声音在本机外放（既有 sink 轨道）。此前 speaker 角色被 `defaultDirectionFor` 固定为 sink（本机外放），"本机系统声上行"这一半在 Dart 会话层没有接到原生采集方法；Windows 侧车 `startSystemAudioCapture` 已存在，但仓库映射表未把任何角色指向它。
+
+**本轮落地**：
+- 仓库 `_sourceNativeMethods`：speaker 作为 source 映射到 `startSystemAudioCapture`/`stopSystemAudioCapture`；microphone 仍映射 `startMicCapture`/`stopMicCapture`。两条采集轨道方向互斥，由会话方向决定是否拉起。
+- `_nativeStartSource`：仅 microphone 透传 `source='mic'` 走 eCapture 物理麦克风；speaker source 不传端点，原生缺省采 loopback 系统回放声。
+- Android 命令分发表补 `startSystemAudioCapture`（回 unsupported：AudioPlaybackCapture/MediaProjection 待真机）与 `stopSystemAudioCapture`（回 true，无资源可释放）占位分支，保持诚实口径，不伪造采集。
+- 补 ds_app 单测：speaker 作为 source 激活时调 `startSystemAudioCapture`、不含 `startMicCapture`、参数不带 `source='mic'`。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 267 / mobile 4 / desktop 9 全绿；relay 42 pass；C++ / Kotlin 由 build-desktop / build-android 兜底编译。
+
+**边界 / 待真机与待办**：
+- **UI 方向选择入口（#502，未落地）**：概览页 speaker 卡片方向仍写死 `defaultDirectionFor`（sink），UI 尚不能表达"本机作为 source 把系统声推给对端外放"；双向互控的界面交互（分段选择 source/sink、入站接纳与出站发起方向）待设计落地。
+- Android 系统声采集（AudioPlaybackCapture / MediaProjection，API 29+）真机受限；Opus/AAC 编码、抖动缓冲、乱序重排、双端采样率/声道对齐、断网恢复续上、重复启停资源释放仍待真机联调；未接通部分保持诚实禁用，不伪造可用回执。

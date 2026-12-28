@@ -2651,8 +2651,15 @@ class MeshRepository extends ChangeNotifier {
   }
 
   /// 角色 → 本机采集（source）原生启动 / 停止方法名；无原生采集角色返回 null。
+  ///
+  /// speaker 作为 source 时上行本机系统回放声（loopback）；microphone 作为
+  /// source 时采集物理麦克风。两条轨道方向互斥，由会话方向决定是否拉起。
   (String, String)? _sourceNativeMethods(PeripheralRole role) => switch (role) {
         PeripheralRole.microphone => ('startMicCapture', 'stopMicCapture'),
+        PeripheralRole.speaker => (
+            'startSystemAudioCapture',
+            'stopSystemAudioCapture'
+          ),
         PeripheralRole.camera => ('startCameraCapture', 'stopCameraCapture'),
         PeripheralRole.extendedScreen => (
             'startScreenCapture',
@@ -2684,7 +2691,8 @@ class MeshRepository extends ChangeNotifier {
     final session = controller.session;
     final args = <String, dynamic>{'spec': session.spec?.toJson()};
     // 麦克风角色：Windows 侧车按 source=="mic" 走 eCapture 物理麦克风；
-    // Android 固定 AudioSource.MIC，忽略该参数。其余采集角色不传端点，由原生缺省。
+    // Android 固定 AudioSource.MIC，忽略该参数。speaker source 不传端点，
+    // 原生缺省采 loopback 系统回放声；其余采集角色不传端点，由原生缺省。
     if (session.role == PeripheralRole.microphone) {
       args['source'] = 'mic';
     }

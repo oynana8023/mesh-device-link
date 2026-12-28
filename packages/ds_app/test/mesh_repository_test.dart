@@ -2672,6 +2672,43 @@ void main() {
     expect(calls[micIdx]['source'], 'mic');
   });
 
+  test('speaker 作为 source 拉起系统声 loopback 采集，不走麦克风端点', () async {
+    const channelName = 'devicemesh/bridge-loopback';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final methods = <String>[];
+    final calls = <Map<String, Object?>>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      methods.add(call.method);
+      calls.add(
+          (call.arguments as Map<Object?, Object?>).cast<String, Object?>());
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+
+    expect(methods, contains('startSystemAudioCapture'));
+    expect(methods, isNot(contains('startMicCapture')));
+    final sysIdx = methods.indexOf('startSystemAudioCapture');
+    expect(calls[sysIdx]['source'], isNull);
+    repo.dispose();
+  });
+
   test('通道先挂载时，发起 sink 会话激活后重挂回放桥接', () async {
     const channelName = 'devicemesh/bridge-order';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());

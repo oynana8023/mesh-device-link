@@ -234,6 +234,15 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 系统声 loopback 上行：Android 系统声采集（AudioPlaybackCapture /
+        // MediaProjection）管线待真机落地；未接通前回 unsupported，不伪造采集。
+        "startSystemAudioCapture" -> {
+          result.success(unsupported("系统声上行尚未接入（AudioPlaybackCapture 待真机）"))
+        }
+        "stopSystemAudioCapture" -> {
+          result.success(true)
+        }
+
         // 扬声器回放：对端推来的 PCM 块写入 AudioTrack 外放；停止时释放
         "playAudioFrame" -> {
           playAudioFrame(
