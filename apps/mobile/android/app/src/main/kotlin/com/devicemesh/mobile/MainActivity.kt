@@ -686,8 +686,14 @@ class MainActivity : FlutterActivity() {
       if (micGranted) "" else "录音权限未授予")
 
     // 当前接入的音频输入 / 输出端点名称汇总，核对喇叭 / 耳机 / 麦克风走哪条链路。
-    val audioDevices = am.getDevices(AudioManager.GET_DEVICES_INPUTS or
-      AudioManager.GET_DEVICES_OUTPUTS).map { it.deviceName }
+    // getDevices / productName 为 API 23+，低版本记 empty，不强行调用。
+    val audioDevices: List<String> =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        am.getDevices(AudioManager.GET_DEVICES_INPUTS or
+          AudioManager.GET_DEVICES_OUTPUTS).map { it.productName.toString() }
+      } else {
+        emptyList()
+      }
     probes += probeEntry("audio.devices", "AudioManager", "getDevices",
       if (audioDevices.isEmpty()) "empty" else "ok",
       audioDevices.joinToString(", "))
