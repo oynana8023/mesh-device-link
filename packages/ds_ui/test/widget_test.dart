@@ -178,6 +178,34 @@ void main() {
     expect(find.text('已降级'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 双向角色展示方向分段，点击触发方向回调', (tester) async {
+    final picked = <PeripheralStreamDirection>[];
+    await tester.pumpWidget(wrap(PeripheralCard(
+      role: PeripheralRole.speaker,
+      available: true,
+      directionOptions: const [
+        PeripheralStreamDirection.sink,
+        PeripheralStreamDirection.source,
+      ],
+      selectedDirection: PeripheralStreamDirection.sink,
+      onDirectionChanged: picked.add,
+    )));
+    expect(find.text('本机外放'), findsOneWidget);
+    expect(find.text('推给对端'), findsOneWidget);
+
+    await tester.tap(find.text('推给对端'));
+    expect(picked, [PeripheralStreamDirection.source]);
+  });
+
+  testWidgets('PeripheralCard 固定方向角色不展示方向分段', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.microphone,
+      available: true,
+    )));
+    expect(find.text('本机外放'), findsNothing);
+    expect(find.text('推给对端'), findsNothing);
+  });
+
   testWidgets('SystemControlPanel 全不可用时滑块禁用、动作回调不触发', (tester) async {
     var flashCalls = 0, ringCalls = 0, stopCalls = 0;
     await tester.pumpWidget(wrap(SystemControlPanel(

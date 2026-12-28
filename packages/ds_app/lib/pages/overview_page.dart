@@ -21,13 +21,34 @@ MetricData _toMetricData(TelemetryMetric m) => MetricData(
     );
 
 /// 概览页：跟随当前选中设备（本机 / 对端）展示关键指标、趋势、进程、蓝牙、外设分区与快捷动作。
-class OverviewPage extends StatelessWidget {
+class OverviewPage extends StatefulWidget {
   final MeshRepository repository;
 
   const OverviewPage({required this.repository});
 
   @override
+  State<OverviewPage> createState() => _OverviewPageState();
+}
+
+class _OverviewPageState extends State<OverviewPage> {
+  /// 各角色用户在出站发起前选定的串流方向；缺省回落 [defaultDirectionFor]。
+  final Map<PeripheralRole, PeripheralStreamDirection> _pickedDirection = {};
+
+  PeripheralStreamDirection _dirFor(PeripheralRole role) =>
+      _pickedDirection[role] ?? defaultDirectionFor(role);
+
+  /// 仅双向角色（speaker）提供 source/sink 分段；其余角色方向固定。
+  List<PeripheralStreamDirection>? _directionOptions(PeripheralRole role) =>
+      role == PeripheralRole.speaker
+          ? const [
+              PeripheralStreamDirection.sink,
+              PeripheralStreamDirection.source,
+            ]
+          : null;
+
+  @override
   Widget build(BuildContext context) {
+    final repository = widget.repository;
     final strings = AppLocalizations.of(context).strings;
     final info = context.responsive(repository.platform);
     final peer = repository.selectedPeer;
@@ -185,7 +206,15 @@ class OverviewPage extends StatelessWidget {
                 ),
           ),
         ),
-      ..._peripheralSection(context, repository, peerId),
+      ..._peripheralSection(
+        context,
+        repository,
+        peerId,
+        resolveDirection: _dirFor,
+        directionOptions: _directionOptions,
+        onPickDirection: (role, dir) =>
+            setState(() => _pickedDirection[role] = dir),
+      ),
       SectionHeader(
         title: strings.quickActionSection,
         trailing: IconButton(
@@ -325,7 +354,15 @@ class OverviewPage extends StatelessWidget {
 /// 采集、编码与播放尚未落地，卡片按能力声明与对端在线情况置可用 / 禁用；
 /// 未接入角色的开关禁用，不展示假成功。
 List<Widget> _peripheralSection(
-    BuildContext context, MeshRepository repository, String? peerId) {
+  BuildContext context,
+  MeshRepository repository,
+  String? peerId, {
+  required PeripheralStreamDirection Function(PeripheralRole) resolveDirection,
+  required List<PeripheralStreamDirection>? Function(PeripheralRole)
+      directionOptions,
+  required void Function(PeripheralRole, PeripheralStreamDirection)
+      onPickDirection,
+}) {
   final strings = AppLocalizations.of(context).strings;
   Widget cardFor(PeripheralRole role) {
     final declared =
@@ -353,6 +390,9 @@ List<Widget> _peripheralSection(
       errorMessage: session?.errorMessage,
       fallback: fallback,
       disabledHint: disabledHint,
+      directionOptions: directionOptions(role),
+      selectedDirection: resolveDirection(role),
+      onDirectionChanged: (dir) => onPickDirection(role, dir),
       onAccept: pending
           ? () => repository.acceptInboundPeripheral(peerId!, role)
           : null,
@@ -366,7 +406,7 @@ List<Widget> _peripheralSection(
                     role == PeripheralRole.extendedScreen;
                 repository.startPeripheral(
                   role: role,
-                  direction: _peripheralDirection(role),
+                  direction: resolveDirection(role),
                   spec: isVideo ? null : const AudioStreamSpec(),
                   videoSpec: isVideo ? const VideoStreamSpec() : null,
                   peerId: peerId,
@@ -388,9 +428,6 @@ List<Widget> _peripheralSection(
       ),
   ];
 }
-
-PeripheralStreamDirection _peripheralDirection(PeripheralRole role) =>
-    defaultDirectionFor(role);
 
 /// 关键指标趋势曲线区块：仅展示已有样本的指标。
 class _TrendSection extends StatelessWidget {

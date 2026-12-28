@@ -48,6 +48,15 @@ class UiStringsDictionary {
           _isEn ? 'Extended display' : fallback.peripheralRoleLabel(role),
       };
 
+  /// 外设串流方向标签：sink 本机外放 / 挂载，source 本机采集推流给对端。
+  String peripheralDirectionLabel(PeripheralStreamDirection direction) =>
+      switch (direction) {
+        PeripheralStreamDirection.sink =>
+          _isEn ? 'Play here' : fallback.peripheralDirectionLabel(direction),
+        PeripheralStreamDirection.source =>
+          _isEn ? 'Send to peer' : fallback.peripheralDirectionLabel(direction),
+      };
+
   /// 告警级别标签。
   String alertLevelLabel(AlertLevel level) => switch (level) {
         AlertLevel.info => _isEn ? 'Info' : fallback.alertLevelLabel(level),

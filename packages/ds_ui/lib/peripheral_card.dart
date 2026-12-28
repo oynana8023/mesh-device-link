@@ -38,6 +38,15 @@ class PeripheralCard extends StatelessWidget {
   /// 禁用原因文案；未提供时按角色默认"当前设备不支持"。
   final String? disabledHint;
 
+  /// 可选择的串流方向；为 null 或仅一项时不显示方向分段（角色方向固定）。
+  final List<PeripheralStreamDirection>? directionOptions;
+
+  /// 当前选中的方向；配合 [directionOptions] 高亮对应分段。
+  final PeripheralStreamDirection? selectedDirection;
+
+  /// 方向切换回调；方向分段被点击时触发。
+  final ValueChanged<PeripheralStreamDirection>? onDirectionChanged;
+
   final ValueChanged<bool>? onToggle;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
@@ -53,6 +62,9 @@ class PeripheralCard extends StatelessWidget {
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
+    this.directionOptions,
+    this.selectedDirection,
+    this.onDirectionChanged,
     this.onToggle,
     this.onAccept,
     this.onReject,
@@ -124,6 +136,28 @@ class PeripheralCard extends StatelessWidget {
   TextStyle themeLabel(Color color) =>
       TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500);
 
+  /// 双向方向分段选择：仅 [directionOptions] 含两个方向时显示。
+  Widget? _directionLine(UiStringsDictionary strings) {
+    final options = directionOptions;
+    if (options == null || options.length < 2) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final dir in options)
+            _DirectionPill(
+              label: strings.peripheralDirectionLabel(dir),
+              selected: selectedDirection == dir,
+              enabled: available,
+              onTap: available ? () => onDirectionChanged?.call(dir) : null,
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -161,6 +195,7 @@ class PeripheralCard extends StatelessWidget {
                   style: theme.textTheme.labelSmall
                       ?.copyWith(color: subtitleColor),
                 ),
+                _directionLine(strings) ?? const SizedBox.shrink(),
                 qualityLine != null
                     ? Padding(
                         padding: const EdgeInsets.only(top: 2),
@@ -206,6 +241,47 @@ class PeripheralCard extends StatelessWidget {
               onChanged: available ? onToggle : null,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 方向分段小药丸按钮：选中态 mint 高亮，禁用态灰化且不响应点击。
+class _DirectionPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  const _DirectionPill({
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? DSTheme.mint : DSTheme.textSecondary;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: enabled
+              ? color.withValues(alpha: selected ? 0.18 : 0.08)
+              : DSTheme.textSecondary.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: enabled ? color : DSTheme.textSecondary,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_app/ds_app.dart';
+import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
 
 Widget _app(Widget home) => MaterialApp(
@@ -68,5 +69,38 @@ void main() {
     expect(find.text('复制'), findsOneWidget);
     // 日志正文至少包含本机设备 ID 与会话分段标题。
     expect(find.byType(SelectableText), findsOneWidget);
+  });
+
+  testWidgets('speaker 在线对端时概览展示双向方向分段，固定角色不出现分段', (tester) async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      platform: AppPlatformKind.desktop,
+      capability: const DeviceCapability(
+        peripheralRoles: [PeripheralRole.speaker],
+      ),
+    );
+    repo.upsertPeer(PeerSession(
+      device: PeerDevice(
+        deviceId: 'p1',
+        info: DeviceInfo(
+          deviceId: 'p1',
+          displayName: '设备 p1',
+          type: DeviceType.android,
+          systemVersion: 'Android 14',
+        ),
+        online: true,
+        permissions: PermissionSet.defaults(),
+        channel: ChannelMode.lan,
+      ),
+      status: ConnectionStatus.connected,
+    ));
+    repo.selectPeer('p1');
+
+    await tester
+        .pumpWidget(_app(Scaffold(body: OverviewPage(repository: repo))));
+
+    // 双向 speaker 卡片展示"本机外放 / 推给对端"两段。
+    expect(find.text('本机外放'), findsOneWidget);
+    expect(find.text('推给对端'), findsOneWidget);
   });
 }

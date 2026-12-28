@@ -213,3 +213,10 @@ String peripheralRoleLabel(PeripheralRole role) => switch (role) {
       PeripheralRole.radio => '收音机扩展',
       PeripheralRole.extendedScreen => '副屏扩展',
     };
+
+/// 外设串流方向中文标签：sink 为本机接收对端码流并外放 / 挂载；source 为本机采集并推流给对端。
+String peripheralDirectionLabel(PeripheralStreamDirection direction) =>
+    switch (direction) {
+      PeripheralStreamDirection.sink => '本机外放',
+      PeripheralStreamDirection.source => '推给对端',
+    };

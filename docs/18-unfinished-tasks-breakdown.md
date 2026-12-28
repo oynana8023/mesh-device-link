@@ -1379,5 +1379,19 @@
 **验证基线**：七处 Dart analyze 0 issue；ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 267 / mobile 4 / desktop 9 全绿；relay 42 pass；C++ / Kotlin 由 build-desktop / build-android 兜底编译。
 
 **边界 / 待真机与待办**：
-- **UI 方向选择入口（#502，未落地）**：概览页 speaker 卡片方向仍写死 `defaultDirectionFor`（sink），UI 尚不能表达"本机作为 source 把系统声推给对端外放"；双向互控的界面交互（分段选择 source/sink、入站接纳与出站发起方向）待设计落地。
+- UI 方向选择入口已在 44 段落地；入站接纳方向由对端发起信令决定，出站发起方向由卡片分段选择。
 - Android 系统声采集（AudioPlaybackCapture / MediaProjection，API 29+）真机受限；Opus/AAC 编码、抖动缓冲、乱序重排、双端采样率/声道对齐、断网恢复续上、重复启停资源释放仍待真机联调；未接通部分保持诚实禁用，不伪造可用回执。
+
+### 44. 外设卡片 UI 双向方向选择入口（speaker source/sink）
+
+**背景**：43 段把 speaker 作为 source 的仓库轨道接到了原生系统声上行，但概览页卡片方向仍写死 `defaultDirectionFor`（sink），UI 无法触发"本机把系统声推给对端外放"这一出站方向。
+
+**本轮落地**：
+- `PeripheralCard` 新增可选契约：`directionOptions`（可选择的方向列表，null 或单项不显示分段）、`selectedDirection`、`onDirectionChanged`。固定方向角色（麦克风/摄像头/收音机/副屏）不传参数，行为与此前完全一致。
+- 方向分段用 `Wrap` 排布（窄屏可换行，避免横向溢出），选中态 mint 高亮、禁用态灰化；`ds_ui` 字典补 `peripheralDirectionLabel`（sink=本机外放 / source=推给对端，中英双语）。
+- 概览页升为 `StatefulWidget`：维护 `_pickedDirection` 选择态，缺省回落 `defaultDirectionFor`；仅 speaker 提供 `[sink, source]` 两段，切换后 `setState` 记录；发起会话时按所选方向调 `startPeripheral`。
+- 补 widget 测试：ds_ui 双向卡片渲染两段并触发回调、固定角色不显示分段；ds_app 在线对端 + 能力声明含 speaker 时概览渲染方向分段。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 69 / ds_app 268 / mobile 4 / desktop 9 全绿；relay 42 pass；C++ / Kotlin 由 build-desktop / build-android 兜底编译。
+
+**边界 / 待真机**：方向选择只决定出站发起方向；入站会话方向由对端 peripheralStart 信令携带，本地接纳后按会话既有方向挂载。分段交互在真机窄屏 / 横竖屏下的观感待回归；真实出声 / 出麦链路仍受 43 段原生待真机项约束。
