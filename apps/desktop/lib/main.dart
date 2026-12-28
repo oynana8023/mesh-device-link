@@ -49,8 +49,9 @@ Future<void> main() async {
     supportedAudioEncodings: baselineAudioEncodings.toList(),
     supportedVideoEncodings: baselineVideoEncodings.toList(),
     // 外设复用角色：仅声明原生骨架已接通真实代码路径的音频角色
-    // （麦克风 loopback 采集 / 喇叭 WASAPI 回放）；摄像头 / 收音机 / 副屏
-    // 管线未落地，保持不声明，卡片禁用，不造假可用入口。
+    // （麦克风 eCapture 物理采集 / 喇叭 WASAPI 回放；speaker 作为 source 时
+    // 走 loopback 系统声采集）；摄像头 / 收音机 / 副屏管线未落地，
+    // 保持不声明，卡片禁用，不造假可用入口。
     peripheralRoles: const [
       PeripheralRole.microphone,
       PeripheralRole.speaker,
