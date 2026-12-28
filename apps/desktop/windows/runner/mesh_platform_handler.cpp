@@ -881,6 +881,59 @@ std::optional<double> GetMasterVolumeScalar() {
   return static_cast<double>(scalar);
 }
 
+// 音频端点探测结果：是否可打开、混音格式、失败备注。
+struct AudioEndpointProbe {
+  bool available = false;
+  std::string format;
+  std::string message;
+};
+
+// 探测默认录音 / 渲染端点能否被 WASAPI 打开：枚举默认端点 → 激活 IAudioClient
+// → 取混音格式。读不到端点或激活失败如实记 message，不伪造可用。
+AudioEndpointProbe ProbeAudioEndpoint(EDataFlow flow) {
+  AudioEndpointProbe out;
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    out.message = "COM 枚举不可用";
+    return out;
+  }
+
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(flow, eConsole, &device);
+  if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
+    enumerator->Release();
+    out.message = "无默认音频端点";
+    return out;
+  }
+
+  IAudioClient* client = nullptr;
+  hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&client));
+  if (FAILED(hr)) {
+    device->Release();
+    enumerator->Release();
+    out.message = "IAudioClient 激活失败";
+    return out;
+  }
+
+  WAVEFORMATEX* fmt = nullptr;
+  if (SUCCEEDED(client->GetMixFormat(&fmt))) {
+    out.format = std::to_string(fmt->nSamplesPerSec) + "Hz/" +
+                 std::to_string(fmt->nChannels) + "ch/" +
+                 std::to_string(fmt->wBitsPerSample) + "bit";
+    CoTaskMemFree(fmt);
+  }
+  client->Release();
+  device->Release();
+  enumerator->Release();
+  out.available = true;
+  return out;
+}
+
 // 当前屏幕亮度（0-100）：root\wmi WmiMonitorBrightnessInstances 首条 CurrentBrightness；
 // 监视器不暴露 WMI 亮度接口时返回 nullopt，不估算填充。
 std::optional<int> GetCurrentBrightnessPercent() {
@@ -960,6 +1013,27 @@ flutter::EncodableList BuildDiagnosticProbes() {
     probes.push_back(ProbeEntry("audio.volume", "IMMDeviceEnumerator",
         "GetMasterVolumeLevelScalar", "error", flutter::EncodableValue(),
         "默认渲染端点不可用"));
+  }
+
+  // 录音端点（麦克风）：默认 eCapture 端点能否被 WASAPI 打开，并记录混音格式。
+  {
+    auto cap = ProbeAudioEndpoint(eCapture);
+    probes.push_back(ProbeEntry("audio.capture", "IMMDeviceEnumerator",
+        "GetDefaultAudioEndpoint(eCapture)/IAudioClient",
+        cap.available ? "ok" : "error",
+        cap.available ? flutter::EncodableValue(cap.format)
+                       : flutter::EncodableValue(),
+        cap.message));
+  }
+  // 渲染端点（喇叭 / 外置音响）：默认 eRender 端点能否被 WASAPI 打开，并记录混音格式。
+  {
+    auto ren = ProbeAudioEndpoint(eRender);
+    probes.push_back(ProbeEntry("audio.render", "IMMDeviceEnumerator",
+        "GetDefaultAudioEndpoint(eRender)/IAudioClient",
+        ren.available ? "ok" : "error",
+        ren.available ? flutter::EncodableValue(ren.format)
+                       : flutter::EncodableValue(),
+        ren.message));
   }
 
   if (auto brightness = GetCurrentBrightnessPercent()) {

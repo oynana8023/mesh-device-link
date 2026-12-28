@@ -20,6 +20,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -675,6 +676,21 @@ class MainActivity : FlutterActivity() {
     val volPct = if (volMax > 0) vol * 100.0 / volMax else vol.toDouble()
     probes += probeEntry("audio.volume", "AudioManager", "STREAM_MUSIC",
       "ok", volPct, "max=$volMax")
+
+    // 麦克风：硬件是否具备录音功能 + 本机录音授权状态。
+    val hasMic = packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+    val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+      PackageManager.PERMISSION_GRANTED
+    probes += probeEntry("audio.mic", "PackageManager", "FEATURE_MICROPHONE",
+      if (hasMic) "ok" else "empty", "granted=$micGranted",
+      if (micGranted) "" else "录音权限未授予")
+
+    // 当前接入的音频输入 / 输出端点名称汇总，核对喇叭 / 耳机 / 麦克风走哪条链路。
+    val audioDevices = am.getDevices(AudioManager.GET_DEVICES_INPUTS or
+      AudioManager.GET_DEVICES_OUTPUTS).map { it.deviceName }
+    probes += probeEntry("audio.devices", "AudioManager", "getDevices",
+      if (audioDevices.isEmpty()) "empty" else "ok",
+      audioDevices.joinToString(", "))
 
     // 屏幕亮度（系统全局 0-255 归一化）。
     val brightnessRaw = Settings.System.getInt(contentResolver,

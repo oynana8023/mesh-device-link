@@ -1351,3 +1351,17 @@
 **验证基线**：Dart analyze 0 issue、相关包 test 全绿；C++ 由 build-desktop 兜底编译。
 
 **边界 / 待真机**：显示器 EDID 厂商 / 型号（序列号、生产日期）标准接口不回填，留空；多屏镜像 / 复制模式下分辨率与主屏标记以当前活动配置为准；下一份真机日志核对宽高、主屏位与网卡 kind 是否落位。
+
+### 42. 音频外设诊断暗门：双端录音 / 回放端点探测
+
+**背景**：真机回传日志里音频端点不可见，麦克风 / 喇叭不通时无法判断是端点缺失、权限未授还是原生激活失败。既有诊断表只有 `audio.volume` 主音量，缺端点可用性与混音格式探测。
+
+**本轮落地**：
+- Windows 侧车新增 `ProbeAudioEndpoint(EDataFlow)`：枚举默认 eCapture / eRender 端点 → 激活 `IAudioClient` → 取混音格式（采样率 / 声道 / 位宽）；失败如实记原因（COM 不可用 / 无默认端点 / 激活失败），不伪造可用。诊断探测表补 `audio.capture`（麦克风）、`audio.render`（喇叭 / 外置音响）两条，value 为混音格式串。
+- Android 诊断探测补 `audio.mic`（`FEATURE_MICROPHONE` 硬件具备 + `RECORD_AUDIO` 授权状态）与 `audio.devices`（`AudioManager.getDevices` 输入 / 输出端点名称汇总）。
+- 协议层 probes 为通用 Map 透传，新增 key 不改动协议模型。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 266 / mobile 4 / desktop 9 全绿；relay 42 pass；C++ / Kotlin 由 build-desktop / build-android 流水线兜底编译。
+
+**边界 / 待真机**：采集 / 回放骨架（WASAPI loopback + eCapture、AudioRecord / AudioTrack）与 Dart 会话桥接此前已落地，本轮只补端点诊断可见性；真实出声 / 出麦、抖动缓冲、规格对齐、编码本体（Opus/AAC）与重复启停资源释放仍待真机联调。下一份真机日志按 `audio.capture`/`audio.render`/`audio.mic`/`audio.devices` 状态定位卡点。
+
