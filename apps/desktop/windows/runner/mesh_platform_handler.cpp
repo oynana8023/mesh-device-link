@@ -33,6 +33,103 @@ std::string WideToUtf8(const WCHAR* wide) {
   return result;
 }
 
+// GetIfTable 枚举结果：错误码、非回环接口数、入 / 出八位组累计。
+struct IfTableSnapshot {
+  DWORD error = 0;
+  ULONG nonLoopback = 0;
+  long long inOctets = 0;
+  long long outOctets = 0;
+};
+
+// 枚举接口表；先 NULL 首参查大小，失败则按固定初始 buffer 兜底重试。
+IfTableSnapshot CollectIfTable() {
+  IfTableSnapshot snap;
+  ULONG size = 0;
+  DWORD hr = GetIfTable(nullptr, &size, FALSE);
+  if (hr != ERROR_BUFFER_OVERFLOW) {
+    size = sizeof(MIB_IFTABLE) + 64 * sizeof(MIB_IFROW);
+  }
+  PMIB_IFTABLE table = static_cast<PMIB_IFTABLE>(malloc(size));
+  if (table == nullptr) {
+    snap.error = ERROR_OUTOFMEMORY;
+    return snap;
+  }
+  hr = GetIfTable(table, &size, FALSE);
+  if (hr != NO_ERROR) {
+    free(table);
+    snap.error = hr;
+    return snap;
+  }
+  for (ULONG i = 0; i < table->dwNumEntries; ++i) {
+    const auto& row = table->table[i];
+    if (row.dwType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+    ++snap.nonLoopback;
+    snap.inOctets += static_cast<long long>(row.dwInOctets);
+    snap.outOctets += static_cast<long long>(row.dwOutOctets);
+  }
+  free(table);
+  return snap;
+}
+
+// 网络接口表错误码转短文案，便于诊断日志定位具体失败原因。
+std::string IfTableErrorText(DWORD err) {
+  switch (err) {
+    case ERROR_INVALID_PARAMETER:
+      return "ERROR_INVALID_PARAMETER";
+    case ERROR_NOT_SUPPORTED:
+      return "ERROR_NOT_SUPPORTED";
+    case ERROR_OUTOFMEMORY:
+      return "ERROR_OUTOFMEMORY";
+    case ERROR_INSUFFICIENT_BUFFER:
+      return "ERROR_INSUFFICIENT_BUFFER";
+    default:
+      return "GetIfTable hr=" + std::to_string(err);
+  }
+}
+
+// 活动显示器枚举结果：友好名、当前分辨率、是否主屏。
+struct MonitorInfo {
+  std::string name;
+  long long widthPx = 0;
+  long long heightPx = 0;
+  bool primary = false;
+};
+
+// 用 user32 枚举活动显示器；Win32_DesktopMonitor 在新系统常不回填 EDID/分辨率。
+// 取不到分辨率的条目宽高记 0，不臆造数值。
+std::vector<MonitorInfo> EnumActiveMonitors() {
+  std::vector<MonitorInfo> out;
+  DWORD devIndex = 0;
+  DISPLAY_DEVICE dd{};
+  dd.cb = sizeof(dd);
+  while (EnumDisplayDevicesW(nullptr, devIndex++, &dd, 0)) {
+    if (!(dd.StateFlags & DISPLAY_DEVICE_ACTIVE)) {
+      dd = DISPLAY_DEVICE{};
+      dd.cb = sizeof(dd);
+      continue;
+    }
+    DISPLAY_DEVICE mon{};
+    mon.cb = sizeof(mon);
+    std::string friendly;
+    if (EnumDisplayDevicesW(dd.DeviceName, 0, &mon, 0)) {
+      friendly = WideToUtf8(mon.DeviceString);
+    }
+    DEVMODEW dm{};
+    dm.dmSize = sizeof(dm);
+    long long w = 0;
+    long long h = 0;
+    if (EnumDisplaySettingsW(dd.DeviceName, ENUM_CURRENT_SETTINGS, &dm)) {
+      w = dm.dmPelsWidth;
+      h = dm.dmPelsHeight;
+    }
+    out.push_back({friendly.empty() ? WideToUtf8(dd.DeviceString) : friendly, w, h,
+                   (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0});
+    dd = DISPLAY_DEVICE{};
+    dd.cb = sizeof(dd);
+  }
+  return out;
+}
+
 // 枚举当前进程快照；读不到快照时返回空列表，不编造进程条目。
 flutter::EncodableList ProcessList() {
   flutter::EncodableList out;
@@ -137,6 +234,8 @@ std::string WmiPropString(IWbemClassObject* obj, const wchar_t* prop) {
 }
 
 // 从 WMI 实例读取整数属性；缺失或类型不符返回 0。
+// 容量 / 速率等大数值可能以 BSTR 或 64 位类型返回，BSTR 必须走 64 位解析，
+// 避免超过 int32 范围的字节数 / 速率被 _wtoi 截成 INT_MAX。
 long long WmiPropInt(IWbemClassObject* obj, const wchar_t* prop) {
   VARIANT var;
   VariantInit(&var);
@@ -155,8 +254,12 @@ long long WmiPropInt(IWbemClassObject* obj, const wchar_t* prop) {
       out = var.llVal;
     } else if (var.vt == VT_UI8) {
       out = static_cast<long long>(var.ullVal);
+    } else if (var.vt == VT_R8) {
+      out = static_cast<long long>(var.dblVal);
+    } else if (var.vt == VT_R4) {
+      out = static_cast<long long>(var.fltVal);
     } else if (var.vt == VT_BSTR && var.bstrVal != nullptr) {
-      out = _wtoi(var.bstrVal);
+      out = _wtoi64(var.bstrVal);
     }
   }
   VariantClear(&var);
@@ -873,33 +976,16 @@ flutter::EncodableList BuildDiagnosticProbes() {
   probes.push_back(ProbeEntry("system.uptime", "kernel32", "GetTickCount64",
       "ok", static_cast<int64_t>(GetTickCount64()), ""));
 
-  // 网络接口字节计数：GetIfTable 枚举非回环接口数；取不到表记 error。
+  // 网络接口字节计数：GetIfTable 枚举非回环接口数；取不到表记 error 并带错误码。
   {
-    PMIB_IFTABLE netTable = nullptr;
-    DWORD netSize = 0;
-    DWORD netHr = GetIfTable(nullptr, &netSize, FALSE);
-    if (netHr == ERROR_BUFFER_OVERFLOW) {
-      netTable = static_cast<PMIB_IFTABLE>(malloc(netSize));
-      if (netTable != nullptr &&
-          GetIfTable(netTable, &netSize, FALSE) == NO_ERROR) {
-        DWORD nonLoop = 0;
-        for (DWORD i = 0; i < netTable->dwNumEntries; ++i) {
-          if (netTable->table[i].dwType != IF_TYPE_SOFTWARE_LOOPBACK) {
-            ++nonLoop;
-          }
-        }
-        probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
-            "GetIfTable", "ok", static_cast<int64_t>(nonLoop), ""));
-      } else {
-        probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
-            "GetIfTable", "error", flutter::EncodableValue(),
-            "接口表读取失败"));
-      }
-      free(netTable);
+    IfTableSnapshot snap = CollectIfTable();
+    if (snap.error == NO_ERROR) {
+      probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
+          "GetIfTable", "ok", static_cast<int64_t>(snap.nonLoopback), ""));
     } else {
       probes.push_back(ProbeEntry("network.interfaces", "IP Helper",
           "GetIfTable", "error", flutter::EncodableValue(),
-          "GetIfTable 容量查询失败"));
+          IfTableErrorText(snap.error)));
     }
   }
 
@@ -1758,26 +1844,11 @@ bool MeshPlatformHandler::ExportDiagnosticLog(const std::string& text,
 flutter::EncodableMap MeshPlatformHandler::NetworkThroughput() {
   flutter::EncodableMap result;
 
-  PMIB_IFTABLE table = nullptr;
-  DWORD size = 0;
-  if (GetIfTable(nullptr, &size, FALSE) != ERROR_BUFFER_OVERFLOW) return result;
-  table = static_cast<PMIB_IFTABLE>(malloc(size));
-  if (table == nullptr) return result;
-  if (GetIfTable(table, &size, FALSE) != NO_ERROR) {
-    free(table);
-    return result;
-  }
+  IfTableSnapshot snap = CollectIfTable();
+  if (snap.error != NO_ERROR) return result;
 
-  long long in_octets = 0;
-  long long out_octets = 0;
-  for (DWORD i = 0; i < table->dwNumEntries; ++i) {
-    const auto& row = table->table[i];
-    // 排除软件回环接口；未连接接口字节计数通常为 0，自然不计入速率。
-    if (row.dwType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
-    in_octets += static_cast<long long>(row.dwInOctets);
-    out_octets += static_cast<long long>(row.dwOutOctets);
-  }
-  free(table);
+  long long in_octets = snap.inOctets;
+  long long out_octets = snap.outOctets;
 
   const auto now = std::chrono::steady_clock::now();
   std::lock_guard<std::mutex> lock(net_mutex_);
@@ -1988,15 +2059,28 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
         const std::string mac = WmiPropString(n, L"MACAddress");
         if (mac.empty()) return;
         const std::string name = WmiPropString(n, L"Name");
+        const std::string adapterType = WmiPropString(n, L"AdapterType");
         std::string kind = "unknown";
-        if (name.find("Wi-Fi") != std::string::npos ||
-            name.find("Wireless") != std::string::npos ||
-            name.find("无线") != std::string::npos) {
-          kind = "wifi";
-        } else if (name.find("Ethernet") != std::string::npos ||
-                   name.find("以太网") != std::string::npos) {
-          kind = "ethernet";
-        }
+        // 优先 WMI AdapterType 标准字段，名称关键字作为兜底归类。
+        auto classify = [&](const std::string& text) {
+          if (kind != "unknown") return;
+          if (text.find("Ethernet") != std::string::npos ||
+              text.find("以太网") != std::string::npos ||
+              text.find("GbE") != std::string::npos ||
+              text.find("Gigabit") != std::string::npos ||
+              text.find("Realtek") != std::string::npos ||
+              text.find("PCIe") != std::string::npos) {
+            kind = "ethernet";
+          } else if (text.find("Wi-Fi") != std::string::npos ||
+                     text.find("WiFi") != std::string::npos ||
+                     text.find("Wireless") != std::string::npos ||
+                     text.find("无线") != std::string::npos ||
+                     text.find("802.11") != std::string::npos) {
+            kind = "wifi";
+          }
+        };
+        classify(adapterType);
+        classify(name);
         flutter::EncodableMap net;
         net.emplace("name", name);
         net.emplace("macAddress", mac);
@@ -2024,21 +2108,34 @@ flutter::EncodableValue MeshPlatformHandler::ReadHardwareInfo() {
       });
       out.emplace("audio", flutter::EncodableValue(std::move(audio)));
 
-      // 显示器：Win32_DesktopMonitor 在部分 Win10/11 上不回填 EDID 型号，
-      // 取不到的字段留空，不臆造型号或分辨率。
+      // 显示器：分辨率 / 主屏用 user32 枚举活动设备；Win32_DesktopMonitor 在
+      // 新系统常不回填 EDID 型号与分辨率，取不到的字段留空，不臆造数值。
       flutter::EncodableList monitors;
-      ForEachWmiInstance(services, L"SELECT * FROM Win32_DesktopMonitor",
-                         [&](IWbemClassObject* m) {
-        flutter::EncodableMap mon;
-        mon.emplace("modelName", WmiPropString(m, L"MonitorManufacturer"));
-        mon.emplace("name", WmiPropString(m, L"Name"));
-        mon.emplace("widthPx",
-                    static_cast<int64_t>(WmiPropInt(m, L"ScreenWidth")));
-        mon.emplace("heightPx",
-                    static_cast<int64_t>(WmiPropInt(m, L"ScreenHeight")));
-        mon.emplace("primary", false);
-        monitors.push_back(flutter::EncodableValue(std::move(mon)));
-      });
+      std::vector<MonitorInfo> winMonitors = EnumActiveMonitors();
+      for (const auto& mon : winMonitors) {
+        flutter::EncodableMap entry;
+        entry.emplace("name", mon.name);
+        entry.emplace("modelName", "");
+        entry.emplace("widthPx", mon.widthPx);
+        entry.emplace("heightPx", mon.heightPx);
+        entry.emplace("primary", mon.primary);
+        monitors.push_back(flutter::EncodableValue(std::move(entry)));
+      }
+      // Win32 枚举为空时回落 WMI DesktopMonitor，保持诚实空态。
+      if (monitors.empty()) {
+        ForEachWmiInstance(services, L"SELECT * FROM Win32_DesktopMonitor",
+                           [&](IWbemClassObject* m) {
+          flutter::EncodableMap mon;
+          mon.emplace("modelName", WmiPropString(m, L"MonitorManufacturer"));
+          mon.emplace("name", WmiPropString(m, L"Name"));
+          mon.emplace("widthPx",
+                      static_cast<int64_t>(WmiPropInt(m, L"ScreenWidth")));
+          mon.emplace("heightPx",
+                      static_cast<int64_t>(WmiPropInt(m, L"ScreenHeight")));
+          mon.emplace("primary", false);
+          monitors.push_back(flutter::EncodableValue(std::move(mon)));
+        });
+      }
       out.emplace("monitors", flutter::EncodableValue(std::move(monitors)));
 
       // 操作系统。

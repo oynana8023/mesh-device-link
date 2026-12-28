@@ -1312,3 +1312,42 @@
 **验证基线**：ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 67 / ds_app 266 / mobile 4 / desktop 9 全绿；relay 42 pass；analyze 0 issue。
 
 **边界 / 待真机**：平均负载 loadAverage1m/5m、活动连接数 activeConnections 标准接口未采集，留 null；后续可经性能计数器 / 网络表补齐。双端诊断探测表另补 `system.uptime` 条目（GetTickCount64 / elapsedRealtime），便于真机核对运行时长接口。
+
+### 39. 修复 WMI 容量 / 速率大数值被截成 INT_MAX
+
+**背景**：真机日志（Win10 Pro Workstations 22H2，E3-1241 v3 / RX 580）出现多处容量 / 速率被截成魔数 `2147483647`（INT_MAX = 0x7FFFFFFF）：内存总量、两条内存条容量、磁盘容量、Realtek 有线网卡与 Wi-Fi Direct 虚拟网卡速率。同机探针 memory.total 经 GlobalMemoryStatusEx 读到 17133387776（约 15.96GB，正确），证明数据源正常，截断发生在 C++ WMI 整数读取层。
+
+**根因**：`WmiPropInt` 对 `VT_BSTR` 用 32 位 `_wtoi` 解析，超出 int32 范围的大数字串（8GB、512GB、1Gbps）解析溢出返回 INT_MAX；浮点型速率 / 容量字段未覆盖。
+
+**本轮落地**：
+- BSTR 分支改用 64 位 `_wtoi64` 解析；补 `VT_R8`(dblVal) / `VT_R4`(fltVal) 分支，覆盖以浮点返回的速率 / 容量字段。
+- Dart 解码层 `num.toInt()` 在 64 位平台为 64 位，非截断点，未改。
+
+**验证基线**：Dart 全量 analyze 0 issue、相关包 test 全绿；C++ 由 build-desktop 流水线兜底编译。
+
+**边界 / 待真机**：Win32_PhysicalMemory.Capacity 部分 WMI 提供程序本身以 32 位字段返回，单条 >4GB 时可能仍受限；Win32_VideoController.AdapterRAM 同为 32 位字段，>4GB 显存不可靠（保持 null）。以本轮真机下一份诊断日志核对大数值是否落位。
+
+### 40. GetIfTable 容量查询失败兜底与错误码透传
+
+**背景**：真机诊断探测 `network.interfaces` 报 `[error] GetIfTable 容量查询失败`，导致网络上下行速率无样本；原代码先以 NULL 首参查缓冲大小，非 ERROR_BUFFER_OVERFLOW 即判失败，未记录具体错误码。
+
+**本轮落地**：
+- 匿名 namespace 抽出 `IfTableSnapshot`（error / nonLoopback / inOctets / outOctets）与 `CollectIfTable()`：NULL 查大小失败时按 `sizeof(MIB_IFTABLE)+64*sizeof(MIB_IFROW)` 固定初始 buffer 兜底重试一次；`IfTableErrorText(DWORD)` 将错误码转短文案（INVALID_PARAMETER / NOT_SUPPORTED / OUTOFMEMORY / INSUFFICIENT_BUFFER / hr=原值）。
+- `NetworkThroughput()` 与诊断探测段统一复用 `CollectIfTable()`，消除重复 malloc 逻辑；探测段失败时把具体错误码写进 message，便于下一份真机日志定位。
+
+**验证基线**：Dart analyze 0 issue、test 全绿；C++ 由 build-desktop 兜底编译。
+
+**边界 / 待真机**：若兜底后仍 error，下一份日志的错误码可指向换 `GetAdaptersAddresses`（现代 IP Helper）枚举接口；按进程流量归属、WiFi 信号强度标准接口未覆盖。
+
+### 41. 网卡归类细化与显示器分辨率 / 主屏补强
+
+**背景**：真机网卡 Realtek PCIe GbE Family Controller 被归 unknown（原仅按名称含 Wi-Fi/Ethernet 归类）；显示器条目宽高 0、主屏 false，Win32_DesktopMonitor 在新系统不回填 EDID 与分辨率。
+
+**本轮落地**：
+- 网卡归类优先取 WMI `AdapterType`（Ethernet 802.3 / Wireless 等标准字段），名称关键字兜底；有线补 GbE / Gigabit / Realtek / PCIe / 以太网，无线补 WiFi / Wireless / 802.11 / 无线；仍无法判定留 unknown。
+- 新增 `EnumActiveMonitors()`：经 user32 `EnumDisplayDevicesW` 枚举活动显示器，`EnumDisplaySettingsW(ENUM_CURRENT_SETTINGS)` 取当前分辨率，`StateFlags` 判 `DISPLAY_DEVICE_PRIMARY_DEVICE`；友好名取监视器 DeviceString。Win32 枚举为空时回落 Win32_DesktopMonitor，取不到的宽高记 0、型号留空，不臆造。
+- CMake 显式链接 user32.lib。
+
+**验证基线**：Dart analyze 0 issue、相关包 test 全绿；C++ 由 build-desktop 兜底编译。
+
+**边界 / 待真机**：显示器 EDID 厂商 / 型号（序列号、生产日期）标准接口不回填，留空；多屏镜像 / 复制模式下分辨率与主屏标记以当前活动配置为准；下一份真机日志核对宽高、主屏位与网卡 kind 是否落位。
