@@ -90,7 +90,7 @@ bool CollectInstances(PDH_HCOUNTER counter, std::vector<double>* out,
 
   DWORD size = 0;
   DWORD count = 0;
-  status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count,
+  PDH_STATUS status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count,
                                         nullptr);
   if (status != PDH_MORE_DATA || size == 0 || count == 0) {
     if (error != nullptr && error->empty()) *error = "GPU 计数器无实例";
@@ -221,13 +221,13 @@ bool GpuTelemetry::EnsureNvml() {
   }
   unsigned int count = 0;
   if (g_nvml.get_count(&count) != kNvmlSuccess || count == 0) {
-    g_nvml.shutdown();
+    if (g_nvml.shutdown != nullptr) g_nvml.shutdown();
     FreeLibrary(module);
     return false;
   }
   nvmlDevice_t device = nullptr;
   if (g_nvml.get_handle(0, &device) != kNvmlSuccess || device == nullptr) {
-    g_nvml.shutdown();
+    if (g_nvml.shutdown != nullptr) g_nvml.shutdown();
     FreeLibrary(module);
     return false;
   }
@@ -242,9 +242,11 @@ GpuSnapshot GpuTelemetry::Read() {
   bool used_pdh = false;
   bool used_nvml = false;
 
-  if (EnsureEngineCounters()) {
-    PDH_STATUS status =
-        PdhCollectQueryData(static_cast<PDH_HQUERY>(query_));
+  // 计数器可能只挂上显存这一路（部分虚拟机会缺 GPU Engine），
+  // 所以判据是查询句柄是否存在，而不是 engine_ready_。
+  EnsureEngineCounters();
+  if (query_ != nullptr) {
+    PDH_STATUS status = PdhCollectQueryData(static_cast<PDH_HQUERY>(query_));
     if (status == ERROR_SUCCESS) {
       const auto usage = MaxUsagePercent(
           static_cast<PDH_HCOUNTER>(usage_counter_), &last_error_);

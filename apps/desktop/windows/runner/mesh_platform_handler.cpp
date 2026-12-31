@@ -1384,7 +1384,7 @@ std::string DescribeConvert(const ConvertSnapshot& snapshot) {
          (snapshot.dst_float ? "float32" : "PCM16");
 }
 
-flutter::EncodableList BuildDiagnosticProbes() {
+flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu) {
   flutter::EncodableList probes;
 
   // —— 不经 WMI 的原生 API ——
@@ -1652,28 +1652,30 @@ flutter::EncodableList BuildDiagnosticProbes() {
            false, "Win32_VideoController");
   // GPU 实时指标两条通路自检：PDH GPU Engine 计数器（跨厂商）与 NVML（NVIDIA）。
   // 这里跑一次真实采样，把「能不能读」写进日志，而不是等用户看空图表去猜。
-  {
-    const mesh_gpu::GpuSnapshot gpu = gpu_telemetry_.Read();
+  if (gpu != nullptr) {
+    const mesh_gpu::GpuSnapshot snapshot = gpu->Read();
     probes.push_back(ProbeEntry(
         "gpu.engine", "PDH", "PdhGetFormattedCounterArrayW",
-        gpu.usage_percent.has_value() ? "ok" : "empty",
-        gpu.usage_percent.has_value() ? flutter::EncodableValue(*gpu.usage_percent)
-                                      : flutter::EncodableValue(),
-        gpu_telemetry_.EngineCountersAvailable() ? "\\GPU Engine(*)\\Utilization Percentage"
-                                                 : gpu_telemetry_.last_error()));
+        snapshot.usage_percent.has_value() ? "ok" : "empty",
+        snapshot.usage_percent.has_value()
+            ? flutter::EncodableValue(*snapshot.usage_percent)
+            : flutter::EncodableValue(),
+        gpu->EngineCountersAvailable() ? "\\GPU Engine(*)\\Utilization Percentage"
+                                       : gpu->last_error()));
     probes.push_back(ProbeEntry(
         "gpu.nvml", "nvml.dll", "nvmlDeviceGetTemperature",
-        gpu.temperature_c.has_value()
+        snapshot.temperature_c.has_value()
             ? "ok"
-            : (gpu_telemetry_.NvmlAvailable() ? "empty" : "error"),
-        gpu.temperature_c.has_value() ? flutter::EncodableValue(*gpu.temperature_c)
-                                      : flutter::EncodableValue(),
-        gpu_telemetry_.NvmlAvailable() ? "" : "未加载到 nvml.dll（非 NVIDIA 显卡或未装驱动）"));
-    probes.push_back(ProbeEntry("gpu.source", "mesh_gpu", "Read", 
-                                gpu.source.empty() ? "empty" : "ok",
-                                gpu.source.empty() ? flutter::EncodableValue()
-                                                   : flutter::EncodableValue(gpu.source),
-                                ""));
+            : (gpu->NvmlAvailable() ? "empty" : "error"),
+        snapshot.temperature_c.has_value()
+            ? flutter::EncodableValue(*snapshot.temperature_c)
+            : flutter::EncodableValue(),
+        gpu->NvmlAvailable() ? "" : "未加载到 nvml.dll（非 NVIDIA 显卡或未装驱动）"));
+    probes.push_back(ProbeEntry(
+        "gpu.source", "mesh_gpu", "Read", snapshot.source.empty() ? "empty" : "ok",
+        snapshot.source.empty() ? flutter::EncodableValue()
+                                : flutter::EncodableValue(snapshot.source),
+        ""));
   }
 
   wmiProbe("system.model", L"SELECT * FROM Win32_ComputerSystem", L"Model",
@@ -3084,7 +3086,7 @@ flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
               static_cast<int64_t>(system_info.wProcessorArchitecture));
 
   // 诊断暗门：本机各原生接口的实测探测结果（ok / empty / error + 取值 / 备注）。
-  out.emplace("probes", flutter::EncodableValue(BuildDiagnosticProbes()));
+  out.emplace("probes", flutter::EncodableValue(BuildDiagnosticProbes(&gpu_telemetry_)));
 
   return flutter::EncodableValue(std::move(out));
 }
