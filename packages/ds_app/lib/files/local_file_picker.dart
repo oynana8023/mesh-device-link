@@ -1,0 +1,25 @@
+import 'package:file_selector/file_selector.dart' as selector;
+
+/// 本机文件选择入口。
+///
+/// 为什么单独包一层：`file_selector` 走平台通道，换到没有实现端的平台会抛
+/// `MissingPluginException`；Widget 测试里也没有真实实现端。调用方只需要
+/// 「拿一个路径，或拿到 null」，平台缺失时由上层退化成手填路径，而不是让
+/// 用户看着按钮点了没反应。
+class LocalFilePicker {
+  LocalFilePicker._();
+
+  /// 测试或无插件平台可替换的实现：返回选中文件绝对路径，取消返回 null。
+  static Future<String?> Function()? override;
+
+  /// 打开系统文件选择器。用户取消返回 null；平台无实现时原样抛出，
+  /// 由调用方决定是否退化成「填路径」。
+  static Future<String?> pick() async {
+    final custom = override;
+    if (custom != null) return custom();
+    final file = await selector.openFile();
+    final path = file?.path;
+    if (path == null || path.isEmpty) return null;
+    return path;
+  }
+}

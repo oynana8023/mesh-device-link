@@ -1,9 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart'
-    show TransferDirection, TransferStatus;
+    show FileTransferTask, TransferDirection, TransferStatus;
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../files/local_file_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
@@ -13,7 +14,12 @@ import 'shared_widgets.dart';
 class FilesPage extends StatelessWidget {
   final MeshRepository repository;
 
-  const FilesPage({required this.repository});
+  /// 发送实现：默认走仓库（分片 + CRC + 续传）。留这个接缝是为了让界面
+  /// 层能在不碰真实文件 I/O 的前提下被测试，而不是把磁盘读写塞进 widget 测试。
+  final Future<FileTransferTask?> Function(String peerId, String localPath)?
+      sendFile;
+
+  const FilesPage({required this.repository, this.sendFile});
 
   Future<void> _sendLocalClipboard(BuildContext context) async {
     final pid = repository.selectedPeer?.device.deviceId;
@@ -28,8 +34,46 @@ class FilesPage extends StatelessWidget {
     );
   }
 
-  /// 发送本机文件：没接文件选择器前，先用「填路径」这一条最小可用入口，
-  /// 真正的收发链路走 [MeshRepository.sendFileToPeer]（分片 + CRC + 续传）。
+  /// 发送本机文件：先弹系统文件选择器；平台没有实现端（或缺插件）时
+  /// 退化成「填路径」，不让按钮点了没反应。
+  Future<void> _pickLocalFile(BuildContext context) async {
+    final peerId = repository.selectedPeer?.device.deviceId;
+    if (peerId == null) {
+      final strings = AppLocalizations.of(context).strings;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings.transferNeedPeer)),
+      );
+      return;
+    }
+    String? path;
+    try {
+      path = await LocalFilePicker.pick();
+    } catch (_) {
+      // 平台无实现端：退回手填路径。
+      if (!context.mounted) return;
+      await _sendLocalFile(context);
+      return;
+    }
+    if (path == null) return; // 用户取消，不打扰
+    if (!context.mounted) return;
+    await _sendPath(context, path);
+  }
+
+  /// 真正发出：建任务、走分片 + CRC + 续传，并按结果提示。
+  Future<void> _sendPath(BuildContext context, String path) async {
+    final strings = AppLocalizations.of(context).strings;
+    final peerId = repository.selectedPeer?.device.deviceId;
+    if (peerId == null) return;
+    final task = await (sendFile ?? repository.sendFileToPeer)(peerId, path);
+    if (!context.mounted) return;
+    final message = task == null
+        ? strings.transferSourceMissing
+        : '${strings.transferStarted} · ${task.name}';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// 手填路径入口（重发预填、选择器不可用时的兜底）。
   Future<void> _sendLocalFile(BuildContext context,
       {String initialPath = ''}) async {
     final strings = AppLocalizations.of(context).strings;
@@ -65,13 +109,7 @@ class FilesPage extends StatelessWidget {
       ),
     );
     if (path == null || path.isEmpty) return;
-    final task = await repository.sendFileToPeer(peerId, path);
-    if (!context.mounted) return;
-    final message = task == null
-        ? strings.transferSourceMissing
-        : '${strings.transferStarted} · ${task.name}';
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    await _sendPath(context, path);
   }
 
   void _copyToLocal(BuildContext context, String? text) {
@@ -106,7 +144,7 @@ class FilesPage extends StatelessWidget {
           SectionHeader(
             title: strings.sectionTransfer,
             trailing: TextButton.icon(
-              onPressed: () => _sendLocalFile(context),
+              onPressed: () => _pickLocalFile(context),
               icon: const Icon(Icons.upload_file, size: 18),
               label: Text(strings.transferSendFile),
             ),

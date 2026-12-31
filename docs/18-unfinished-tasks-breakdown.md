@@ -2400,3 +2400,29 @@ Windows cpp、Android kt 里零命中）。用户以为在传文件，其实在�
 矮格不被高格拉满、换行总高、无界宽退纵排、空列表）；
 概览页新增 1 条（断言 `AdaptiveGrid` 在场、`GridView` 不在场、同排卡片高度各不相同）；
 触控板新增 2 条（横屏动作抽屉展开后高度 < 360 且宽 280、竖屏可滚不溢出）。
+
+### 87. 文件选择器落地：不再手填路径
+
+**问题**：§83–85 的发送入口一直是「手填完整路径」——路径靠背、打错就发不出去，
+本质上是开发自测入口，不是给用户用的。
+
+**做法**：
+- 依赖 `file_selector ^1.1.0`（Flutter 官方多端实现：Android / Windows 都有），
+  加在 `ds_app`，由端壳继承；`flutter pub get` 后 Windows 侧
+  `generated_plugin_registrant.cc` / `generated_plugins.cmake` 自动补上注册。
+- 新增 `packages/ds_app/lib/files/local_file_picker.dart`：`LocalFilePicker.pick()`
+  包一层 `selector.openFile()`，加 `override` 静态接缝供测试与无实现端替换；
+  平台缺实现端时**原样抛出**，由界面决定退化，不在这一层偷偷吞掉。
+- 文件页「发送本机文件」改为：先弹系统选择器 → 选中即发；用户取消就静默返回；
+  抛异常（缺插件 / 平台不支持）则退化成原来的「填路径」弹窗。
+- 发送逻辑抽成 `_sendPath(context, path)`，与「重发」（预填路径）共用一条链路。
+- 加 `FilesPage.sendFile` 注入点（默认 `repository.sendFileToPeer`）：widget 测试
+  不必碰真实磁盘 I/O——`testWidgets` 跑在 fake-async 里，真实 `RandomAccessFile`
+  的完成回调不会被泵出去，会把测试挂死。**这是本轮踩到并绕开的坑。**
+
+**测试** 4 条：选中后直接发且不弹路径框；取消则不发不提示；缺实现端退化成填路径
+且填完照常发；未选对端先提示选设备、且不调用选择器。
+
+**边界**：选择器只选"一个文件"，多选与整目录发送未做；选中的是内容 URI 的平台
+（Android SAF 的 `content://`）目前拿到的是 `file_selector` 给的缓存路径，超大文件
+会被拷一份到缓存目录——这一点在台账里如实记着，后续要改成流式读取。

@@ -21,6 +21,7 @@ export 'platform_secret_store.dart';
 export 'secret_store.dart';
 export 'settings_store.dart';
 export 'touchpad_screen.dart';
+export 'files/local_file_picker.dart';
 export 'audio_output.dart';
 export 'inbound_consent.dart';
 export 'widgets/audio_output_picker.dart';
