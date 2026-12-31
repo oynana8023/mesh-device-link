@@ -1654,6 +1654,44 @@ class MainActivity : FlutterActivity() {
         window.attributes = attrs
         ok("亮度已调整")
       }
+      // 外设会话起停：对端请求把本机喇叭 / 麦克风当成它的输出或输入。
+      // 这里做「能力闸门」——真实帧流由媒体通道承载（喇叭 sink 走 playAudioFrame，
+      // 系统声 / 麦克风 source 走 startSystemAudioCapture / startMicrophoneCapture），
+      // 但闸门要如实回答本机能不能做，避免界面一按就红却说不清原因。
+      "peripheralStart" -> {
+        val role = args["peripheral"] as? String ?: ""
+        val direction = (args["direction"] as? String) ?: "sink"
+        when (role) {
+          "speaker" -> if (direction == "source") {
+            // 系统声上行还需用户授权屏幕录制；授权在真正启动采集时拉起。
+            ok("喇叭上行已就绪（对端同意后启动系统声采集）")
+          } else {
+            ok("喇叭下行已就绪（等待对端推流）")
+          }
+          "microphone" -> if (direction == "source") {
+            val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+              PackageManager.PERMISSION_GRANTED
+            if (granted) ok("麦克风上行已就绪（对端同意后开始采集）")
+            else failed("denied", "录音权限未授予：请先允许录音")
+          } else {
+            unsupported("麦克风只支持上行（本机麦克风给对端），不支持下行回放")
+          }
+          "camera" -> unsupported("摄像头管线尚未接入")
+          "radio" -> unsupported("收音机管线尚未接入")
+          "extendedScreen" -> unsupported("副屏管线尚未接入")
+          else -> failed(
+            "invalid-arg",
+            "外设类型需为 speaker / microphone / camera / radio / extendedScreen",
+          )
+        }
+      }
+      "peripheralStop" -> {
+        // 停止时把三路资源一并释放；重复调用安全。
+        stopMicCapture()
+        stopSystemAudioCapture()
+        stopSpeakerPlayback()
+        ok("外设串流已停止")
+      }
       "flashlightToggle" -> {
         val on = args["on"] as? Boolean ?: true
         if (setTorch(on)) ok("闪光灯已${if (on) "开启" else "关闭"}")

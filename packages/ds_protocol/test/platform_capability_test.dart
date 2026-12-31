@@ -17,7 +17,7 @@ void main() {
       }
     });
 
-    test('mobile 目录与 Android 真机已实现的 9 项命令一致', () {
+    test('mobile 目录与 Android 侧车已落地的命令一致（含外设串流起停）', () {
       expect(
         mobileImplementedCommands,
         equals({
@@ -30,6 +30,8 @@ void main() {
           DeviceCommand.mediaPlayPause,
           DeviceCommand.mediaStop,
           DeviceCommand.mediaMuteToggle,
+          DeviceCommand.peripheralStart,
+          DeviceCommand.peripheralStop,
         }),
       );
     });
@@ -51,6 +53,8 @@ void main() {
           DeviceCommand.pointerDrag,
           DeviceCommand.sendShortcut,
           DeviceCommand.keyText,
+          DeviceCommand.peripheralStart,
+          DeviceCommand.peripheralStop,
         }),
       );
     });

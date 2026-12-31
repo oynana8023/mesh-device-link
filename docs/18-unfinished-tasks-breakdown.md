@@ -1555,3 +1555,24 @@ Android 同表新增 `audio.selfMute`。`BuildDiagnosticProbes` 在自由函数�
 
 **边界**：Android 勿扰模式或系统策略可能拒绝改音量（`setStreamVolume` 抛异常），
 此时静音不生效但不影响采集，探测项记 empty 而不是伪造成功。
+
+### 55. 外设会话起停 `peripheralStart` / `peripheralStop` 双端落地
+
+**缺口（用户可见的硬伤）**：两侧车**都没有** `peripheralStart` / `peripheralStop` 分发分支，
+Dart 发起喇叭 / 麦克风串流时对端一律回 `unsupported`，界面直接显示「暂未在 Windows 落地：
+peripheralStart」——用户看到的现象就是「麦克风和喇叭你都没解决」。前面几轮做的采集、
+回放、格式转换其实都在**原生方法**（`startSystemAudioCapture` / `playAudioFrame`）里，但
+**信令层的门根本没开**，所以那些能力一次都没被执行过。
+
+**落地**：
+- Windows：`peripheralStart` 校验 role / direction，喇叭 sink 走 `EnsureAudioRenderer`
+  预热 WASAPI 渲染端点（端点不可用当场失败，不留「点了没反应」）；喇叭 / 麦克风 source
+  走 `HasDefaultAudioEndpoint` 校验采集端点；麦克风 sink、摄像头、收音机、副屏分别回明确
+  `unsupported` 原因。`peripheralStop` 停止采集线程并释放渲染客户端，重复调用安全。
+- Android：同构闸门；麦克风上行额外校验 `RECORD_AUDIO` 权限（未授予回 `denied` 而不是假
+  成功）；`peripheralStop` 一次性释放麦克风 / 系统声 / 播放三路。
+- 登记：两条命令进 `mobileImplementedCommands` / `desktopImplementedCommands`，兼容矩阵
+  §5 补行（测试要求文档与目录双向一致），`platform_capability_test` 的两处集合断言同步。
+
+**边界**：闸门只证明「端点 / 权限可用 + 答应这次会话」，真实帧流仍要用户在对端点「同意」
+后由原生方法启动；摄像头 / 收音机 / 副屏保持 unsupported（编解码管线未落地）。

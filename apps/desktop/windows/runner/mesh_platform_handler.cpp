@@ -753,6 +753,29 @@ bool SetMasterMute(bool mute, std::string& message) {
   return true;
 }
 
+// 默认端点是否存在（capture=true 查录音端点，否则查渲染端点）。
+// 用于外设会话起手闸门：端点不存在就当场回执失败，而不是等第一帧才静默无声。
+bool HasDefaultAudioEndpoint(bool capture, std::string& message) {
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    message = "音频枚举器不可用";
+    return false;
+  }
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(capture ? eCapture : eRender, eConsole,
+                                           &device);
+  enumerator->Release();
+  if (device != nullptr) device->Release();
+  if (FAILED(hr)) {
+    message = capture ? "无默认录音端点（未接麦克风）" : "无默认播放端点";
+    return false;
+  }
+  return true;
+}
+
 // 内置面板亮度：经 root\wmi 的 WmiMonitorBrightnessMethods 遍历所有监视器实例设亮度（0..100）。
 // 笔记本内置面板走此路径；外接显示器通常不暴露该 WMI 接口，由下方 DDC/CI 兜底。
 bool SetBrightnessWmi(int percent, std::string& message) {
@@ -2082,6 +2105,75 @@ void MeshPlatformHandler::HandleMethodCall(
         result->Success(flutter::EncodableMap{
             {"success", false}, {"errorCode", "failed"}, {"message", message}});
       }
+      return;
+    }
+
+    // 外设会话起停：对端请求把本机喇叭 / 麦克风当成它的输出或输入。
+    // 这里做「能力闸门 + 端点预热」——真实帧流由媒体通道承载（喇叭 sink 走
+    // playAudioFrame，喇叭 / 麦克风 source 走 startSystemAudioCapture 等原生
+    // 方法），但闸门必须真校验端点，否则用户点了没反应却看不到原因。
+    if (command == "peripheralStart") {
+      const std::string role = stringArg("peripheral");
+      std::string direction = stringArg("direction");
+      if (direction.empty()) direction = "sink";
+      if (role != "speaker" && role != "microphone" && role != "camera" &&
+          role != "radio" && role != "extendedScreen") {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "外设类型需为 speaker / microphone / camera / radio / extendedScreen"},
+        });
+        return;
+      }
+      if (direction != "source" && direction != "sink") {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "方向需为 source / sink"},
+        });
+        return;
+      }
+      if (role == "camera" || role == "radio" || role == "extendedScreen") {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "unsupported"},
+            {"message", "Windows 侧摄像头 / 收音机 / 副屏管线尚未接入（音视频编解码待落地）"},
+        });
+        return;
+      }
+      if (role == "microphone" && direction == "sink") {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "unsupported"},
+            {"message", "麦克风只支持上行（本机麦克风给对端），不支持下行回放"},
+        });
+        return;
+      }
+      std::string message;
+      bool ready = false;
+      if (role == "speaker" && direction == "sink") {
+        // 下行：预热 WASAPI 渲染端点，端点不可用当场报错。
+        ready = EnsureAudioRenderer(message);
+        if (ready) message = "本机喇叭已就绪，等待对端推流";
+      } else {
+        // 上行：确认采集端点存在；真采集在对端同意后由 startSystemAudioCapture 启动。
+        ready = HasDefaultAudioEndpoint(role == "microphone", message);
+        if (ready) message = "本机采集端点已就绪，等待对端同意后开始上行";
+      }
+      result->Success(flutter::EncodableMap{
+          {"success", ready},
+          {"errorCode", ready ? "" : "failed"},
+          {"message", message},
+      });
+      return;
+    }
+
+    if (command == "peripheralStop") {
+      // 停止时把手上的音视频资源一并还回去；重复调用安全。
+      StopAudioCapture();
+      ReleaseAudioRenderer();
+      result->Success(flutter::EncodableMap{
+          {"success", true}, {"message", "外设串流已停止"}});
       return;
     }
 

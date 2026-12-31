@@ -16,6 +16,8 @@ const Set<DeviceCommand> mobileImplementedCommands = {
   DeviceCommand.mediaPlayPause,
   DeviceCommand.mediaStop,
   DeviceCommand.mediaMuteToggle,
+  DeviceCommand.peripheralStart,
+  DeviceCommand.peripheralStop,
 };
 
 /// Windows（desktop）已落地命令。
@@ -37,6 +39,8 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.pointerDrag,
   DeviceCommand.sendShortcut,
   DeviceCommand.keyText,
+  DeviceCommand.peripheralStart,
+  DeviceCommand.peripheralStop,
 };
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。
