@@ -2613,3 +2613,30 @@ iOS / macOS 端。
 
 **仍欠**：接收端保留目录层级（要在收件箱里建子目录，涉及路径穿越防护重做）；
 目录内按大小排序 / 分批并发。
+
+### 95. 收到的文件一键「打开」：Windows 定位、Android 走 FileProvider 授权
+
+**问题**：文件页只把收件箱路径印在标题上，收完一个文件想去看看，得自己按路径
+翻文件夹；Android 上应用私有目录别的应用根本读不到，翻也翻不到。
+
+**做法**：
+- 仓库 `openLocalPath(path)` → 原生 `openPath`；空路径不进原生，原生不回值当失败。
+- Windows：`OpenInExplorer`（`GetFileAttributesW` 判断是文件还是目录）——文件走
+  `explorer.exe /select,"路径"` 定位并选中，目录直接进；`ShellExecuteW` 返回值 ≤ 32
+  视为失败（`shell32.lib` 已加进 `CMakeLists.txt`）。
+- Android：收到的文件在应用私有 cache 里，先把 `File` 换成
+  `FileProvider.getUriForFile(...,"${packageName}.meshfiles",...)`，再
+  `ACTION_VIEW` + `FLAG_GRANT_READ_URI_PERMISSION` 起 chooser；MIME 按扩展名常见几类
+  映射，其余 `*/*`。manifest 新增 `androidx.core.content.FileProvider` 与
+  `res/xml/mesh_file_paths.xml`（只开 cache / files / external-files，不放全盘）。
+- 文件夹在 Android 上没有「用别的应用打开某个私有目录」的通用入口，如实返回
+  false；界面收到失败就提示「这台设备上没有能打开它的应用」，不假装打开了。
+- 文件页：下载完成且有本地路径的任务卡新增「打开」按钮（只在 done 且方向为
+  download 时出现，避免给上传任务一个点了没用处的按钮）。
+
+**测试**：`open_path_test.dart` 2 条（路径原样透传、true/false 如实透出、空路径与
+无桥不进原生）；`open_path_page_test.dart` 2 条（点「打开」发出正确方法名与路径且
+不弹提示；原生回 false 时弹「没有能打开它的应用」）。
+
+**仍欠**：Android 「打开所在文件夹」——需要 DocumentsContract 建树 URI，等接收目录
+支持 SAF 后一起做；macOS/Linux 端 `openPath`。

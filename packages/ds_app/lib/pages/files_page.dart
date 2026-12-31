@@ -212,6 +212,17 @@ class FilesPage extends StatelessWidget {
     await _sendPath(context, path);
   }
 
+  /// 打开收到的文件：成功就交给系统，失败如实提示，不假装"已经帮你打开了"。
+  Future<void> _openLocalPath(BuildContext context, String path) async {
+    final strings = AppLocalizations.of(context).strings;
+    final ok = await repository.openLocalPath(path);
+    if (!context.mounted) return;
+    if (ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(strings.transferOpenUnsupported)),
+    );
+  }
+
   void _copyToLocal(BuildContext context, String? text) {
     if (text == null || text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
@@ -341,6 +352,14 @@ class FilesPage extends StatelessWidget {
                           ],
                         ),
                       ),
+                      if (t.status == TransferStatus.done &&
+                          t.direction == TransferDirection.download &&
+                          t.remotePath.isNotEmpty)
+                        TextButton(
+                          onPressed: () =>
+                              _openLocalPath(context, t.remotePath),
+                          child: Text(strings.transferOpen),
+                        ),
                       if (t.status == TransferStatus.failed &&
                           t.direction == TransferDirection.upload &&
                           t.remotePath.isNotEmpty)

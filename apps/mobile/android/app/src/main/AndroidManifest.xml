@@ -115,6 +115,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- 收件箱文件对外分享：收到的文件在应用私有 cache 目录里，别的应用要读
+             必须经 FileProvider 换一个带临时授权的 content:// URI。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.meshfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mesh_file_paths" />
+        </provider>
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

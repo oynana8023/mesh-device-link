@@ -65,6 +65,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -304,6 +305,9 @@ class MainActivity : FlutterActivity() {
         // 剪贴板：启停变更监听（变化后主动推给对端）
         "clipboardWatch" ->
           result.success(clipboardWatch(call.argument<Boolean>("enabled") ?: false))
+
+        // 用系统里能打开该文件的应用打开收件箱文件（经 FileProvider 授权）
+        "openPath" -> result.success(openPath(call.argument<String>("path")))
 
         // 媒体：读取当前活跃媒体会话状态
         "getMediaState" -> result.success(readMediaState())
@@ -701,6 +705,51 @@ class MainActivity : FlutterActivity() {
       "text" to text,
       "uri" to uri,
     )
+  }
+
+  /// 打开一个本机文件：换成 FileProvider 的 content:// 再交给系统选择应用。
+  ///
+  /// 文件夹不支持：Android 没有「用别的应用打开某个私有目录」的通用入口，
+  /// 这里返回 false 让上层如实提示，而不是假装打开成功。
+  private fun openPath(path: String?): Boolean {
+    if (path.isNullOrEmpty()) return false
+    val target = File(path)
+    if (!target.exists()) return false
+    if (target.isDirectory) return false
+    return try {
+      val authority = "$packageName.meshfiles"
+      val uri = FileProvider.getUriForFile(this, authority, target)
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mimeOf(target.name))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      val chooser = Intent.createChooser(intent, target.name)
+      chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      startActivity(chooser)
+      true
+    } catch (e: Exception) {
+      false
+    }
+  }
+
+  /// 按扩展名猜 MIME：只覆盖收件箱里最常见的几类，其余交给 */*。
+  private fun mimeOf(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return when (ext) {
+      "jpg", "jpeg" -> "image/jpeg"
+      "png" -> "image/png"
+      "gif" -> "image/gif"
+      "webp" -> "image/webp"
+      "mp4" -> "video/mp4"
+      "webm" -> "video/webm"
+      "mp3" -> "audio/mpeg"
+      "m4a" -> "audio/mp4"
+      "wav" -> "audio/wav"
+      "pdf" -> "application/pdf"
+      "txt", "log", "md" -> "text/plain"
+      "apk" -> "application/vnd.android.package-archive"
+      else -> "*/*"
+    }
   }
 
   /// 写入本机剪贴板；空文本或系统拒绝时返回失败原因，不假装成功。

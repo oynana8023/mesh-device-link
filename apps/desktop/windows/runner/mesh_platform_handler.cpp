@@ -16,6 +16,7 @@
 #include <oleauto.h>
 #include <physicalmonitorenumerationapi.h>
 #include <lowlevelmonitorconfigurationapi.h>
+#include <shellapi.h>
 
 #include <string>
 #include <vector>
@@ -2318,6 +2319,19 @@ bool WriteClipboardText(const std::string& utf8) {
   return ok;
 }
 
+/// 在资源管理器里打开路径：文件就选中它，目录就直接进去。
+/// 返回是否真的把 explorer 拉起来了（ShellExecuteW <= 32 表示失败）。
+bool OpenInExplorer(const std::wstring& path) {
+  const DWORD attr = GetFileAttributesW(path.c_str());
+  if (attr == INVALID_FILE_ATTRIBUTES) return false;
+  const bool is_dir = (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+  std::wstring params = is_dir ? L"\"" + path + L"\""
+                               : L"/select,\"" + path + L"\"";
+  const HINSTANCE launched = ShellExecuteW(nullptr, L"open", L"explorer.exe",
+                                           params.c_str(), nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<intptr_t>(launched) > 32;
+}
+
 }  // namespace
 
 bool MeshPlatformHandler::WriteClipboard(const std::string& utf8) {
@@ -2412,6 +2426,17 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
     result->Success(WriteClipboard(text));
+    return;
+  }
+  if (method == "openPath") {
+    std::string path;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("path"));
+      if (it != args->end()) {
+        if (const auto* s = std::get_if<std::string>(&it->second)) path = *s;
+      }
+    }
+    result->Success(!path.empty() && OpenInExplorer(Utf8ToWide(path)));
     return;
   }
   if (method == "clipboardWatch") {

@@ -44,7 +44,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # d3d11/dxgi: 桌面复制（Desktop Duplication）采集；windowscodecs: WIC JPEG 编码；
 # mfplat/mfreadwrite/mfuuid + mf: Media Foundation 摄像头采集（SourceReader / MFEnumDeviceSources）；
 # crypt32.lib: DPAPI（CryptProtectData / CryptUnprotectData）加密落盘中继令牌。
-target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib" "crypt32.lib" "pdh.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib" "crypt32.lib" "pdh.lib" "shell32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

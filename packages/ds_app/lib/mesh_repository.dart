@@ -1223,6 +1223,21 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 用系统能力打开本机路径：Windows 在资源管理器里定位，Android 用能读它的
+  /// 应用打开（FileProvider 授权）。文件夹在 Android 上没有通用入口，返回 false。
+  Future<bool> openLocalPath(String path) async {
+    final bridge = _platformBridge;
+    if (bridge == null || path.isEmpty) return false;
+    try {
+      final ok = await bridge.invokeMethod<bool>('openPath', {'path': path});
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 按开关启停原生剪贴板监听；启动时调一次，设置变更时再调。
   void bootstrapClipboardSync() {
     unawaited(_applyClipboardWatch(_settings.clipboardSync));

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 可共享的目录：只暴露收件箱可能出现的位置，不放全盘。
+     cache-path 是「默认收件箱」（Directory.systemTemp → 应用 cache）；
+     files-path / external-files-path 供用户自定义接收目录落在应用沙盒内时使用。 -->
+<paths>
+    <cache-path name="mesh_cache" path="." />
+    <files-path name="mesh_files" path="." />
+    <external-files-path name="mesh_external" path="." />
+</paths>

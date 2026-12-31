@@ -263,6 +263,10 @@ class AppStringsDictionary {
   String get settingTransferInboxReset => _isEn ? 'Reset' : '恢复默认';
   String get settingTransferInboxUnsupported =>
       _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
+  String get transferOpen => _isEn ? 'Open' : '打开';
+  String get transferOpenUnsupported =>
+      _isEn ? 'This platform has no app that can open it' : '这台设备上没有能打开它的应用';
+
   String get transferSendFolder => _isEn ? 'Send a whole folder' : '发送文件夹';
   String transferFolderEmpty(String folder) =>
       _isEn ? 'Nothing to send in $folder' : '$folder 里没有可发送的文件';
