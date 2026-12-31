@@ -495,6 +495,24 @@ bool MovePointerBy(int dx, int dy) {
   return SetCursorPos(p.x + dx, p.y + dy) != 0;
 }
 
+// 归一化坐标（0–1）落在虚拟屏上：投屏预览里的点按位置直接换算成远端像素点，
+// 多屏合一的虚拟桌面下也不会只落在主屏。越界由调用方钳位，这里再钳一次。
+bool MovePointerToUnit(double ux, double uy) {
+  if (ux < 0.0) ux = 0.0;
+  if (ux > 1.0) ux = 1.0;
+  if (uy < 0.0) uy = 0.0;
+  if (uy > 1.0) uy = 1.0;
+  const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  if (vw <= 0 || vh <= 0) return false;
+  // 落在最后一个像素内，避免 1.0 换算后正好越界到屏幕外。
+  const int px = vx + static_cast<int>(ux * (vw - 1));
+  const int py = vy + static_cast<int>(uy * (vh - 1));
+  return SetCursorPos(px, py) != 0;
+}
+
 bool ClickPointer(const std::string& button, bool doubleTap) {
   DWORD down, up;
   if (!MapMouseButton(button, down, up)) return false;
@@ -2304,6 +2322,16 @@ void MeshPlatformHandler::HandleMethodCall(
 
     // 从参数表取数值；缺失返回 -1。Dart 小整数经标准编解码为 int32_t，
     // 需与 int64_t / double 一并兼容，否则音量（int）会被误判为缺参。
+    // 与 numericArg 成对使用：先判断键在不在且确实是数字，避免把「缺参数」
+    // 当成 0 处理（pointerMove 的绝对定位一旦把缺失的 x 当 0，指针会飞到左上角）。
+    auto hasNumericArg = [&](const char* key) -> bool {
+      if (args_map == nullptr) return false;
+      auto it = args_map->find(flutter::EncodableValue(key));
+      if (it == args_map->end()) return false;
+      return std::holds_alternative<double>(it->second) ||
+             std::holds_alternative<int64_t>(it->second) ||
+             std::holds_alternative<int32_t>(it->second);
+    };
     auto numericArg = [&](const char* key) -> double {
       if (args_map == nullptr) return -1;
       auto it = args_map->find(flutter::EncodableValue(key));
@@ -2466,6 +2494,17 @@ void MeshPlatformHandler::HandleMethodCall(
 
     // 指针（鼠标）注入：相对位移模型，手机触摸板 → 电脑鼠标。
     if (command == "pointerMove") {
+      // 两个模型共存：带 x/y（0–1 归一化）走绝对定位——手机上看电脑投屏点哪
+      // 指哪；只带 dx/dy 走相对位移——触控板模式。
+      if (hasNumericArg("x") && hasNumericArg("y")) {
+        const bool ok =
+            MovePointerToUnit(numericArg("x"), numericArg("y"));
+        result->Success(flutter::EncodableMap{
+            {"success", ok},
+            {"errorCode", ok ? "" : "unsupported"},
+            {"message", ok ? "指针已定位" : "定位指针失败"}});
+        return;
+      }
       int dx = static_cast<int>(numericArg("dx"));
       int dy = static_cast<int>(numericArg("dy"));
       bool ok = MovePointerBy(dx, dy);
@@ -2496,6 +2535,23 @@ void MeshPlatformHandler::HandleMethodCall(
     if (command == "pointerDrag") {
       std::string button = stringArg("button");
       std::string phase = stringArg("phase");
+      if (hasNumericArg("x") && hasNumericArg("y")) {
+        // 绝对拖拽：先定位再按下 / 抬起，等于在远端画面上「按住拖着走」。
+        MovePointerToUnit(numericArg("x"), numericArg("y"));
+        bool ok = true;
+        if (phase == "start") {
+          ok = DragPointer(button, "start", 0, 0);
+        } else if (phase == "end") {
+          ok = DragPointer(button, "end", 0, 0);
+        } else if (phase != "move") {
+          ok = false;
+        }
+        result->Success(flutter::EncodableMap{
+            {"success", ok},
+            {"errorCode", ok ? "" : "invalid-arg"},
+            {"message", ok ? "拖拽进行中" : "拖拽指令无效"}});
+        return;
+      }
       int dx = static_cast<int>(numericArg("dx"));
       int dy = static_cast<int>(numericArg("dy"));
       bool ok = DragPointer(button, phase, dx, dy);

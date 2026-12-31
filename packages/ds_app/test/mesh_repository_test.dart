@@ -2981,6 +2981,71 @@ void main() {
     repo.dispose();
   });
 
+  test('投屏预览触摸 → 远端绝对指针：节流、参数与权限门控', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+    );
+    final peer = _peer('p1');
+    repo.upsertPeer(PeerSession(
+      device: peer,
+      capability: const DeviceCapability(supportedCommands: [
+        DeviceCommand.pointerMove,
+        DeviceCommand.pointerTap,
+        DeviceCommand.pointerDrag,
+        DeviceCommand.pointerScroll,
+      ]),
+      status: ConnectionStatus.connected,
+    ));
+    // 默认权限集不含 controlInput：不能控制对端指针。
+    repo.movePointerOnPreview('p1', 0.5, 0.5);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent, isEmpty);
+
+    repo.grantPermission('p1', Permission.controlInput);
+    repo.movePointerOnPreview('p1', 0.5, 0.25, nowMs: 1000);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.single['command'], 'pointerMove');
+    expect(control.sent.single['x'], 0.5);
+    expect(control.sent.single['y'], 0.25);
+
+    // 同一节流窗口内的后续移动被合并丢弃，避免每帧一条命令把通道打满。
+    repo.movePointerOnPreview('p1', 0.6, 0.3, nowMs: 1010);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.length, 1);
+
+    repo.movePointerOnPreview('p1', 0.9, 0.9, nowMs: 1100);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.length, 2);
+    expect(control.sent.last['x'], 0.9);
+
+    // 点按先落点再点击，保证点到的是看到的位置。
+    control.sent.clear();
+    repo.tapPointerOnPreview('p1', 0.25, 0.75);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.map((e) => e['command']).toList(),
+        ['pointerMove', 'pointerTap']);
+    expect(control.sent.first['x'], 0.25);
+    expect(control.sent.last['button'], 'left');
+
+    control.sent.clear();
+    repo.dragPointerOnPreview('p1', 'start', 0.1, 0.1);
+    repo.dragPointerOnPreview('p1', 'move', 0.2, 0.2);
+    repo.dragPointerOnPreview('p1', 'end', 0.3, 0.3);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        control.sent.map((e) => e['phase']).toList(), ['start', 'move', 'end']);
+    expect(control.sent.every((e) => e['command'] == 'pointerDrag'), isTrue);
+
+    control.sent.clear();
+    repo.scrollPointerOnPreview('p1', 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.single['command'], 'pointerScroll');
+    expect(control.sent.single['dy'], 1);
+    repo.dispose();
+  });
+
   test('停掉视频会话时立刻丢弃最后一帧，不留残影', () async {
     const channelName = 'devicemesh/bridge-video-stop';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());

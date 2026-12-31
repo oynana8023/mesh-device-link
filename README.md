@@ -45,7 +45,7 @@
 
 - **诊断回传**：`getDiagnosticEnv` 机型 / 厂商 / 系统版本 / 架构、版本名与 CPU 厂商派生标签、原生探测表真机核对；`exportDiagnosticLog` 真机落盘路径与文件可读性，导出样本回传后回填读数维度。
 
-- **外设串流**：摄像头 / 收音机 / 副屏扩展的真实采集、编码、渲染与触摸回传（音频两个方向已从「骨架」推进到「代码闭合、待听感验收」）。外设会话起停 `peripheralStart` / `peripheralStop` 已双端落地（喇叭 sink 预热渲染端点、喇叭 / 麦克风 source 校验采集端点，摄像头 / 收音机 / 副屏仍如实回 unsupported）。
+- **外设串流**：摄像头 / 收音机 / 副屏扩展的真实采集、编码与渲染（音频两个方向已从「骨架」推进到「代码闭合、待听感验收」）。副屏预览的触摸回传已落地：在投屏画面上点按 / 拖动 / 滚轮会换算成归一化坐标下发 `pointerMove(x,y)` / `pointerTap` / `pointerDrag` / `pointerScroll`，电脑按虚拟屏尺寸换算成像素注入（Win 30ms 节流，start/end 不节流避免松手丢失）；本机推屏给别人时自动不挂手势。外设会话起停 `peripheralStart` / `peripheralStop` 已双端落地（喇叭 sink 预热渲染端点、喇叭 / 麦克风 source 校验采集端点，摄像头 / 收音机 / 副屏仍如实回 unsupported）。
 - **音频真机验收**：真实出声 / 出麦、恒定速率渲染线程（避免缓冲欠载导致的轻微断续）、Opus / AAC 压缩编码、时间戳参与回放时钟对齐、各厂商 ROM 的省电白名单表现。
 - **Windows 被控命令**：真实 Win32 执行（音量 / 亮度 / 进程 / 休眠 / 重启 / 锁屏等）、Windows 蓝牙枚举（WinRT / WMI）。
 - **真机闭环**：视频解码渲染、弱网自适应与续流、E2EE 握手、原生加密存储（Android Keystore / Windows DPAPI）。

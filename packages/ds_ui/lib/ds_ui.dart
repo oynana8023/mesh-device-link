@@ -17,6 +17,7 @@ export 'metric_card.dart';
 export 'notification_tile.dart';
 export 'permission_panel.dart';
 export 'peripheral_card.dart';
+export 'preview_touch_layer.dart';
 export 'process_tile.dart';
 export 'quick_action_panel.dart';
 export 'responsive.dart';

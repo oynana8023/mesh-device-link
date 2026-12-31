@@ -393,8 +393,26 @@ List<Widget> _peripheralSection(
         (videoSpec != null && videoSpec.width > 0 && videoSpec.height > 0)
             ? videoSpec.width / videoSpec.height
             : null;
+    // 触摸回传只在「看对端屏幕 + 自己对端声明可注入指针」时开放：
+    // 本机推屏给别人、或对端没声明 pointerMove 时不挂手势，避免点半天没反应。
+    final canRemoteTouch = isVideo &&
+        role == PeripheralRole.extendedScreen &&
+        peerId != null &&
+        frame != null &&
+        session?.direction == PeripheralStreamDirection.sink &&
+        repository.commandAvailable(peerId, DeviceCommand.pointerMove);
     return PeripheralCard(
       role: role,
+      onPreviewTap: canRemoteTouch
+          ? (unit) => repository.tapPointerOnPreview(peerId, unit.dx, unit.dy)
+          : null,
+      onPreviewDrag: canRemoteTouch
+          ? (phase, unit) =>
+              repository.dragPointerOnPreview(peerId, phase, unit.dx, unit.dy)
+          : null,
+      onPreviewScroll: canRemoteTouch
+          ? (dy) => repository.scrollPointerOnPreview(peerId, dy)
+          : null,
       available: available,
       active: active,
       pending: pending,

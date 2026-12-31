@@ -779,7 +779,7 @@
 - 能力目录 `desktopImplementedCommands` 登记指针四件；目录测试断言同步。
 
 **边界 / 待真机验证**：
-- 相对位移模型：触摸板多指/惯性由 Dart 侧换算为 dx/dy；注入落点取决于系统鼠标加速与目标窗口焦点。
+- 相对位移模型：触摸板多指/惯性由 Dart 侧换算为 dx/dy；注入落点取决于系统鼠标加速与目标窗口焦点。投屏预览走另一条 `x/y` 绝对定位通道（见第 68 段），不受鼠标加速影响。
 - 云端 Linux 无法交叉编译 Windows exe，原生注入行为以真机 + CI `build-desktop` 结果为准。
 
 ### 13.ae 剪贴板上行 / 下行闭环（P19）
@@ -1869,3 +1869,33 @@ analyze 0 issue。
 
 **边界**：提示只说明「已连上、等画面」，不代表采集成功；若超时仍无帧，状态机会把会话
 落到 error 并显示具体原因。
+
+### 68. 投屏预览触摸回传：看到哪点到哪
+
+**缺口**：第 57/59 段把画面推到对端了，但预览是「只读」的——手机看着电脑屏幕，想点
+哪个图标还是得让电脑那边动手。触摸回传从 15 段起一直标「待落地」。
+
+**模型选择**：原有指针四件是相对位移（`dx/dy`），适合触控板但不适合「点画面上某个
+位置」。新增绝对定位通道，不新增命令枚举：`pointerMove` 带 `x` / `y`（0–1 归一化）
+时走绝对路径，只带 `dx` / `dy` 时保持相对；`pointerDrag` 同理，带坐标时先定位再按下
+/ 抬起。这样老调用方零改动。
+
+**落地**：
+- Windows 侧车：新增 `MovePointerToUnit(ux, uy)`，按 `SM_XVIRTUALSCREEN` 等虚拟屏
+  尺寸换算像素并 `SetCursorPos`，多屏合一的桌面也能落到副屏；坐标先钳位到 0–1，
+  再按 `size - 1` 换算，1.0 不会越界到屏幕外。新增 `hasNumericArg`，缺参数时不再
+  被 `numericArg` 的 -1 默认值带到屏幕外。
+- Dart：`ds_ui` 新增 `PreviewTouchLayer`（点按 / 双击 / 拖拽三段 / 滚轮）+ 纯函数
+  `unitPointIn`、`scrollUnitsOf`、`pixelPointIn`；`PeripheralCard` 预览挂这一层并显示
+  「点按 / 拖动画面可直接操作对端指针」。回调全空时不挂手势，纯看画面不受影响。
+- 仓库：`movePointerOnPreview` / `tapPointerOnPreview` / `dragPointerOnPreview` /
+  `scrollPointerOnPreview`，统一走 `commandAvailable` 门控（通道 + 在线 + 权限 +
+  能力声明缺一不下发），move 30ms 节流，start / end 不节流。
+- 概览页只在「自己在看对端屏幕（sink）+ 有帧 + 对端声明 pointerMove」时挂手势。
+
+**测试**：`ds_ui` **78** 全绿（纯函数 3 条 + 手势 3 条：点按归一化、拖拽三段、无回调
+不吞手势）；`ds_app` **277** 全绿（节流合并、参数形状、权限门控、点按先落点再点击、
+拖拽 start/move/end 齐发）。`flutter analyze` 七处 0 issue。
+
+**边界**：反向（电脑操作手机屏幕）仍需 Android 无障碍注入服务，未实现，界面不挂手势；
+双击暂未接线（单击 + 拖拽已覆盖主要场景，双挂在 Flutter 手势仲裁里会互相延迟）。

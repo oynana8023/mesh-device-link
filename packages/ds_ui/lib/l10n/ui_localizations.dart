@@ -213,6 +213,11 @@ class UiStringsDictionary {
       ? 'Connected, waiting for first frame…'
       : fallback.AppStrings.awaitingFirstFrame;
 
+  /// 预览可触摸控制时的一行提示。
+  String get previewTouchHint => _isEn
+      ? 'Tap or drag the preview to drive the remote pointer'
+      : fallback.AppStrings.previewTouchHint;
+
   String get statusNegotiating =>
       _isEn ? 'Negotiating…' : fallback.AppStrings.statusNegotiating;
   String get statusOnline =>

@@ -71,7 +71,7 @@
 | 媒体播放/暂停 `mediaPlayPause` | 已落地目录 | 已落地（WM_APPCOMMAND） |
 | 媒体停止 `mediaStop` | 已落地目录 | 已落地（WM_APPCOMMAND） |
 | 静音切换 `mediaMuteToggle` | 已落地目录 | 已落地（WM_APPCOMMAND） |
-| 指针移动 `pointerMove` | 未落地 | 已落地（SendInput / SetCursorPos 相对位移） |
+| 指针移动 `pointerMove` | 未落地 | 已落地（SendInput / SetCursorPos；`dx/dy` 相对位移 + `x/y` 归一化绝对定位两种模型） |
 | 指针点击 `pointerTap` | 未落地 | 已落地（SendInput 鼠标注入） |
 | 指针滚动 `pointerScroll` | 未落地 | 已落地（SendInput 滚轮注入） |
 | 指针拖拽 `pointerDrag` | 未落地 | 已落地（SendInput 按键按住 / 释放） |

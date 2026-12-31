@@ -5,6 +5,7 @@ import 'l10n/ui_localizations.dart';
 import 'app_theme.dart';
 import 'ds_toggle.dart';
 import 'glass_panel.dart';
+import 'preview_touch_layer.dart';
 
 IconData _roleIcon(PeripheralRole role) => switch (role) {
       PeripheralRole.camera => Icons.videocam,
@@ -57,6 +58,18 @@ class PeripheralCard extends StatelessWidget {
   /// 视频会话已就绪但尚未收到首帧：显示一行占位提示，避免"连上了却一片空白"。
   final bool awaitingFirstFrame;
 
+  /// 预览单击（归一化坐标 0–1）：把「看到的位置」变成远端指针点按。
+  final ValueChanged<Offset>? onPreviewTap;
+
+  /// 预览双击（打开 / 双击左键）。
+  final ValueChanged<Offset>? onPreviewDoubleTap;
+
+  /// 预览拖拽分段（'start' / 'move' / 'end' + 归一化坐标）。
+  final void Function(String phase, Offset unit)? onPreviewDrag;
+
+  /// 预览滚轮，单位「格」，正数向下。
+  final ValueChanged<double>? onPreviewScroll;
+
   /// 预览区宽高比：优先按会话视频规格（如 1920×1080 → 1.777），缺省 16:10。
   /// 不传就沿用历史默认，行为与旧版本一致。
   final double? previewAspect;
@@ -81,6 +94,10 @@ class PeripheralCard extends StatelessWidget {
     this.preview,
     this.previewAspect,
     this.awaitingFirstFrame = false,
+    this.onPreviewTap,
+    this.onPreviewDoubleTap,
+    this.onPreviewDrag,
+    this.onPreviewScroll,
   });
 
   /// 状态副标题与配色。
@@ -279,6 +296,15 @@ class PeripheralCard extends StatelessWidget {
                 ),
               ),
             ),
+          if (preview != null && onPreviewTap != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                strings.previewTouchHint,
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: DSTheme.textSecondary),
+              ),
+            ),
           if (preview != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -291,7 +317,15 @@ class PeripheralCard extends StatelessWidget {
                     constraints: const BoxConstraints(maxHeight: 260),
                     child: AspectRatio(
                       aspectRatio: previewAspect ?? 16 / 10,
-                      child: preview,
+                      // 触摸回传：预览不只是画面，在它上面点 / 拖 / 滚就是对端
+                      // 的指针动作。回调为空时这层自动不挂手势，不影响纯观看。
+                      child: PreviewTouchLayer(
+                        onTap: onPreviewTap,
+                        onDoubleTap: onPreviewDoubleTap,
+                        onDrag: onPreviewDrag,
+                        onScroll: onPreviewScroll,
+                        child: preview!,
+                      ),
                     ),
                   ),
                 ),

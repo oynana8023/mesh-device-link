@@ -2367,6 +2367,89 @@ class MeshRepository extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // 投屏预览 → 远端指针（绝对定位模型）
+  // ---------------------------------------------------------------------------
+
+  /// 上一次投屏指针移动的下发时刻，用于 30ms 节流（≈33Hz，屏幕上不会拖影）。
+  int _lastPreviewPointerAt = 0;
+
+  /// 预览指针移动节流窗口；触摸的 move 事件比屏幕刷新还密。
+  static const int previewPointerMinIntervalMs = 30;
+
+  /// 投屏预览里的触摸/鼠标移动 → 对端绝对指针位置。
+  ///
+  /// [x] / [y] 是预览画面的归一化坐标（0–1）；对端把虚拟屏按比例换算成像素，
+  /// 多屏合一的桌面也能点对位置。通道不可用 / 无控制权限时静默丢弃——预览上的
+  /// 每次滑动都弹一条失败提示只会把界面刷满。
+  Future<void> movePointerOnPreview(
+    String peerId,
+    double x,
+    double y, {
+    int? nowMs,
+  }) async {
+    if (!commandAvailable(peerId, DeviceCommand.pointerMove)) return;
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastPreviewPointerAt < previewPointerMinIntervalMs) return;
+    _lastPreviewPointerAt = now;
+    await sendCommand(peerId, DeviceCommand.pointerMove, {
+      'x': x.clamp(0.0, 1.0),
+      'y': y.clamp(0.0, 1.0),
+    });
+  }
+
+  /// 预览单击 → 先把指针落到该点再点击，保证点到的是看到的位置。
+  Future<void> tapPointerOnPreview(
+    String peerId,
+    double x,
+    double y, {
+    String button = 'left',
+    bool doubleTap = false,
+  }) async {
+    if (!commandAvailable(peerId, DeviceCommand.pointerTap)) return;
+    _lastPreviewPointerAt = 0;
+    await sendCommand(peerId, DeviceCommand.pointerMove, {
+      'x': x.clamp(0.0, 1.0),
+      'y': y.clamp(0.0, 1.0),
+    });
+    await sendCommand(peerId, DeviceCommand.pointerTap, {
+      'button': button,
+      if (doubleTap) 'doubleTap': true,
+    });
+  }
+
+  /// 预览拖拽：start / move / end 三段都带绝对坐标，对端按住拖着走。
+  Future<void> dragPointerOnPreview(
+    String peerId,
+    String phase,
+    double x,
+    double y, {
+    String button = 'left',
+  }) async {
+    if (!commandAvailable(peerId, DeviceCommand.pointerDrag)) return;
+    // 只有 move 需要节流：start / end 一旦被节流吞掉，远端鼠标就会一直按着
+    // 不放（松手事件丢了），比丢几帧移动严重得多。
+    if (phase == 'move') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastPreviewPointerAt < previewPointerMinIntervalMs) return;
+      _lastPreviewPointerAt = now;
+    } else {
+      _lastPreviewPointerAt = 0;
+    }
+    await sendCommand(peerId, DeviceCommand.pointerDrag, {
+      'button': button,
+      'phase': phase,
+      'x': x.clamp(0.0, 1.0),
+      'y': y.clamp(0.0, 1.0),
+    });
+  }
+
+  /// 预览上的滚轮 → 对端滚动（dy 为「格」，正数向下）。
+  Future<void> scrollPointerOnPreview(String peerId, double dy) async {
+    if (!commandAvailable(peerId, DeviceCommand.pointerScroll)) return;
+    if (dy == 0) return;
+    await sendCommand(peerId, DeviceCommand.pointerScroll, {'dx': 0, 'dy': dy});
+  }
+
   // 命令下发（真实失败 / 超时 / 去重）
   // ---------------------------------------------------------------------------
 

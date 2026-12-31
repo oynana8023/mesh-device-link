@@ -38,6 +38,7 @@ abstract final class AppStrings {
 
   static const statusNegotiating = '协商中…';
   static const awaitingFirstFrame = '已连上，等待首帧画面…';
+  static const previewTouchHint = '点按 / 拖动画面可直接操作对端指针';
   static const statusOnline = '在线';
   static const statusHealthy = '链路正常';
   static const statusReconnecting = '链路重连中…';
