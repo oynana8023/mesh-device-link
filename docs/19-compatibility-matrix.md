@@ -99,7 +99,9 @@
 | A. 通用 | 整机型号（`Win32_ComputerSystem.Model`）、内存类型（`Win32_PhysicalMemory.SMBIOSMemoryType`） | WMI 通用类；组装机 Model 可能为通用字符串 | 类型编码映射 DDR/DDR4/DDR5 等常见代际，字段为 0/未知时隐藏类型行，不臆测代际 | 静态审查；真机待确认 |
 | B. 版本 / 设备依赖 | 屏幕亮度（`WmiMonitorBrightnessInstances` + DDC/CI 兜底） | 接口随显示器/BIOS 暴露；老主机或部分外接屏不提供 | 探测不到则亮度读数留空、调节回 `unsupported`，不强制走厂商私有驱动 | 静态审查；真机待确认 |
 | B. 版本 / 设备依赖 | ACPI 热区温度（`MSAcpi_ThermalZoneTemperature`） | 随主板/BIOS 暴露，多为综合温度而非 CPU 核心 | 不可用时温度键不出现，不估算填充 | 静态审查；真机待确认 |
-| C. 厂商私有（标准接口读不到） | CPU/GPU 封装功耗、逐核心温度、GPU 温度/占用/显存、风扇占空比、各路电压电流、主板/内存/SSD 温度 | 需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库 | 注册表预留键，未引入对应依赖前不上报；接入后按厂商分支补采集 | 待引入依赖 + 真机 |
+| C. 厂商私有（标准接口读不到） | CPU/GPU 封装功耗、逐核心温度、风扇占空比、各路电压电流、主板/内存/SSD 温度 | 需 NVML（英伟达）/ ADL（AMD）/ 主板 EC 驱动等第三方库 | 注册表预留键，未引入对应依赖前不上报；接入后按厂商分支补采集 | 待引入依赖 + 真机 |
+| C-1. GPU 占用 / 显存（跨厂商） | `gpu.usage`、`gpu.memory` | WDDM 2.0+ 的 PDH GPU Engine 计数器，NVIDIA/AMD/Intel 通用，免 SDK 免管理员 | 占用取最忙引擎、显存按适配器求和；Win7/8 无计数器则留空 | 已落地（待真机回传 `gpu.engine` 探针） |
+| C-2. GPU 温度 / 功耗（英伟达） | `gpu.temperature`、`gpu.power` | `nvml.dll` 动态加载（GetProcAddress），编译期零依赖 | 加载失败即跳过；AMD 无免 SDK 接口，这两键如实为空 | 已落地（NVML 通路）/ AMD 待 ADL |
 | C. 厂商私有 | 品牌机/笔记本 EC 风扇转速、电池健康循环次数、机身侧键 | 各厂商 EC 接口私有 | 标准 WMI `Win32_Fan` 多数消费机不暴露，读不到记 `empty` | 待真机探测 + 厂商库 |
 
 **版本识别口径**：Win8.1 起 `GetVersionEx` 在未加应用清单时会回退成 6.2，因此营销版本名以 WMI `Win32_OperatingSystem.BuildNumber` 为准分界（7600/7601=Win7，9200=Win8，9600=Win8.1，10240–21999=Win10，≥22000=Win11）；解析纯函数见 `os_compat.dart`，诊断快照额外回填 `osMarketingName` / `cpuVendor` 标签。

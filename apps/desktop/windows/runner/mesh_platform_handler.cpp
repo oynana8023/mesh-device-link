@@ -1650,6 +1650,32 @@ flutter::EncodableList BuildDiagnosticProbes() {
            L"CurrentClockSpeed", true, "Win32_Processor");
   wmiProbe("gpu.name", L"SELECT * FROM Win32_VideoController", L"Name",
            false, "Win32_VideoController");
+  // GPU 实时指标两条通路自检：PDH GPU Engine 计数器（跨厂商）与 NVML（NVIDIA）。
+  // 这里跑一次真实采样，把「能不能读」写进日志，而不是等用户看空图表去猜。
+  {
+    const mesh_gpu::GpuSnapshot gpu = gpu_telemetry_.Read();
+    probes.push_back(ProbeEntry(
+        "gpu.engine", "PDH", "PdhGetFormattedCounterArrayW",
+        gpu.usage_percent.has_value() ? "ok" : "empty",
+        gpu.usage_percent.has_value() ? flutter::EncodableValue(*gpu.usage_percent)
+                                      : flutter::EncodableValue(),
+        gpu_telemetry_.EngineCountersAvailable() ? "\\GPU Engine(*)\\Utilization Percentage"
+                                                 : gpu_telemetry_.last_error()));
+    probes.push_back(ProbeEntry(
+        "gpu.nvml", "nvml.dll", "nvmlDeviceGetTemperature",
+        gpu.temperature_c.has_value()
+            ? "ok"
+            : (gpu_telemetry_.NvmlAvailable() ? "empty" : "error"),
+        gpu.temperature_c.has_value() ? flutter::EncodableValue(*gpu.temperature_c)
+                                      : flutter::EncodableValue(),
+        gpu_telemetry_.NvmlAvailable() ? "" : "未加载到 nvml.dll（非 NVIDIA 显卡或未装驱动）"));
+    probes.push_back(ProbeEntry("gpu.source", "mesh_gpu", "Read", 
+                                gpu.source.empty() ? "empty" : "ok",
+                                gpu.source.empty() ? flutter::EncodableValue()
+                                                   : flutter::EncodableValue(gpu.source),
+                                ""));
+  }
+
   wmiProbe("system.model", L"SELECT * FROM Win32_ComputerSystem", L"Model",
            false, "Win32_ComputerSystem");
   wmiProbe("memory.type", L"SELECT * FROM Win32_PhysicalMemory",
@@ -3178,6 +3204,22 @@ flutter::EncodableValue MeshPlatformHandler::ReadTelemetry() {
   }
   for (const auto& kv : NetworkThroughput()) {
     telemetry.emplace(kv.first, kv.second);
+  }
+
+  // GPU：占用/显存走 PDH GPU Engine 计数器（NVIDIA/AMD/Intel 通用），
+  // 温度/功耗走 NVML（仅 NVIDIA 驱动提供）。读不到就不上报对应键。
+  const mesh_gpu::GpuSnapshot gpu = gpu_telemetry_.Read();
+  if (gpu.usage_percent.has_value()) {
+    telemetry.emplace("gpu.usage", *gpu.usage_percent);
+  }
+  if (gpu.memory_used_mb.has_value()) {
+    telemetry.emplace("gpu.memory", *gpu.memory_used_mb);
+  }
+  if (gpu.temperature_c.has_value()) {
+    telemetry.emplace("gpu.temperature", *gpu.temperature_c);
+  }
+  if (gpu.power_w.has_value()) {
+    telemetry.emplace("gpu.power", *gpu.power_w);
   }
 
   // 开机以来运行时长（ms）：kernel32 GetTickCount64，含系统休眠后的 ticks 口径。

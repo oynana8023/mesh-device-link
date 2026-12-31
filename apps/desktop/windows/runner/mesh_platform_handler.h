@@ -13,6 +13,7 @@
 
 #include "audio_format_convert.h"
 #include "audio_pcm_ring.h"
+#include "gpu_telemetry.h"
 
 /// 音频转换状态沿用可移植实现，桌面侧车与 CI 算法测试共用同一份代码。
 using AudioConvertState = mesh_audio::AudioConvertState;
@@ -36,6 +37,9 @@ class MeshPlatformHandler {
   std::mutex cpu_mutex_;
   long long last_cpu_total_ = 0;
   long long last_cpu_idle_ = 0;
+
+  // GPU 实时指标：PDH GPU Engine 计数器（跨厂商）与 NVML（NVIDIA 温度/功耗）互补。
+  mesh_gpu::GpuTelemetry gpu_telemetry_;
 
   // 网络两次采样基线，用于计算两次调用间的上下行速率（KB/s）。
   std::mutex net_mutex_;

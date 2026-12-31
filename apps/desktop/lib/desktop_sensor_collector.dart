@@ -32,6 +32,10 @@ class DesktopSensorCollector implements SensorCollector {
     'display.brightness',
     'cpu.temperature',
     'fan.speed',
+    'gpu.usage',
+    'gpu.memory',
+    'gpu.temperature',
+    'gpu.power',
   ];
 
   @override

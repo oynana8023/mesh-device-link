@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "camera_capture.cpp"
   "desktop_capture.cpp"
+  "gpu_telemetry.cpp"
   "mesh_platform_handler.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -43,7 +44,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # d3d11/dxgi: 桌面复制（Desktop Duplication）采集；windowscodecs: WIC JPEG 编码；
 # mfplat/mfreadwrite/mfuuid + mf: Media Foundation 摄像头采集（SourceReader / MFEnumDeviceSources）；
 # crypt32.lib: DPAPI（CryptProtectData / CryptUnprotectData）加密落盘中继令牌。
-target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib" "crypt32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib" "crypt32.lib" "pdh.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

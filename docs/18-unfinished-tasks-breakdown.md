@@ -2223,3 +2223,37 @@ Android 侧「默认」标记按本机选定的端点算，没选过时全部不
 
 **边界**：用户点「去授权」也可以拒绝，应用不会反复弹；厂商 ROM 的自启动管理不在
 Android 标准 API 内，无法程序化设置，只能引导用户手动开。
+
+### 81. Windows GPU 指标：占用/显存/温度/功耗四条键真正接上
+
+**问题**：`gpu.usage` / `gpu.memory` / `gpu.temperature` / `gpu.power` 四个键在协议与
+UI 里早就注册了，但 Windows 侧车**一条都没采集**——`grep gpu.*` 只有硬件快照里的
+显卡名/驱动版本和 `gpu.name` 探针。用户在电脑上看不到 GPU，图表永远是空的。
+
+**为什么难**：Windows 没有「一个 API 读全部显卡指标」这种东西；厂商 SDK 各管一段，
+NVML 只管 NVIDIA，AMD 走 ADL，Intel 又是另一套，而且 SDK 头文件体积大、编译期
+强依赖，装一台机器就得装一套 SDK——不符合「一份 exe 跑各种机器」的要求。
+
+**做法（两条路互补，都不引入 SDK）**：
+- **PDH GPU Engine 计数器**：`\GPU Engine(*)\Utilization Percentage` 由 WDDM 2.0+
+  系统自己提供，NVIDIA / AMD / Intel 通用、不需要管理员权限。占用取**最忙引擎**
+  （与任务管理器同口径，把各引擎相加会算出 >100%）；显存取
+  `\GPU Adapter Memory(*)\Dedicated Usage` **按适配器求和**。Win7/8 没有这套计数器，
+  读不到就留空。
+- **NVML 动态加载**：`LoadLibraryW("nvml.dll")` → `GetProcAddress` 逐个取
+  `nvmlInit` / `nvmlDeviceGetHandleByIndex` / `nvmlDeviceGetTemperature` /
+  `nvmlDeviceGetPowerUsage` / `nvmlDeviceGetUtilizationRates` / `nvmlDeviceGetMemoryInfo`，
+  自己声明最小结构体，**编译期零依赖**；非 NVIDIA 机器加载失败就跳过，不影响其他指标。
+  PDH 拿不到占用/显存时由 NVML 兜底。
+- 新增 `gpu_telemetry.h/.cpp`（只读、不改任何 GPU 状态），`CMakeLists.txt` 加源码与
+  `pdh.lib`；`ReadTelemetry()` 里四条键**读到才写**，读不到不填 0。
+- 诊断暗门补三项：`gpu.engine`（PDH 计数器可用性 + 首次数值）、`gpu.nvml`
+  （库是否加载 + 温度）、`gpu.source`（本次数据来自 `pdh` / `nvml` / `pdh+nvml`）。
+- 桌面能力声明 `supportedMetrics` 补四个键，手机端才敢显示这四格。
+
+**边界**：AMD 卡的温度/功耗没有公开的免 SDK 接口（ADL 结构复杂、版本多），只有占用与
+显存走通用 PDH；所以 AMD 机器上 `gpu.temperature` / `gpu.power` 会是空——这是事实，
+不伪造。Win7/8 因无 WDDM2 计数器，四条键全空，等回传日志确认后按机型兜底。
+
+**参考**：Windows 任务管理器的 GPU Engine 计数器口径；开源实现 ProjectPhysX/hw-smi、
+JeremyMain/NVMLQuery-Windows 的动态 NVML 用法；citizenfx/fivem 的 PDH 计数器写法。
