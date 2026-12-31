@@ -396,6 +396,15 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 电池优化白名单：Doze 会掐掉后台网络，这里只负责「查状态」和「拉起授权页」，
+        // 是否放行由用户在系统弹窗里决定，应用不能也不该自行豁免。
+        "batteryOptimizationStatus" -> {
+          result.success(batteryOptimizationStatus())
+        }
+        "requestIgnoreBatteryOptimizations" -> {
+          result.success(requestIgnoreBatteryOptimizations())
+        }
+
         // 敏感值加密：Android Keystore 里的 AES-256-GCM（密钥在 TEE / StrongBox，
         // 应用不保管密钥）。低于 API 23 没有 Keystore 对称密钥，如实回失败，
         // Dart 侧会回退明文而不丢值。
@@ -500,6 +509,56 @@ class MainActivity : FlutterActivity() {
   }
 
   /** 落盘自启动开关；供 [BootReceiver] 开机读取。 */
+  /// 当前是否已在「不受电池优化限制」白名单内；API 23 以下没有该机制，按已豁免处理。
+  private fun batteryOptimizationStatus(): Map<String, Any?> {
+    val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      power?.isIgnoringBatteryOptimizations(packageName) ?: false
+    } else {
+      true
+    }
+    return mapOf(
+      "success" to true,
+      "ignoring" to ignoring,
+      "manufacturer" to (Build.MANUFACTURER ?: ""),
+      "message" to when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M -> "系统无电池优化机制"
+        ignoring -> "已加入电池优化白名单"
+        else -> "尚未加入白名单，锁屏后可能被系统断网"
+      },
+    )
+  }
+
+  /// 拉起系统「允许后台不受限」授权页；用户拒绝则什么也不会发生，不算失败。
+  private fun requestIgnoreBatteryOptimizations(): Map<String, Any?> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+      return mapOf("success" to false, "message" to "系统无电池优化机制")
+    }
+    val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+    if (power?.isIgnoringBatteryOptimizations(packageName) == true) {
+      return mapOf("success" to true, "ignoring" to true, "message" to "已在白名单内")
+    }
+    // 优先直达本应用的豁免弹窗；个别 ROM 没有这个 Activity，回落到白名单列表页。
+    val direct = Intent(
+      android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+      android.net.Uri.parse("package:$packageName"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+      startActivity(direct)
+      mapOf("success" to true, "message" to "已拉起授权页，请选择允许")
+    } catch (_: Exception) {
+      try {
+        startActivity(
+          Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        mapOf("success" to true, "message" to "已打开电池优化列表，请手动允许")
+      } catch (_: Exception) {
+        mapOf("success" to false, "message" to "系统未提供电池优化设置页")
+      }
+    }
+  }
+
   private fun persistAutoStart(enabled: Boolean) {
     prefs().edit().putBoolean(BootReceiver.KEY_AUTO_START, enabled).apply()
   }
@@ -806,6 +865,15 @@ class MainActivity : FlutterActivity() {
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
     val pct = if (level >= 0 && scale > 0) level * 100.0 / scale else null
+    val batteryStatus = batteryOptimizationStatus()
+    probes += probeEntry(
+      "keepalive.batteryExempt",
+      "PowerManager", "isIgnoringBatteryOptimizations",
+      if (batteryStatus["ignoring"] == true) "ok" else "empty",
+      batteryStatus["ignoring"],
+      batteryStatus["message"]?.toString() ?: "",
+    )
+
     probes += probeEntry(
       "keepalive.session",
       "SessionKeepAliveService", "startForeground/dataSync",

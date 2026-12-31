@@ -6,6 +6,7 @@ import 'package:ds_protocol/ds_protocol.dart';
 import '../diagnostics/diagnostic_collector.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
+import '../widgets/battery_exemption_tile.dart';
 import 'shared_widgets.dart';
 import 'relay_url_field.dart';
 
@@ -71,6 +72,11 @@ class SettingsPage extends StatelessWidget {
             value: settings.backgroundKeepAlive,
             onChanged: (v) => repository
                 .updateSettings(settings.copyWith(backgroundKeepAlive: v)),
+          ),
+          const SizedBox(height: 8),
+          GlassPanel(
+            padding: const EdgeInsets.all(14),
+            child: BatteryExemptionTile(repository: repository),
           ),
           const SizedBox(height: 12),
         ],

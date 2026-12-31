@@ -51,6 +51,7 @@
 - **音频真机验收**：真实出声 / 出麦、恒定速率渲染线程（避免缓冲欠载导致的轻微断续）、Opus / AAC 压缩编码、时间戳参与回放时钟对齐、各厂商 ROM 的省电白名单表现。
 - **Windows 被控命令**：真实 Win32 执行（音量 / 亮度 / 进程 / 休眠 / 重启 / 锁屏等）、Windows 蓝牙枚举（WinRT / WMI）。
 - **真机闭环**：视频解码渲染、弱网自适应与续流、E2EE 握手。
+- **电池白名单**：设置页可查「是否不受电池优化限制」并拉起系统授权页，诊断日志含 `keepalive.batteryExempt`。
 - **后台加固**：Android `SessionKeepAliveService`（`dataSync` 前台服务 + `START_STICKY` + 高性能 Wi-Fi 锁）托住通道，回前台自动补齐发现/直连/心跳；设置里可关。
 - **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。
 - **授权弹窗**：对端要征用本机摄像头 / 麦克风 / 喇叭时本地弹窗征询，拒绝即回落 `peripheralStop`，同一会话不重复打扰。

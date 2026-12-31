@@ -34,6 +34,33 @@ class BackgroundKeepAlive {
     }
   }
 
+  /// 查询本机是否已在「不受电池优化限制」白名单内；桌面 / 旧系统返回 null（无此机制）。
+  Future<bool?> ignoringBatteryOptimizations() async {
+    try {
+      final result = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'batteryOptimizationStatus',
+      );
+      final ignoring = result?['ignoring'];
+      if (ignoring is bool) return ignoring;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 拉起系统授权页，请用户允许本应用后台不受限。
+  /// 返回是否成功拉起（用户是否真的允许要以 [ignoringBatteryOptimizations] 复查）。
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    try {
+      final result = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'requestIgnoreBatteryOptimizations',
+      );
+      return result?['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 关闭常驻；重复调用安全。
   Future<void> stop() async {
     _active = false;

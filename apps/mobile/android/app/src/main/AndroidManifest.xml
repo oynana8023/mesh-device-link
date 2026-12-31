@@ -31,6 +31,8 @@
     <!-- 连接常驻：锁屏 / 切后台时保持通道，Android 14+ 需 dataSync 前台服务类型 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 引导用户把本应用加入「不受电池优化限制」白名单（只申请，去留由用户决定） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:label="DeviceMesh"

@@ -191,6 +191,14 @@ abstract final class AppStrings {
   static const settingDiscoverable = '局域网可发现';
   static const settingClipboardSync = '剪贴板同步';
   static const settingBackgroundKeepAlive = '后台常驻（锁屏不断连）';
+  static const batteryExemptTitle = '后台不受电池优化限制';
+  static const batteryExemptOk = '已加入白名单';
+  static const batteryExemptMissing = '未加入：锁屏后可能被断网';
+  static const batteryExemptUnsupported = '本机无此机制';
+  static const batteryExemptAction = '去授权';
+  static const batteryExemptGuide =
+      '小米 / 华为 / OPPO / vivo 等还需在系统设置里允许「自启动」与「后台运行」，'
+      '否则系统仍可能冻结本应用。';
   static const settingNotifySync = '通知流转';
   static const sectionMaintain = '维护';
   static const sectionPeripheral = '外设复用';

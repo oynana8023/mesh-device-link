@@ -156,6 +156,22 @@ class AppStringsDictionary {
   String get settingBackgroundKeepAlive => _isEn
       ? 'Keep connection in background'
       : AppStrings.settingBackgroundKeepAlive;
+  String get batteryExemptTitle => _isEn
+      ? 'Exempt from battery optimization'
+      : AppStrings.batteryExemptTitle;
+  String get batteryExemptOk =>
+      _isEn ? 'Already allowed' : AppStrings.batteryExemptOk;
+  String get batteryExemptMissing => _isEn
+      ? 'Not allowed: may be cut off when locked'
+      : AppStrings.batteryExemptMissing;
+  String get batteryExemptUnsupported =>
+      _isEn ? 'Not supported here' : AppStrings.batteryExemptUnsupported;
+  String get batteryExemptAction =>
+      _isEn ? 'Allow' : AppStrings.batteryExemptAction;
+  String get batteryExemptGuide => _isEn
+      ? 'On MIUI / EMUI / ColorOS / OriginOS you also need to allow auto-start '
+          'and background running in system settings.'
+      : AppStrings.batteryExemptGuide;
   String get settingNotifySync =>
       _isEn ? 'Notification relay' : AppStrings.settingNotifySync;
 

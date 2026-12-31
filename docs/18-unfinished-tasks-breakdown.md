@@ -2202,3 +2202,24 @@ Android 侧「默认」标记按本机选定的端点算，没选过时全部不
 **边界**：厂商 ROM（MIUI / EMUI / ColorOS 等）的「后台冻结 / 自启动管理」仍可能
 杀掉服务，这不是代码能绕过的——`START_STICKY` + 前台通知已是应用侧上限；
 用户需在系统设置里允许自启动与后台运行。桌面端无此语义，通道不注册该能力。
+
+### 80. 电池优化白名单：把 Doze / 待机这一层也交代清楚
+
+**问题**：§79 的前台服务能托住进程，但系统还有一层——Doze / App Standby 会**在熄屏后
+直接冻结网络**，前台服务也拦不住。这一层只能在系统「不受电池优化限制」白名单里解决，
+而应用**没有权限自行豁免**（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 只允许申请）。
+
+**做法**：
+- 原生两条方法：`batteryOptimizationStatus`（`PowerManager.isIgnoringBatteryOptimizations`，
+  API 23 以下按已豁免处理）与 `requestIgnoreBatteryOptimizations`
+  （`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 直达本应用豁免弹窗，个别 ROM 缺这个
+  Activity 时回落 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 列表页）。
+- 设置页手机端多一格「后台不受电池优化限制」：显示当前状态（已加入 / 未加入 /
+  本机无此机制）+「去授权」按钮；从系统页回来会延迟 400ms 重查一次，避免读到旧值。
+- 同一格里写明厂商那一层：MIUI / EMUI / ColorOS / OriginOS 还要允许「自启动」与
+  「后台运行」——不写清楚，用户会以为加了白名单就万事大吉。
+- 诊断暗门补 `keepalive.batteryExempt`（`isIgnoringBatteryOptimizations` 真实读数 +
+  厂商名），回传日志里能直接看出这台机器到底放行了没有。
+
+**边界**：用户点「去授权」也可以拒绝，应用不会反复弹；厂商 ROM 的自启动管理不在
+Android 标准 API 内，无法程序化设置，只能引导用户手动开。

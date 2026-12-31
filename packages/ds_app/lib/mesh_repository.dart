@@ -648,6 +648,14 @@ class MeshRepository extends ChangeNotifier {
     unawaited(enabled ? _keepAlive.start() : _keepAlive.stop());
   }
 
+  /// 本机是否已在电池优化白名单内；null 表示无此机制 / 查询失败。
+  Future<bool?> batteryExemptionStatus() =>
+      _keepAlive.ignoringBatteryOptimizations();
+
+  /// 拉起系统电池优化白名单授权页；返回是否成功拉起。
+  Future<bool> requestBatteryExemption() =>
+      _keepAlive.requestIgnoreBatteryOptimizations();
+
   /// 启动时按设置拉起后台常驻；用户关掉开关就不开，尊重用户选择。
   void bootstrapBackgroundKeepAlive() {
     if (_settings.backgroundKeepAlive) unawaited(_keepAlive.start());
