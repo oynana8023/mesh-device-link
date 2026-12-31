@@ -2370,3 +2370,33 @@ Windows cpp、Android kt 里零命中）。用户以为在传文件，其实在�
 
 **边界**：续传仍以「任务 ID 相同」为前提——同一文件重新选一次会生成新 ID、新 `.part`，
 不复用旧进度；跨进程续传（杀进程重启后接着收）要等任务元数据落盘那一轮。
+
+### 86. UI 全面自查：不许「大容器装少内容」
+
+**问题**：用户点出三类具体病灶——卡片被固定宽高比拉平成大空盒、浮动面板拉满整屏却没内容、
+弹窗/占位用固定宽高导致窄屏溢出或长文案截断。
+
+**全项目扫描口径**：`grep` 全部 `height:` / `width:` / `minHeight` / `maxHeight` /
+`ConstrainedBox` / `AspectRatio` / `childAspectRatio` / `GridView` / `Spacer` / `Expanded`，
+逐条判定「这是画布、图标盒，还是单纯在填屏」。结论：绝大多数 `SizedBox(width/height: 6–14)`
+是间距（保留），真正需要改的是六处。
+
+**改动**：
+- 新增 `ds_ui/lib/adaptive_grid.dart`：`AdaptiveGrid` + 纯函数 `columnsFor`。
+  `Wrap` 布局、按可用宽度算格宽、**高度取内容**；宽度不足时逐列下调，最少一列；
+  宽度未知（无界）时退纵排且不 `stretch`（避免无界宽下断言）。导出进 `ds_ui.dart`。
+- 概览指标区：`GridView.count` + `childAspectRatio: info.tightHeight ? 1.15 : 1.3` →
+  `AdaptiveGrid(columns: mainColumns)`。矮卡不再被拉成大方块，多行卡也不会溢出。
+- 触控板右侧动作抽屉：去掉 `bottom: 80` 拉满，改 `top + width` + `maxHeight` 上限，
+  内容少时面板就矮。
+- 声音输出弹窗：`SizedBox(width: 360)` → `ConstrainedBox(maxWidth: 360)`。
+- 外设「等待首帧」占位：固定 56 高 → `minHeight: 56` + 内边距 + 居中换行。
+- 概览侧栏：`300` → `(窗口宽 × 0.34).clamp(280, 380)`。
+- 复核保留项：`ds_toggle` 30、`display_tile`/`process_tile` 38 图标盒、`media_control_bar`
+  22 转圈、`trend_chart` 64 画布、`peripheral_card` 预览 `ConstrainedBox(maxHeight: 260)`
+  + `AspectRatio`——都是内容本身决定或物理固定，不动。
+
+**测试**：`adaptive_grid_test.dart` 8 条（列数纯函数 4 组边界、格宽均分、
+矮格不被高格拉满、换行总高、无界宽退纵排、空列表）；
+概览页新增 1 条（断言 `AdaptiveGrid` 在场、`GridView` 不在场、同排卡片高度各不相同）；
+触控板新增 2 条（横屏动作抽屉展开后高度 < 360 且宽 280、竖屏可滚不溢出）。

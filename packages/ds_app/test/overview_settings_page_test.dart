@@ -103,4 +103,52 @@ void main() {
     expect(find.text('本机外放'), findsOneWidget);
     expect(find.text('推给对端'), findsOneWidget);
   });
+
+  testWidgets('指标区走自适应网格：卡片高度跟着内容走，不被固定宽高比拉平', (tester) async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      platform: AppPlatformKind.desktop,
+    );
+    repo.upsertPeer(PeerSession(
+      device: PeerDevice(
+        deviceId: 'p1',
+        info: DeviceInfo(
+          deviceId: 'p1',
+          displayName: '设备 p1',
+          type: DeviceType.android,
+          systemVersion: 'Android 14',
+        ),
+        online: true,
+        permissions: PermissionSet.defaults(),
+        channel: ChannelMode.lan,
+      ),
+      status: ConnectionStatus.connected,
+    ));
+    repo.selectPeer('p1');
+    // 一张「只有标签+读数」的矮卡，一张「带副标题+进度条」的高卡。
+    repo.pushTelemetry(const TelemetryPacket(
+      deviceId: 'p1',
+      timestamp: 1700000000000,
+      metrics: [
+        TelemetryMetric(key: 'cpu.usage', value: 37, unit: '%'),
+        TelemetryMetric(key: 'memory.used', value: 12.4, unit: 'GB'),
+      ],
+    ));
+
+    await tester
+        .pumpWidget(_app(Scaffold(body: OverviewPage(repository: repo))));
+
+    // 用自适应网格而非 GridView.count。
+    expect(find.byType(AdaptiveGrid), findsWidgets);
+    expect(find.byType(GridView), findsNothing);
+
+    // 同排两张卡片高度允许不同：不再被 childAspectRatio 强行拉平。
+    final cards = find.byType(MetricCard);
+    expect(cards, findsWidgets);
+    final heights = <double>[
+      for (var i = 0; i < tester.widgetList(cards).length; i++)
+        tester.getSize(cards.at(i)).height,
+    ];
+    expect(heights.toSet().length, greaterThan(1));
+  });
 }

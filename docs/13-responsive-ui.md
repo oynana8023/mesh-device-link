@@ -90,7 +90,8 @@ enum AppPlatformKind { desktop, mobile }
 
 - 统一在 `ds_ui` 提供响应式上下文工具：由 `BuildContext` + 注入的平台种类推导档位、方向、建议列数与导航形态。
 - 骨架（`MeshHomeScaffold`）接收平台种类，按矩阵选导航壳；页面网格列数读取工具建议，不在各页面散落硬编码断点。
-- 横屏高度不足时：`SingleChildScrollView` 兜底，卡片 `childAspectRatio` 随档位调整，避免固定行高撑破。
+- 横屏高度不足时：`SingleChildScrollView` 兜底；**卡片不再用固定 `childAspectRatio` 拉平**，
+  改由 `AdaptiveGrid` 按内容定高（见 §8），避免「大盒子装两行字」。
 - 所有断点为逻辑像素；不绑定具体机型分辨率。
 
 ## 7. 边界与约束
@@ -98,3 +99,24 @@ enum AppPlatformKind { desktop, mobile }
 - 桌面 Windows 包必须在 Windows 工具链出包；本环境只验证 Dart 层分析与测试、Android APK。
 - 屏幕方向受系统自动旋转 / 用户锁定策略影响；应用只做适配，不强制锁定方向。
 - 触摸板手势、媒体按键等原生能力仍待真机验收（见 docs/11、docs/12）；本轮先落地布局骨架与适配规则。
+
+## 8. 尺寸一律由内容决定（容器 / 板块 / 按钮 / 弹窗）
+
+原则：**没有一处尺寸是为了填满屏幕而存在的**。容器只包住它真正装的东西，
+多出来的空间留给留白节奏，而不是被一个空盒子吃掉。
+
+| 类型 | 反例（改造前） | 现做法 |
+|---|---|---|
+| 指标网格 | `GridView.count` + `childAspectRatio: 1.3`：两行字的卡被拉成 250 高，底部空一大半；内容多的卡还会溢出 | `AdaptiveGrid`：`Wrap` + 按可用宽度算列宽，**高度取内容**；列数在宽度不足时自动下调（`minItemWidth` 148） |
+| 触控板动作抽屉 | `Positioned(top: 76, bottom: 80)`：内容只有几个快捷键，面板也拉满整屏 | 只定位 `top` + `width`，外面套 `ConstrainedBox(maxHeight: 屏幕高 - 96)`：内容少就矮，多了才滚动 |
+| 声音输出弹窗 | `SizedBox(width: 360)`：手机上被父约束压扁，宽窗上又强行撑宽 | `ConstrainedBox(maxWidth: 360)`：只设上限，窄屏自动收窄 |
+| 外设「等待首帧」占位 | `Container(height: 56)`：文案换行或英文变长会被截 | `BoxConstraints(minHeight: 56)` + 内边距 + 居中换行 |
+| 概览侧栏 | `SizedBox(width: 300)`：窄窗挤主列、宽窗浪费 | `(窗口宽 × 0.34).clamp(280, 380)` |
+| 按钮 | — | 一直是 `Wrap` + `mainAxisSize.min` + 内边距，宽度随文案；长文案换行而不截断 |
+| 弹窗 | — | `AlertDialog` + `ConstrainedBox(maxWidth/maxHeight)`：高度上限而非固定高度，内容短就短 |
+
+保留固定高度的只有三类，且都是「物理上就该固定」的：图标盒（38/30/22）、
+趋势图绘制画布（64）、视频预览的 `AspectRatio` + `maxHeight` 上限。
+
+自查方式：`grep -rn "height: [0-9]\{2,\}"` 之后逐条问「这是画布/图标，还是我在填屏」；
+后者一律换成 `minHeight`、`maxHeight` 或直接交给内容。

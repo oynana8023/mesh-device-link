@@ -126,13 +126,10 @@ class _OverviewPageState extends State<OverviewPage> {
       if (metrics.isEmpty)
         EmptyHint(text: _telemetryEmptyHint(peer, peerId, repository, strings))
       else
-        GridView.count(
-          crossAxisCount: mainColumns,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: info.tightHeight ? 1.15 : 1.3,
+        // 高度交给内容：卡片里几行字就占几行高，不再用固定宽高比拉平。
+        AdaptiveGrid(
+          columns: mainColumns,
+          spacing: 12,
           children: metrics
               .map((m) => MetricCard(
                     label: m.label,
@@ -315,7 +312,8 @@ class _OverviewPageState extends State<OverviewPage> {
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 300,
+                  // 侧栏按窗口宽度取比例并夹住上下限：窄窗不挤主列，宽窗不浪费。
+                  width: (info.width * 0.34).clamp(280.0, 380.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: sideChildren,

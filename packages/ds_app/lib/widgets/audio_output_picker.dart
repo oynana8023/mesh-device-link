@@ -87,8 +87,9 @@ class _AudioOutputDialog extends StatelessWidget {
     return AlertDialog(
       title: Text(title),
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
-      content: SizedBox(
-        width: 360,
+      content: ConstrainedBox(
+        // 只设上限：窄屏（手机竖屏）自动收窄到对话框可用宽度，不留横向溢出。
+        constraints: const BoxConstraints(maxWidth: 360),
         child: ListView(
           shrinkWrap: true,
           children: [

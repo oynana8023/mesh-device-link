@@ -57,6 +57,7 @@
 - **文件真的能传了**：文件页「Transfers」右侧可发本机文件，分片经 `fileChunk` 信令通道（8 KiB/片，自带偏移、总长、CRC32），接收端先写 `.part` 收齐再改名，文件名清洗防目录穿越，进度与失败原因都进任务卡。
 - **断点续传真的接得上**：发送前先发 `fileProbe` 问对端「你收到哪了」，对端按 `.part` 长度回 `fileProgress`，发送端从中断偏移起发，前面字节不重传；对端已收满则直接收尾，400 ms 内不回话就按从头发兜底。
 - **文件传输引擎**：分片自带偏移/总长/CRC32，断点续传与坏片重传走状态机（`file_chunk_codec.dart`、`file_transfer_engine.dart`，33 条用例）；通道与文件读写全部注入，二进制直连与信令通道复用同一套逻辑。
+- **尺寸跟着内容走**：指标区用 `AdaptiveGrid`（Wrap + 宽度算列 + 高度取内容）替代固定宽高比网格；动作抽屉、声音端点弹窗、占位条一律「上限约束」而非固定宽高，不再出现大盒子装两行字。
 - **电脑 GPU 指标**：占用/显存走系统 PDH `GPU Engine` 计数器（NVIDIA/AMD/Intel 通用、免 SDK），温度/功耗走动态加载的 `nvml.dll`；诊断日志含 `gpu.engine`、`gpu.nvml`、`gpu.source` 三项通路自检。
 - **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。
 - **授权弹窗**：对端要征用本机摄像头 / 麦克风 / 喇叭时本地弹窗征询，拒绝即回落 `peripheralStop`，同一会话不重复打扰。

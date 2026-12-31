@@ -1,6 +1,7 @@
 /// DeviceMesh 共享 UI 包统一出口。
 library ds_ui;
 
+export 'adaptive_grid.dart';
 export 'alert_tile.dart';
 export 'audit_tile.dart';
 export 'app_theme.dart';

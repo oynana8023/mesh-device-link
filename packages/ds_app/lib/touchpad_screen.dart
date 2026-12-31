@@ -140,15 +140,21 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
           Positioned(
             right: 12,
             top: 76,
-            bottom: 80,
             width: 280,
-            child: GlassPanel(
-              borderRadius: 20,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
-                child: _QuickPanel(
-                  repository: _repo,
-                  peerId: _peerId,
+            // 不再用 bottom 把面板拉满整屏：内容少时它就矮，内容多时被
+            // maxHeight 卡住再滚动，屏幕上不会挂一个空心大板。
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height - 96,
+              ),
+              child: GlassPanel(
+                borderRadius: 20,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: _QuickPanel(
+                    repository: _repo,
+                    peerId: _peerId,
+                  ),
                 ),
               ),
             ),

@@ -297,8 +297,11 @@ class PeripheralCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Container(
-                height: 56,
+                // 最小高度而非固定高度：文案换行或多语种变长时不会截断。
+                constraints: const BoxConstraints(minHeight: 56),
                 alignment: Alignment.center,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(12),
@@ -306,6 +309,7 @@ class PeripheralCard extends StatelessWidget {
                 ),
                 child: Text(
                   strings.awaitingFirstFrame,
+                  textAlign: TextAlign.center,
                   style: theme.textTheme.labelSmall
                       ?.copyWith(color: DSTheme.textSecondary),
                 ),
