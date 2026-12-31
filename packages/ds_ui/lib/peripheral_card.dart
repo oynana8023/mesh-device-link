@@ -54,6 +54,9 @@ class PeripheralCard extends StatelessWidget {
   /// 视频预览（投屏 / 摄像头画面）；无帧时为 null，不占位不留白框。
   final Widget? preview;
 
+  /// 视频会话已就绪但尚未收到首帧：显示一行占位提示，避免"连上了却一片空白"。
+  final bool awaitingFirstFrame;
+
   /// 预览区宽高比：优先按会话视频规格（如 1920×1080 → 1.777），缺省 16:10。
   /// 不传就沿用历史默认，行为与旧版本一致。
   final double? previewAspect;
@@ -77,6 +80,7 @@ class PeripheralCard extends StatelessWidget {
     this.onReject,
     this.preview,
     this.previewAspect,
+    this.awaitingFirstFrame = false,
   });
 
   /// 状态副标题与配色。
@@ -257,6 +261,24 @@ class PeripheralCard extends StatelessWidget {
         children: [
           row,
           // 预览横跨整张卡片放在最下方：画面比例随帧变化，不挤右侧控件。
+          if (preview == null && awaitingFirstFrame)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: accent.withValues(alpha: 0.24)),
+                ),
+                child: Text(
+                  strings.awaitingFirstFrame,
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: DSTheme.textSecondary),
+                ),
+              ),
+            ),
           if (preview != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),

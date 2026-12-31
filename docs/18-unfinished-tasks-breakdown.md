@@ -1852,3 +1852,20 @@ stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
 断言 `stopPeripheral` 后 `latestVideoFrameOf` 当场为 null，不依赖 3 秒窗口）。
 
 **边界**：只清帧不清状态——卡片仍停在「已停止」并在终止原因里写清是谁停的。
+
+### 67. 「连上了但一片空白」→ 等待首帧提示
+
+**缺口**：视频会话 `active` 但还没收到第一帧（对端授权慢、采集刚起来）时，卡片下方
+什么都不画。用户看到状态是「健康」却没有画面，第一反应就是「没通」——这条反馈在
+前几轮反复出现。
+
+**落地**：`PeripheralCard` 新增 `awaitingFirstFrame`（默认 false），只在
+`preview == null && awaitingFirstFrame` 时渲染一条 56px 高的浅色描边占位，文案
+「已连上，等待首帧画面…」走 l10n（中英各一份）。`overview_page` 的口径是：
+视频角色 + 会话 `active` + 当前无帧 → 置位；idle / 协商中 / 出错时不置位。
+
+**测试**：`ds_ui` **72** 全绿（active 无帧出现提示、idle 不出现）；`ds_app` 276、
+analyze 0 issue。
+
+**边界**：提示只说明「已连上、等画面」，不代表采集成功；若超时仍无帧，状态机会把会话
+落到 error 并显示具体原因。

@@ -162,6 +162,24 @@ void main() {
     expect(find.textContaining('丢包'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 视频会话已连接但无首帧时给等待提示', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      available: true,
+      active: true,
+      state: PeripheralStreamState.active,
+      awaitingFirstFrame: true,
+    )));
+    expect(find.text('已连上，等待首帧画面…'), findsOneWidget);
+
+    // 还没连上（idle）时不该出现"等待首帧"，那是误导。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      available: true,
+    )));
+    expect(find.text('已连上，等待首帧画面…'), findsNothing);
+  });
+
   testWidgets('PeripheralCard 预览区按会话视频规格取宽高比，缺省仍 16:10', (tester) async {
     // 1080p 屏幕推过来时按 16:9 显示，避免上下留黑边，也避免画面被拉伸。
     await tester.pumpWidget(wrap(const PeripheralCard(

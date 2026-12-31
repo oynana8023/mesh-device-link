@@ -208,6 +208,11 @@ class UiStringsDictionary {
 
   // ---- 外设会话状态 ----
 
+  /// 视频会话已就绪但还没收到第一帧时的占位文案。
+  String get awaitingFirstFrame => _isEn
+      ? 'Connected, waiting for first frame…'
+      : fallback.AppStrings.awaitingFirstFrame;
+
   String get statusNegotiating =>
       _isEn ? 'Negotiating…' : fallback.AppStrings.statusNegotiating;
   String get statusOnline =>

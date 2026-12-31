@@ -402,6 +402,10 @@ List<Widget> _peripheralSection(
       quality: quality,
       errorMessage: session?.errorMessage,
       previewAspect: previewAspect,
+      // 视频会话已 active 但还没有首帧时给一行提示，别让用户对着空白猜。
+      awaitingFirstFrame: isVideo &&
+          frame == null &&
+          session?.state == PeripheralStreamState.active,
       fallback: fallback,
       disabledHint: disabledHint,
       directionOptions: directionOptions(role),
