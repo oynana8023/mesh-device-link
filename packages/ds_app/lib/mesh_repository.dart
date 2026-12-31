@@ -17,6 +17,7 @@ import 'audit/audit_log.dart';
 import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
+import 'file_transfer/inbound_file_sink.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
 import 'audio_output.dart';
@@ -1445,6 +1446,225 @@ class MeshRepository extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // 跨设备文件传输：分片走信令通道（JSON + base64），断点续传由分片自带偏移
+  // ---------------------------------------------------------------------------
+
+  /// 收件目录：默认为系统临时目录下的 `devicemesh_inbox`；宿主应用可在启动时
+  /// 改成用户可见目录（下载目录 / 文档目录）。
+  String? _transferInboxPath;
+
+  /// 入站传输会话：taskId → 落盘代理。
+  final Map<String, InboundFileSink> _inboundFiles = {};
+
+  /// 设置收件目录；置空则回落系统临时目录。
+  void configureTransferInbox(String? path) {
+    _transferInboxPath = (path == null || path.trim().isEmpty) ? null : path;
+  }
+
+  /// 当前收件目录。
+  Directory get transferInbox {
+    final path =
+        _transferInboxPath ?? '${Directory.systemTemp.path}/devicemesh_inbox';
+    return Directory(path);
+  }
+
+  /// 信令通道下单片的载荷上限（base64 后约 11 KiB，避开单帧 16 KiB 上限）。
+  static const int transferChunkBytes = 8 * 1024;
+
+  /// 把本机文件发给对端。
+  ///
+  /// 返回初始化成功的任务；对端离线 / 通道不可用 / 源文件不存在返回 null，
+  /// 不伪造任务卡。发送过程中每跨过 256 KiB 更新一次进度，避免每一片都触发
+  /// 全量重建界面。
+  Future<FileTransferTask?> sendFileToPeer(
+      String peerId, String localPath) async {
+    final channel = _channel;
+    if (channel == null) return null;
+    final session = _sessionOf(peerId);
+    if (session == null || !session.online) return null;
+    final source = File(localPath);
+    if (!await source.exists()) return null;
+    final total = await source.length();
+    final name = sanitizeIncomingName(localPath);
+
+    final taskId =
+        'tx-${DateTime.now().microsecondsSinceEpoch}-${_randomSuffix()}';
+    var task = FileTransferTask(
+      taskId: taskId,
+      name: name,
+      remotePath: localPath,
+      direction: TransferDirection.upload,
+      status: TransferStatus.transferring,
+      totalBytes: total,
+      startedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    upsertTransfer(task);
+
+    RandomAccessFile? raf;
+    try {
+      raf = await source.open();
+      final reader = raf;
+      var lastReported = 0;
+      final sender = FileChunkSender(
+        taskId: taskId,
+        totalSize: total,
+        chunkBytes: transferChunkBytes,
+        reader: (offset, length) async {
+          await reader.setPosition(offset);
+          return reader.read(length);
+        },
+        sink: (frame) async {
+          await channel.sendTo(peerId, MeshMessageKind.fileChunk, {
+            'taskId': taskId,
+            'name': name,
+            'totalBytes': total,
+            'data': base64Encode(frame),
+          });
+        },
+      );
+      final sent = await sender.send(onProgress: (bytes) {
+        if (bytes - lastReported < 256 * 1024 && bytes != total) return;
+        lastReported = bytes;
+        task = task.copyWith(transferredBytes: bytes);
+        upsertTransfer(task);
+      });
+      task = task.copyWith(
+        transferredBytes: sent,
+        status: sent >= total ? TransferStatus.done : TransferStatus.canceled,
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      upsertTransfer(task);
+      return task;
+    } catch (error) {
+      task = task.copyWith(
+        status: TransferStatus.failed,
+        error: error.toString(),
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      upsertTransfer(task);
+      return task;
+    } finally {
+      await raf?.close();
+    }
+  }
+
+  String _randomSuffix() {
+    final random = Random();
+    return random.nextInt(1 << 32).toRadixString(16);
+  }
+
+  /// 入站分片：校验 fileCopy 权限后按偏移落盘，收齐改名。
+  ///
+  /// 与发送端对称：分片自带偏移/总长/CRC，因此断线重连后从 `.part` 长度续传
+  /// 也能接上。文件名由 [sanitizeIncomingName] 清洗，目录由本机收件箱决定，
+  /// 对端无法指定落盘位置。
+  Future<void> handleInboundFileChunk(
+      String from, Map<String, dynamic> payload) async {
+    if (!_requireViewPermission(
+        from, Permission.fileCopy, MeshMessageKind.fileChunk)) {
+      return;
+    }
+    final taskId = payload['taskId'];
+    final data = payload['data'];
+    if (taskId is! String ||
+        taskId.isEmpty ||
+        data is! String ||
+        data.isEmpty) {
+      return;
+    }
+    Uint8List frame;
+    try {
+      frame = base64Decode(data);
+    } catch (_) {
+      return;
+    }
+    final name =
+        payload['name'] is String ? payload['name'] as String : 'received.bin';
+    final total = payload['totalBytes'] is num
+        ? (payload['totalBytes'] as num).toInt()
+        : null;
+
+    final sink = _inboundFiles[taskId] ??
+        InboundFileSink(
+          taskId: taskId,
+          name: name,
+          directory: transferInbox,
+          expectedTotalSize: total,
+        );
+    _inboundFiles[taskId] = sink;
+
+    await transferInbox.create(recursive: true);
+    var existing = false;
+    for (final item in _fileStore.transfers) {
+      if (item.taskId == taskId) {
+        existing = true;
+        break;
+      }
+    }
+    if (!existing) {
+      upsertTransfer(FileTransferTask(
+        taskId: taskId,
+        name: sink.safeName,
+        remotePath: sink.finalPath,
+        direction: TransferDirection.download,
+        status: TransferStatus.transferring,
+        totalBytes: total ?? 0,
+        startedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    }
+
+    AssembledChunk result;
+    try {
+      result = await sink.accept(frame);
+    } on FormatException {
+      return;
+    } on StateError catch (error) {
+      // 写入偏移不连续：本次传输作废，明确报失败而不是留个坏文件。
+      _inboundFiles.remove(taskId);
+      await sink.abort();
+      upsertTransfer(FileTransferTask(
+        taskId: taskId,
+        name: sink.safeName,
+        remotePath: sink.finalPath,
+        direction: TransferDirection.download,
+        status: TransferStatus.failed,
+        error: error.toString(),
+        totalBytes: total ?? 0,
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+      return;
+    }
+
+    switch (result.outcome) {
+      case ChunkOutcome.accepted:
+        upsertTransfer(FileTransferTask(
+          taskId: taskId,
+          name: sink.safeName,
+          remotePath: sink.finalPath,
+          direction: TransferDirection.download,
+          status: sink.isComplete
+              ? TransferStatus.done
+              : TransferStatus.transferring,
+          transferredBytes: sink.receivedBytes,
+          totalBytes: total ?? sink.receivedBytes,
+          startedAt: DateTime.now().millisecondsSinceEpoch,
+          finishedAt:
+              sink.isComplete ? DateTime.now().millisecondsSinceEpoch : null,
+        ));
+        if (sink.isComplete) _inboundFiles.remove(taskId);
+      case ChunkOutcome.outOfOrder:
+      case ChunkOutcome.incomplete:
+      case ChunkOutcome.checksumMismatch:
+      case ChunkOutcome.overflowsFile:
+      case ChunkOutcome.wrongTask:
+        // 分片不对：保留 `.part` 与会话，等对端按当前进度重发，不写坏文件。
+        break;
+      case ChunkOutcome.alreadyComplete:
+        _inboundFiles.remove(taskId);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 本机真实采集
   // ---------------------------------------------------------------------------
 
@@ -1867,6 +2087,8 @@ class MeshRepository extends ChangeNotifier {
         _handleFileList(from, payload);
       case MeshMessageKind.fileTransfer:
         _handleFileTransfer(from, payload);
+      case MeshMessageKind.fileChunk:
+        unawaited(handleInboundFileChunk(from, payload));
       default:
         final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(

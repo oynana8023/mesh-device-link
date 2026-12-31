@@ -26,6 +26,51 @@ class FilesPage extends StatelessWidget {
     );
   }
 
+  /// 发送本机文件：没接文件选择器前，先用「填路径」这一条最小可用入口，
+  /// 真正的收发链路走 [MeshRepository.sendFileToPeer]（分片 + CRC + 续传）。
+  Future<void> _sendLocalFile(BuildContext context) async {
+    final strings = AppLocalizations.of(context).strings;
+    final peerId = repository.selectedPeer?.device.deviceId;
+    if (peerId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings.transferNeedPeer)),
+      );
+      return;
+    }
+    final controller = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.transferSendFile),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(hintText: strings.transferPathHint),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: Text(strings.transferSendAction),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty) return;
+    final task = await repository.sendFileToPeer(peerId, path);
+    if (!context.mounted) return;
+    final message = task == null
+        ? strings.transferSourceMissing
+        : '${strings.transferStarted} · ${task.name}';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _copyToLocal(BuildContext context, String? text) {
     if (text == null || text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
@@ -55,7 +100,14 @@ class FilesPage extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: FileBrowseTile(entry: e),
                 )),
-          SectionHeader(title: strings.sectionTransfer),
+          SectionHeader(
+            title: strings.sectionTransfer,
+            trailing: TextButton.icon(
+              onPressed: () => _sendLocalFile(context),
+              icon: const Icon(Icons.upload_file, size: 18),
+              label: Text(strings.transferSendFile),
+            ),
+          ),
           if (transfers.isEmpty)
             EmptyHint(text: strings.emptyTransfer)
           else

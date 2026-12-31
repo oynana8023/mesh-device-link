@@ -107,6 +107,13 @@ abstract final class AppStrings {
   static const emptyTrend = '暂无趋势数据';
   static const emptyDir = '暂无目录内容';
   static const emptyTransfer = '暂无文件传输任务';
+  static const transferSendFile = '发送本机文件';
+  static const transferPathHint = '本机文件的完整路径';
+  static const transferSendAction = '开始发送';
+  static const transferNeedPeer = '请先在设备页选中一台在线设备';
+  static const transferSourceMissing = '这个路径下没有可发送的文件';
+  static const transferStarted = '已开始发送';
+  static const transferInboxHint = '接收目录';
   static const emptyClipboard = '暂无剪贴板内容';
   static const clipboardSendLocal = '发送本机剪贴板';
   static const clipboardCopied = '已复制到本机剪贴板';

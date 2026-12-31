@@ -240,6 +240,22 @@ class AppStringsDictionary {
       _isEn ? 'Transfers' : AppStrings.sectionTransfer;
   String get emptyTransfer =>
       _isEn ? 'No file transfers' : AppStrings.emptyTransfer;
+  String get transferSendFile =>
+      _isEn ? 'Send a local file' : AppStrings.transferSendFile;
+  String get transferPathHint => _isEn
+      ? 'Full path of a file on this device'
+      : AppStrings.transferPathHint;
+  String get transferSendAction =>
+      _isEn ? 'Start sending' : AppStrings.transferSendAction;
+  String get transferNeedPeer => _isEn
+      ? 'Pick an online device on the Devices page first'
+      : AppStrings.transferNeedPeer;
+  String get transferSourceMissing =>
+      _isEn ? 'No file to send at this path' : AppStrings.transferSourceMissing;
+  String get transferStarted =>
+      _isEn ? 'Sending started' : AppStrings.transferStarted;
+  String get transferInboxHint =>
+      _isEn ? 'Save to' : AppStrings.transferInboxHint;
   String get sectionClipboard =>
       _isEn ? 'Clipboard' : AppStrings.sectionClipboard;
   String get emptyClipboard =>

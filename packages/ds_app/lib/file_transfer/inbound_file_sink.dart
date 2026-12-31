@@ -1,0 +1,142 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:ds_control/ds_control.dart';
+
+/// 清洗对端送来的文件名。
+///
+/// 对端给的 `name` 是不可信输入：可能带路径分隔符、`..`、控制字符，甚至整个
+/// 绝对路径。这里只取最后一段、去掉危险字符，长度封顶——**不允许**它决定
+/// 落在哪个目录，目录由本机收件箱决定。
+String sanitizeIncomingName(String raw) {
+  var name = raw.replaceAll('\\', '/');
+  final slash = name.lastIndexOf('/');
+  if (slash >= 0) name = name.substring(slash + 1);
+  name = name.replaceAll('\u0000', '');
+  final cleaned = StringBuffer();
+  for (final rune in name.runes) {
+    if (rune < 0x20 || rune == 0x7F) continue;
+    cleaned.writeCharCode(rune);
+  }
+  var out = cleaned.toString().trim();
+  if (out == '.' || out == '..') out = '';
+  if (out.length > 120) out = out.substring(0, 120);
+  return out.isEmpty ? 'received.bin' : out;
+}
+
+/// 入站文件的落盘代理：先写 `.part`，收齐后改名成正式文件。
+///
+/// 为什么必须两段式：中途失败时，用户目录里不该出现一个「看起来完整、其实
+/// 半截」的文件；`.part` 既能让续传接上，又能一眼看出没传完。
+class InboundFileSink {
+  InboundFileSink({
+    required this.taskId,
+    required this.name,
+    required this.directory,
+    this.expectedTotalSize,
+  }) : safeName = sanitizeIncomingName(name);
+
+  final String taskId;
+
+  /// 对端声明的原始文件名（仅用于展示）。
+  final String name;
+
+  /// 清洗后的落盘文件名。
+  final String safeName;
+
+  /// 收件目录；调用方负责创建。
+  final Directory directory;
+
+  final int? expectedTotalSize;
+
+  RandomAccessFile? _raf;
+  FileChunkReceiver? _receiver;
+  bool _closed = false;
+  int _written = 0;
+
+  /// 正式文件路径。
+  String get finalPath => '${directory.path}${Platform.pathSeparator}$safeName';
+
+  /// 临时文件路径。
+  String get partPath => '$finalPath.part';
+
+  /// 已落盘字节。
+  int get receivedBytes => _receiver?.receivedBytes ?? 0;
+
+  /// 是否已收完并改名。
+  bool get isComplete => _closed;
+
+  /// 断点续传：目录里已有同名的 `.part` 时，把它的长度作为续传起点。
+  ///
+  /// 返回续传起点（没有旧 `.part` 时返回 0）。仅当旧文件不比预期总长大时
+  /// 才续传，否则按脏数据删掉重来。
+  Future<int> prepare({int? totalSize}) async {
+    await directory.create(recursive: true);
+    final part = File(partPath);
+    if (!await part.exists()) return 0;
+    final length = await part.length();
+    final total = totalSize ?? expectedTotalSize;
+    if (total != null && total >= 0 && length > total) {
+      await part.delete();
+      return 0;
+    }
+    return length;
+  }
+
+  /// 喂入一帧，返回装配结果；`accepted` 时数据已落盘。
+  Future<AssembledChunk> accept(Uint8List frame) async {
+    final receiver = _receiver ??= FileChunkReceiver(
+      taskId: taskId,
+      expectedTotalSize: expectedTotalSize,
+      write: _writeAt,
+    );
+    final result = await receiver.accept(frame);
+    if (result.complete) {
+      await _finish();
+    }
+    return result;
+  }
+
+  /// 续传起点设置（接上已有 `.part`）。
+  void resumeFrom(int offset) {
+    final receiver = _receiver ??= FileChunkReceiver(
+      taskId: taskId,
+      expectedTotalSize: expectedTotalSize,
+      write: _writeAt,
+    );
+    receiver.resumeFrom(offset);
+    _written = offset;
+  }
+
+  /// 顺序追加写。
+  ///
+  /// Dart 的 `RandomAccessFile` 只能「截断写」或「追加写」，没有稳定的
+  /// 「按偏移原地写」；好在装配器只放行连续分片，所以追加写与按偏移写
+  /// 结果一致。这里对偏移做一次防御性校验，一旦不连续就报错，绝不写花文件。
+  Future<void> _writeAt(int offset, Uint8List bytes) async {
+    if (offset != _written) {
+      throw StateError('写入偏移不连续：预期 $_written，实际 $offset');
+    }
+    final raf =
+        _raf ??= await File(partPath).open(mode: FileMode.writeOnlyAppend);
+    await raf.writeFrom(bytes);
+    _written = offset + bytes.length;
+  }
+
+  Future<void> _finish() async {
+    await _raf?.flush();
+    await _raf?.close();
+    _raf = null;
+    final part = File(partPath);
+    if (await part.exists()) {
+      await part.rename(finalPath);
+    }
+    _closed = true;
+  }
+
+  /// 放弃本次传输：关闭句柄，保留 `.part` 供下次续传。
+  Future<void> abort() async {
+    await _raf?.close();
+    _raf = null;
+  }
+}

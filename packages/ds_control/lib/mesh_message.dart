@@ -29,6 +29,9 @@ class MeshMessageKind {
   /// 跨设备文件传输任务状态推送。
   static const fileTransfer = 'fileTransfer';
 
+  /// 跨设备文件传输分片（载荷 base64，分片自带偏移/总长/CRC32）。
+  static const fileChunk = 'fileChunk';
+
   const MeshMessageKind._();
 }
 
