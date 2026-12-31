@@ -2669,3 +2669,38 @@ iOS / macOS 端。
 
 **仍欠**：`relPath` 里目录名重名时的合并策略（目前直接复用同名目录，符合直觉）；
 Android SAF 接收目录（`content://`）下的子目录创建。
+
+### 97. 传输可取消 + 已完成记录可清理
+
+**问题**：传大文件时点错了、或对面不接，只能眼巴巴看它跑完；跑完的几十条历史
+记录也只能一条条挂着，把列表越撑越长。
+
+**做法**：
+- 仓库层加 `Set<String> _cancelRequested`，`cancelTransfer(taskId)` 只在任务处于
+  `transferring` / `queued` 时把 id 记进去并返回 true（已结束、不存在返回 false，
+  界面据此区分「真的取消了」和「已经来不及了」）。
+- `FileChunkSender.send` 的 `shouldCancel` 回调接上这个集合：**只在分片边界生效**，
+  半片不切，已落盘的字节全部保留——所以取消后再发一次，`probe` 拿到的偏移就是
+  断点，天然续传。
+- 取消标记是**一次性**的：`finally` 里 `_cancelRequested.remove(taskId)`。否则同一个
+  taskId 重发会在开局第一片就被取消（这个坑实测踩到过）。
+- 收尾状态按 `canceledEarly = sent < total` 判断：发完了才是 `done`，中途停的就是
+  `canceled`——避免「取消晚了一拍，其实已经传完」却报成取消。
+- 两处信令路径（TCP 直连与信令分片）共用同一套收尾逻辑。
+- `FileTransferStore.clearFinishedTransfers()` 只删 `done` / `failed` / `canceled`，
+  返回删掉的条数；仓库转发并在 `removed > 0` 时 `notifyListeners()`（漏了这个通知，
+  界面就看不到列表变短）。
+- 界面：传输卡在「正在传 + 上传」时给「取消」按钮，顶部在存在已结束任务时给
+  「清理已完成」，都用 SnackBar 回执条数。
+
+**测试**：`transfer_cancel_test.dart` 5 条（取消停在分片边界且已发字节保留、取消后
+重发能接上、已结束不可取消、清理只删结束项、清理不动收件箱文件），
+`transfer_cancel_page_test.dart` 3 条（按钮出现条件与点击回执）。ds_app 367 条、
+ds_control 270、ds_protocol 172、ds_ui 86 全绿，七处 analyze 0 issue。
+
+**测试踩坑（写下来免得再踩）**：`FileChunkSender` 的进度回调按 256 KiB 节流，小文件
+只有最后一帧才有 `transferredBytes > 0`——「等进度再取消」实际等到了任务结束。
+可靠信号是自建慢速通道并数 `sent` 里 `fileChunk` 的条数。
+
+**仍欠**：下载侧（接收中）不提供取消（取消需要通知对端停发，协议还缺一个
+`fileCancel` 帧）；断点续传的偏移校验只有长度与 mtime，没有内容摘要。

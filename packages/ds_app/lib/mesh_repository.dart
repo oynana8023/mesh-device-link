@@ -472,6 +472,35 @@ class MeshRepository extends ChangeNotifier {
   List<FileTransferTask> get transfers => _fileStore.transfers;
   DirListing? dirOf(String peerId) => _fileStore.dirOf(peerId);
 
+  /// 已请求取消的任务：发送循环在每个分片边界检查，命中就停手。
+  final Set<String> _cancelRequested = <String>{};
+
+  /// 请求取消一条上传任务。
+  ///
+  /// 已经结束的任务返回 false（没什么可取消的）；正在发的那条会在下一个分片
+  /// 边界停下，状态落到 `canceled`、已发字节保留，对端的 `.part` 也保留，
+  /// 之后点重发就是续传而不是从头再来。
+  bool cancelTransfer(String taskId) {
+    final task = _fileStore.transfers
+        .where((t) => t.taskId == taskId)
+        .cast<FileTransferTask?>()
+        .firstWhere((t) => true, orElse: () => null);
+    if (task == null) return false;
+    if (task.status != TransferStatus.transferring &&
+        task.status != TransferStatus.queued) {
+      return false;
+    }
+    _cancelRequested.add(taskId);
+    return true;
+  }
+
+  /// 清空已结束的传输记录，返回清掉条数。有变化才通知界面重建。
+  int clearFinishedTransfers() {
+    final removed = _fileStore.clearFinishedTransfers();
+    if (removed > 0) notifyListeners();
+    return removed;
+  }
+
   List<ClipboardEntry> get clipboard => _inbox.clipboard;
   List<DeviceNotification> get notifications => _inbox.notifications;
   List<QuickAction> get quickActions => List.unmodifiable(_quickActions);
@@ -1692,6 +1721,7 @@ class MeshRepository extends ChangeNotifier {
       );
       final sent = await sender.send(
           startOffset: startOffset,
+          shouldCancel: () => _cancelRequested.contains(taskId),
           onProgress: (bytes) {
             if (bytes - lastReported < 256 * 1024 && bytes != total) return;
             lastReported = bytes;
@@ -1714,9 +1744,10 @@ class MeshRepository extends ChangeNotifier {
         upsertTransfer(task);
         return task;
       }
+      final canceledEarly = sent < total;
       task = task.copyWith(
         transferredBytes: sent,
-        status: sent >= total ? TransferStatus.done : TransferStatus.canceled,
+        status: canceledEarly ? TransferStatus.canceled : TransferStatus.done,
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       );
       upsertTransfer(task);
@@ -1731,6 +1762,8 @@ class MeshRepository extends ChangeNotifier {
       return task;
     } finally {
       await raf?.close();
+      // 取消请求是一次性的：这次停了就该清掉，别让下一次重发一开头又被取消。
+      _cancelRequested.remove(taskId);
     }
   }
 

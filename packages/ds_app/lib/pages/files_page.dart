@@ -214,6 +214,30 @@ class FilesPage extends StatelessWidget {
     await _sendPath(context, path);
   }
 
+  /// 清理已结束的传输记录（完成 / 失败 / 取消）；正在传的不动。
+  void _clearFinished(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
+    final removed = repository.clearFinishedTransfers();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(removed > 0
+            ? strings.transferClearedCount(removed)
+            : strings.transferClearedNone),
+      ),
+    );
+  }
+
+  /// 请求取消正在发的那条上传：在下一个分片边界停下，已发字节保留、可续传。
+  void _cancelTransfer(BuildContext context, String taskId) {
+    final strings = AppLocalizations.of(context).strings;
+    final ok = repository.cancelTransfer(taskId);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? strings.transferCancelHint : strings.transferRetry),
+      ),
+    );
+  }
+
   /// 打开收到的文件：成功就交给系统，失败如实提示，不假装"已经帮你打开了"。
   Future<void> _openLocalPath(BuildContext context, String path) async {
     final strings = AppLocalizations.of(context).strings;
@@ -239,6 +263,10 @@ class FilesPage extends StatelessWidget {
     final peer = repository.selectedPeer;
     final dir = peer == null ? null : repository.dirOf(peer.device.deviceId);
     final transfers = repository.transfers;
+    final hasFinished = transfers.any((t) =>
+        t.status == TransferStatus.done ||
+        t.status == TransferStatus.failed ||
+        t.status == TransferStatus.canceled);
     final strings = AppLocalizations.of(context).strings;
 
     return SingleChildScrollView(
@@ -289,6 +317,18 @@ class FilesPage extends StatelessWidget {
               ],
             ),
           ),
+          if (hasFinished)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _clearFinished(context),
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                  label: Text(strings.transferClearFinished),
+                ),
+              ),
+            ),
           if (transfers.isEmpty)
             EmptyHint(text: strings.emptyTransfer)
           else
@@ -354,6 +394,12 @@ class FilesPage extends StatelessWidget {
                           ],
                         ),
                       ),
+                      if (t.status == TransferStatus.transferring &&
+                          t.direction == TransferDirection.upload)
+                        TextButton(
+                          onPressed: () => _cancelTransfer(context, t.taskId),
+                          child: Text(strings.transferCancel),
+                        ),
                       if (t.status == TransferStatus.done &&
                           t.direction == TransferDirection.download &&
                           t.remotePath.isNotEmpty)

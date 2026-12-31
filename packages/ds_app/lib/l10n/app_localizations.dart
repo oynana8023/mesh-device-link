@@ -263,6 +263,14 @@ class AppStringsDictionary {
   String get settingTransferInboxReset => _isEn ? 'Reset' : '恢复默认';
   String get settingTransferInboxUnsupported =>
       _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
+  String get transferCancel => _isEn ? 'Cancel' : '取消';
+  String get transferCancelHint =>
+      _isEn ? 'Stops at the next chunk; retry resumes' : '下一个分片边界停下，重发会续传';
+  String get transferClearFinished => _isEn ? 'Clear finished' : '清理已完成';
+  String transferClearedCount(int count) =>
+      _isEn ? 'Cleared $count records' : '已清理 $count 条记录';
+  String get transferClearedNone => _isEn ? 'Nothing to clear' : '没有可清理的记录';
+
   String get transferOpen => _isEn ? 'Open' : '打开';
   String get transferOpenUnsupported =>
       _isEn ? 'This platform has no app that can open it' : '这台设备上没有能打开它的应用';

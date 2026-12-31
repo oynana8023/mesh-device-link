@@ -24,6 +24,18 @@ class FileTransferStore {
     }
   }
 
+  /// 清掉已结束（完成 / 失败 / 取消）的任务记录，返回清掉条数。
+  ///
+  /// 只看「已结束」：正在传和排队中的不能被一起抹掉，否则用户会看不到还在跑的任务。
+  int clearFinishedTransfers() {
+    final before = _transfers.length;
+    _transfers.removeWhere((t) =>
+        t.status == TransferStatus.done ||
+        t.status == TransferStatus.failed ||
+        t.status == TransferStatus.canceled);
+    return before - _transfers.length;
+  }
+
   /// 整体替换某对端的目录浏览清单。
   void loadDir(String peerId, DirListing listing) {
     _dirs[peerId] = listing;
