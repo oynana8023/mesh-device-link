@@ -272,7 +272,6 @@ void main() {
 
 /// 内存目标：按偏移写入并检测越界。
 class _MemoryTarget {
-
   final int size;
   final Uint8List data;
 
