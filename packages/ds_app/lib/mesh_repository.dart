@@ -495,6 +495,9 @@ class MeshRepository extends ChangeNotifier {
   /// 入站任务的对端：下载方向取消时要按它回发 `fileCancel`。
   final Map<String, String> _inboundPeer = <String, String>{};
 
+  /// 出站 TCP 直连链路：取消时直接断链，让阻塞中的写立刻失败，不必等当前帧。
+  final Map<String, FileTcpLink> _outboundLinks = <String, FileTcpLink>{};
+
   /// 请求取消一条传输任务（上传 / 下载都支持）。
   ///
   /// 已经结束的任务返回 false（没什么可取消的）。上传方向：在下一个分片边界
@@ -513,6 +516,10 @@ class MeshRepository extends ChangeNotifier {
     }
     if (task.direction == TransferDirection.upload) {
       _cancelRequested.add(taskId);
+      // 直连 TCP 上写一次可能要等好几秒（对端读得慢、链路拥塞）：直接断链，
+      // 让那次阻塞的写立刻报错，取消就是「现在」生效，而不是「这一帧发完」。
+      final link = _outboundLinks.remove(taskId);
+      link?.abort();
       return true;
     }
     _cancelDownload(task);
@@ -1789,6 +1796,7 @@ class MeshRepository extends ChangeNotifier {
       }
     }
     final tcp = link;
+    if (tcp != null) _outboundLinks[taskId] = tcp;
     // 把实际选中的链路记到任务上：界面据此显示"直连 TCP / 信令分片"，不含糊。
     task = task.copyWith(
         carrier: tcp != null
@@ -1857,14 +1865,18 @@ class MeshRepository extends ChangeNotifier {
       upsertTransfer(task);
       return task;
     } catch (error) {
+      // 取消时主动断链会让正在写的帧抛错：这属于「按用户意愿停下」，
+      // 不是传输故障，别报成 failed。
+      final canceled = _cancelRequested.contains(taskId);
       task = task.copyWith(
-        status: TransferStatus.failed,
-        error: error.toString(),
+        status: canceled ? TransferStatus.canceled : TransferStatus.failed,
+        error: canceled ? null : error.toString(),
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       );
       upsertTransfer(task);
       return task;
     } finally {
+      _outboundLinks.remove(taskId);
       await raf?.close();
       // 取消请求是一次性的：这次停了就该清掉，别让下一次重发一开头又被取消。
       _cancelRequested.remove(taskId);
@@ -4429,6 +4441,10 @@ class MeshRepository extends ChangeNotifier {
       unawaited(link.close());
     }
     _fileLinks.clear();
+    for (final link in _outboundLinks.values) {
+      link.abort();
+    }
+    _outboundLinks.clear();
     _fileClaims.clear();
     _fileServerSub?.cancel();
     _fileServerSub = null;

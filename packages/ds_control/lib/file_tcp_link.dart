@@ -118,6 +118,11 @@ class FileTcpLink {
     _incoming.close();
   }
 
+  /// 立刻断开，不刷缓冲：用于「用户取消」这种不需要保证末尾分片的场景。
+  ///
+  /// 阻塞中的 [sendFrame] 会立刻抛错，调用方据此收尾；重复调用无害。
+  void abort() => _closeQuietly();
+
   /// 关闭链路：先把缓冲刷给对端再断开，避免末尾分片丢在发送缓冲里。
   Future<void> close() async {
     if (_closed) return;
