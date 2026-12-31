@@ -4,6 +4,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 import 'package:ds_protocol/ds_protocol.dart';
 
 import '../diagnostics/diagnostic_collector.dart';
+import '../files/local_folder_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import '../widgets/battery_exemption_tile.dart';
@@ -80,6 +81,7 @@ class SettingsPage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
+        const SizedBox(height: 12),
         SettingsTile(
           title: strings.settingNotifySync,
           value: settings.notifySync,
@@ -142,6 +144,49 @@ class SettingsPage extends StatelessWidget {
           ],
           onChanged: (value) => repository.updateSettings(
             settings.copyWith(language: value ?? ''),
+          ),
+        ),
+        // 接收目录：默认在系统临时目录里，用户找不着；这里让他指到自己认得的
+        // 文件夹（比如下载目录），改完立刻生效，清空就回到默认收件箱。
+        GlassPanel(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                strings.settingTransferInbox,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                settings.transferInboxPath.isEmpty
+                    ? strings.settingTransferInboxDefault
+                    : settings.transferInboxPath,
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: DSTheme.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () =>
+                        _pickInboxDir(context, repository, settings),
+                    icon: const Icon(Icons.folder_open, size: 18),
+                    label: Text(strings.settingTransferInboxChoose),
+                  ),
+                  if (settings.transferInboxPath.isNotEmpty)
+                    TextButton(
+                      onPressed: () => repository.updateSettings(
+                          settings.copyWith(transferInboxPath: '')),
+                      child: Text(strings.settingTransferInboxReset),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
         SectionHeader(title: strings.sectionMaintain),
@@ -303,4 +348,26 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 选收件目录：选中即落设置（立刻生效）；取消静默返回；平台没有实现端就提示
+/// 一下，不假装成功。
+Future<void> _pickInboxDir(
+  BuildContext context,
+  MeshRepository repository,
+  AppSettings settings,
+) async {
+  final strings = AppLocalizations.of(context).strings;
+  String? path;
+  try {
+    path = await LocalFolderPicker.pick();
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(strings.settingTransferInboxUnsupported)),
+    );
+    return;
+  }
+  if (path == null) return;
+  repository.updateSettings(settings.copyWith(transferInboxPath: path));
 }

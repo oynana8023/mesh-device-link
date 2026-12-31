@@ -506,6 +506,7 @@ void main() {
         relayToken: 'secret-token',
         language: 'en',
         backgroundKeepAlive: false,
+        transferInboxPath: '/home/user/Downloads',
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
@@ -518,9 +519,19 @@ void main() {
       expect(restored.relayToken, 'secret-token');
       expect(restored.language, 'en');
       expect(restored.backgroundKeepAlive, false);
+      expect(restored.transferInboxPath, '/home/user/Downloads');
     });
 
     test('后台常驻默认开；旧配置没这个键也按开处理', () {
+      expect(AppSettings.fromJson(const {}).transferInboxPath, '');
+      expect(
+        const AppSettings().copyWith(transferInboxPath: '/x').transferInboxPath,
+        '/x',
+      );
+      expect(
+        AppSettings.fromJson(const {'transferInboxPath': 5}).transferInboxPath,
+        '',
+      );
       expect(AppSettings.fromJson(const {}).backgroundKeepAlive, isTrue);
       expect(const AppSettings().backgroundKeepAlive, isTrue);
       // 脏值（非布尔）回落默认 true：宁可多保活，也不因为一个坏值让用户掉线。

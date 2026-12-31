@@ -29,6 +29,11 @@ class AppSettings {
   /// 应用语言偏好：`''` 表示跟随系统，`zh` / `en` 固定语言。
   final String language;
 
+  /// 接收文件的落盘目录（绝对路径）；空串表示用系统临时目录下的默认收件箱。
+  ///
+  /// 让用户把收件箱指到「下载」这类自己找得到的目录，而不是埋在临时目录里。
+  final String transferInboxPath;
+
   /// 后台连接常驻（默认开）：锁屏 / 熄屏 / 切后台时用前台服务托住通道。
   /// 关闭后交给系统回收，适合「只在用的时候连」的场景，但会明显更易掉线。
   final bool backgroundKeepAlive;
@@ -44,6 +49,7 @@ class AppSettings {
     this.relayToken = '',
     this.language = '',
     this.backgroundKeepAlive = true,
+    this.transferInboxPath = '',
   });
 
   AppSettings copyWith({
@@ -57,6 +63,7 @@ class AppSettings {
     String? relayToken,
     String? language,
     bool? backgroundKeepAlive,
+    String? transferInboxPath,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -69,6 +76,7 @@ class AppSettings {
         relayToken: relayToken ?? this.relayToken,
         language: language ?? this.language,
         backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
+        transferInboxPath: transferInboxPath ?? this.transferInboxPath,
       );
 
   Map<String, dynamic> toJson() => {
@@ -82,6 +90,7 @@ class AppSettings {
         'relayToken': relayToken,
         'language': language,
         'backgroundKeepAlive': backgroundKeepAlive,
+        'transferInboxPath': transferInboxPath,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -98,5 +107,6 @@ class AppSettings {
         relayToken: asStringOrNull(json['relayToken']) ?? '',
         language: asStringOrNull(json['language']) ?? '',
         backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
+        transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
       );
 }

@@ -86,6 +86,7 @@ class MeshRepository extends ChangeNotifier {
         _cipher = cipher ?? const PlainCipher(),
         _pairingGuard = pairingGuard ?? PairingGuard(),
         _settings = settings ?? const AppSettings() {
+    configureTransferInbox(_settings.transferInboxPath);
     _errorReporter = CompositeErrorReporter([
       AuditErrorReporter(sink: addAudit, localDeviceId: localDeviceId),
       if (errorReporter != null) errorReporter,
@@ -660,6 +661,8 @@ class MeshRepository extends ChangeNotifier {
   void updateSettings(AppSettings settings) {
     _settings = settings;
     _lan?.announceEnabled = settings.discoverable;
+    // 收件目录跟着设置走：改了立刻生效，清空则回到系统默认收件箱。
+    configureTransferInbox(settings.transferInboxPath);
     _settingsStore?.save(settings);
     _applyAutoStart(settings.autoStart);
     _applyBackgroundKeepAlive(settings.backgroundKeepAlive);

@@ -12,6 +12,8 @@ Widget _app(Widget home) => MaterialApp(
     );
 
 void main() {
+  tearDown(() => LocalFolderPicker.override = null);
+
   MeshRepository buildRepo() => MeshRepository(
         localDeviceId: 'local',
         platform: AppPlatformKind.desktop,
@@ -41,6 +43,9 @@ void main() {
     expect(find.text('局域网可发现'), findsOneWidget);
     expect(find.text('剪贴板同步'), findsOneWidget);
     expect(find.text('通知流转'), findsOneWidget);
+    // 语言分区在视口下缘，滚到位再断言（不靠"刚好露出来"这种偶然）。
+    await tester.scrollUntilVisible(find.text('语言'), 60,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('语言'), findsOneWidget);
 
     // 维护 / 操作记录分区位于 ListView 视口下方，滚动到位后再断言。
@@ -150,5 +155,55 @@ void main() {
         tester.getSize(cards.at(i)).height,
     ];
     expect(heights.toSet().length, greaterThan(1));
+  });
+
+  testWidgets('接收目录：选中即落设置并立刻改收件箱，恢复默认回落到临时目录', (tester) async {
+    // 设置页很长：这类整页交互测试给一块高一点的画布，省掉滚动带来的脆弱点。
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = buildRepo();
+    LocalFolderPicker.override = () async => '/home/user/Downloads';
+    // 真机上设置页由 HomePage 的 ListenableBuilder 包着，改设置会立刻重建；
+    // 这里照同样的结构搭，才能验证「改完立刻生效」而不是只改内存值。
+    await tester.pumpWidget(_app(ListenableBuilder(
+      listenable: repo,
+      builder: (context, _) => Scaffold(body: SettingsPage(repository: repo)),
+    )));
+
+    await tester.pump();
+    await tester.tap(find.text('选择目录'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(repo.settings.transferInboxPath, '/home/user/Downloads');
+    expect(repo.transferInbox.path, '/home/user/Downloads');
+
+    await tester.tap(find.text('恢复默认'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(repo.settings.transferInboxPath, '');
+    expect(repo.transferInbox.path, contains('devicemesh_inbox'));
+  });
+
+  testWidgets('接收目录：平台打不开目录选择器时提示，不改设置', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = buildRepo();
+    LocalFolderPicker.override = () async => throw StateError('no impl');
+    await tester
+        .pumpWidget(_app(Scaffold(body: SettingsPage(repository: repo))));
+
+    await tester.pump();
+    await tester.tap(find.text('选择目录'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('当前平台打不开目录选择器'), findsOneWidget);
+    expect(repo.settings.transferInboxPath, '');
   });
 }

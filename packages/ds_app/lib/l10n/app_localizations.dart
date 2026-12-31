@@ -254,6 +254,15 @@ class AppStringsDictionary {
       _isEn ? 'No file to send at this path' : AppStrings.transferSourceMissing;
   String get transferStarted =>
       _isEn ? 'Sending started' : AppStrings.transferStarted;
+  String get settingTransferInbox =>
+      _isEn ? 'Save incoming files to' : '接收文件保存到';
+  String get settingTransferInboxDefault => _isEn
+      ? 'Default inbox under the system temp directory'
+      : '默认收件箱（系统临时目录下）';
+  String get settingTransferInboxChoose => _isEn ? 'Choose folder' : '选择目录';
+  String get settingTransferInboxReset => _isEn ? 'Reset' : '恢复默认';
+  String get settingTransferInboxUnsupported =>
+      _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
   String get transferCarrierDirect => _isEn ? 'Direct TCP' : '直连 TCP';
   String get transferCarrierSignaling => _isEn ? 'Signaling chunks' : '信令分片';
   String transferStartedCount(int count) =>
