@@ -1143,6 +1143,12 @@ ConvertInfo g_convert_info;
 // 放全局是因为诊断探测表是自由函数、读不到成员；只用一个原子布尔。
 std::atomic<bool> g_self_output_muted{false};
 
+// 回放侧观测：渲染线程是否在跑、最近一次抽取后环形缓冲里还剩多少字节、
+// 累计「抽空到补静音」的次数。欠载次数是判断断续来源最直接的证据。
+std::atomic<bool> g_render_started{false};
+std::atomic<long long> g_render_buffered{0};
+std::atomic<long long> g_render_underruns{0};
+
 void RecordConvert(bool capture, int src_rate, int src_channels, int dst_rate,
                    int dst_channels, bool src_float, bool dst_float) {
   ConvertSnapshot snapshot;
@@ -1256,11 +1262,24 @@ flutter::EncodableList BuildDiagnosticProbes() {
         "外接屏未响应亮度 VCP 0x10（显示器 DDC/CI 未开启或不支持）"));
   }
 
+  // 回放渲染线程状态：是否在跑、缓冲水位、累计欠载次数。
+  // 「有声音但断续」时先看这里：欠载次数为 0 说明数据够用，问题在音源侧。
+  {
+    const bool started = g_render_started.load();
+    probes.push_back(ProbeEntry("audio.renderer", "WASAPI", "IAudioRenderClient",
+        started ? "ok" : "empty",
+        flutter::EncodableValue(std::string(started ? "渲染线程运行中" : "未启动")),
+        started ? ("缓冲 " + std::to_string(g_render_buffered.load()) + "B / 欠载 " +
+                   std::to_string(g_render_underruns.load()) + " 次")
+                : "本次未回放对端音频"));
+  }
+
   // 推流期间本机输出是否被静音：为 true 时本机不出声，声音只在对端。
   probes.push_back(ProbeEntry("audio.selfMute", "IAudioEndpointVolume", "SetMute",
       g_self_output_muted.load() ? "ok" : "empty",
-      flutter::EncodableValue(g_self_output_muted.load() ? "已静音本机输出（推流中）"
-                                                        : "未静音"),
+      flutter::EncodableValue(std::string(g_self_output_muted.load()
+                                              ? "已静音本机输出（推流中）"
+                                              : "未静音")),
       g_self_output_muted.load() ? "" : "当前无上行采集，本机输出正常发声"));
 
   // 双向音频转换参数：采集侧「端点格式 → 协商规格」、回放侧反之。
@@ -1488,6 +1507,7 @@ int ReadEncodableInt(const flutter::EncodableMap& map, const char* key) {
 }  // namespace
 
 bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
+  std::lock_guard<std::mutex> init_lock(render_init_mutex_);
   if (audio_ready_) return true;
 
   IMMDeviceEnumerator* enumerator = nullptr;
@@ -1549,12 +1569,73 @@ bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
     return false;
   }
 
+  // 共享模式渲染流必须显式 Start：只 GetBuffer 不 Start 会一直 AUDCLNT_E_NOT_STARTED，
+  // 表现就是「会话激活了但一点声音都没有」。
+  hr = client->Start();
+  if (FAILED(hr)) {
+    render->Release();
+    CoTaskMemFree(format);
+    client->Release();
+    enumerator->Release();
+    message = "启动渲染数据流失败";
+    return false;
+  }
+
   audio_client_ = client;
   audio_render_ = render;
   audio_format_ = format;
   audio_ready_ = true;
   enumerator->Release();
+
+  // 环形缓冲按 1 秒端点字节量分配：够吸收网络突发，又不会把延迟拖长。
+  const size_t capacity =
+      format->nAvgBytesPerSec > 0 ? static_cast<size_t>(format->nAvgBytesPerSec)
+                                 : static_cast<size_t>(48000 * 8);
+  {
+    std::lock_guard<std::mutex> ring_lock(render_ring_mutex_);
+    render_ring_.Reset(capacity);
+  }
+  render_running_ = true;
+  g_render_started = true;
+  render_thread_ = std::thread([this] { RenderLoop(); });
   return true;
+}
+
+void MeshPlatformHandler::RenderLoop() {
+  while (render_running_) {
+    UINT32 padding = 0;
+    if (FAILED(audio_client_->GetCurrentPadding(&padding))) break;
+    UINT32 buffer_frames = 0;
+    if (FAILED(audio_client_->GetBufferSize(&buffer_frames))) break;
+
+    const UINT32 available = buffer_frames > padding ? buffer_frames - padding : 0;
+    if (available == 0) {
+      // 引擎缓冲还满，稍等；4ms 足够跟上默认 10ms 周期，又不烧 CPU。
+      Sleep(4);
+      continue;
+    }
+
+    BYTE* buffer = nullptr;
+    if (FAILED(audio_render_->GetBuffer(available, &buffer))) break;
+
+    const size_t frame_bytes =
+        audio_format_ != nullptr ? static_cast<size_t>(audio_format_->nBlockAlign) : 0;
+    const size_t want = frame_bytes > 0 ? static_cast<size_t>(available) * frame_bytes : 0;
+    size_t got = 0;
+    if (want > 0) {
+      std::lock_guard<std::mutex> ring_lock(render_ring_mutex_);
+      got = render_ring_.Read(buffer, want);
+      g_render_buffered = static_cast<long long>(render_ring_.Available());
+      // 缺的部分补静音：宁可有极短静音，也不要让引擎欠载报错或重复旧帧。
+      if (got < want) std::memset(buffer + got, 0, want - got);
+    }
+    audio_render_->ReleaseBuffer(available, 0);
+    if (got == 0) {
+      // 整段补静音：记一次欠载（网络慢 / 抖动 / 采集端卡都会走到这里）。
+      ++g_render_underruns;
+      Sleep(3);
+    }
+  }
 }
 
 bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
@@ -1618,19 +1699,27 @@ bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
     return true;
   }
 
-  BYTE* buffer = nullptr;
-  HRESULT hr = audio_render_->GetBuffer(frames, &buffer);
-  if (FAILED(hr)) {
-    message = "取渲染缓冲失败";
-    return false;
+  // 只入队不直接写引擎：写引擎交给渲染线程按节奏抽，避免两包之间被抽干。
+  {
+    std::lock_guard<std::mutex> ring_lock(render_ring_mutex_);
+    render_ring_.Write(converted.data(),
+                       static_cast<size_t>(frames) * frame_bytes);
   }
-  std::memcpy(buffer, converted.data(),
-              static_cast<size_t>(frames) * frame_bytes);
-  audio_render_->ReleaseBuffer(frames, 0);
   return true;
 }
 
 void MeshPlatformHandler::ReleaseAudioRenderer() {
+  // 先停渲染线程并 join，再释放引擎对象：线程里用到 audio_client_ / audio_render_，
+  // 顺序反了就是 use-after-free。线程只碰环形缓冲锁，不会与 audio_mutex_ 互锁。
+  render_running_ = false;
+  g_render_started = false;
+  if (render_thread_.joinable()) render_thread_.join();
+  g_render_buffered = 0;
+  {
+    std::lock_guard<std::mutex> ring_lock(render_ring_mutex_);
+    render_ring_.Clear();
+  }
+
   std::lock_guard<std::mutex> lock(audio_mutex_);
   if (audio_render_ != nullptr) {
     audio_render_->Release();

@@ -40,7 +40,9 @@ jobs:
 
       # 音频格式转换（位深 / 声道 / 重采样）是桌面侧车最容易出错又最难在
       # Windows 之外验证的一段，这里用 g++ 直接编译可移植头文件跑算法测试。
-      - name: 原生音频转换算法测试（C++）
+      - name: 原生音频算法测试（C++：格式转换 + 回放环形缓冲）
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -o /tmp/audio_format_convert_test             tools/native/audio_format_convert_test.cpp
           /tmp/audio_format_convert_test
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/audio_pcm_ring_test             tools/native/audio_pcm_ring_test.cpp
+          /tmp/audio_pcm_ring_test

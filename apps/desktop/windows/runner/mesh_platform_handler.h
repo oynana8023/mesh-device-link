@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "audio_format_convert.h"
+#include "audio_pcm_ring.h"
 
 /// 音频转换状态沿用可移植实现，桌面侧车与 CI 算法测试共用同一份代码。
 using AudioConvertState = mesh_audio::AudioConvertState;
@@ -65,6 +66,19 @@ class MeshPlatformHandler {
   WAVEFORMATEX* capture_format_ = nullptr;
   /// 采集转换状态：输入为端点混音格式，输出为会话协商规格（PCM16）。
   AudioConvertState capture_convert_;
+
+  // 渲染恒定速率线程：网络线程只往环形缓冲里塞，渲染线程按引擎剩余空间匀速抽，
+  // 抽空处补静音。没有这一层，一包一写会在两包之间把缓冲抽干（断续 / 爆音）。
+  /// 渲染端点初始化互斥：peripheralStart 预热与首帧写入可能并发，避免重复
+  /// Initialize 同一个 client（外层层级固定为 audio_mutex_ → render_init_mutex_）。
+  std::mutex render_init_mutex_;
+  std::mutex render_ring_mutex_;
+  mesh_audio::PcmRing render_ring_;
+  std::thread render_thread_;
+  std::atomic<bool> render_running_{false};
+
+  /// 渲染线程主循环：按 padding 抽数据，空则补静音；引擎失效即退出。
+  void RenderLoop();
 
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
