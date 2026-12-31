@@ -5,15 +5,21 @@ class FolderSendEntry {
   const FolderSendEntry({
     required this.localPath,
     required this.remoteName,
+    this.relativePath = '',
     required this.sizeBytes,
   });
 
   final String localPath;
 
-  /// 对端收到的文件名。目录结构被拍平成 `根目录_相对路径`，因为接收端只按
-  /// 「最后一段文件名」落进自己的收件箱，不替对端创建目录（见
-  /// [sanitizeIncomingName] 的注释：对端给的名字不允许决定落在哪）。
+  /// 相对目录 + 文件名（`photos/2024/b.jpg`）：新版本对端据此把文件放进
+  /// 收件箱下的同名子目录，旧版本对端忽略它。
+
+  /// 兼容旧对端的拍平文件名（`photos_2024_b.jpg`）：老版本接收端只认这一个字段，
+  /// 拍平能保证不同子目录的同名文件不互相覆盖。
   final String remoteName;
+
+  /// 保留层级的相对路径；空串表示与 [remoteName] 行为一致（平铺）。
+  final String relativePath;
 
   final int sizeBytes;
 }
@@ -104,6 +110,7 @@ class FolderSendPlan {
       entries.add(FolderSendEntry(
         localPath: entity.path,
         remoteName: _flattenedName(rootName, rel),
+        relativePath: '$rootName/${rel.replaceAll('\\', '/')}',
         sizeBytes: size,
       ));
       total += size;

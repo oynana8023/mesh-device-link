@@ -2640,3 +2640,32 @@ iOS / macOS 端。
 
 **仍欠**：Android 「打开所在文件夹」——需要 DocumentsContract 建树 URI，等接收目录
 支持 SAF 后一起做；macOS/Linux 端 `openPath`。
+
+### 96. 文件夹发送保留目录层级：`relPath` 字段 + 收件箱内建子目录
+
+**问题**：第 94 段把目录拍平成 `photos_2024_b.jpg`，不丢文件但丢结构；用户收到
+一堆带前缀的文件，还得自己重排。
+
+**做法**：
+- 协议层加可选字段 `relPath`（`fileProbe` 与 `fileChunk` 都带），值形如
+  `photos/2024/b.jpg`。**`name` 仍然发拍平名**——旧版本对端忽略 `relPath`，
+  靠拍平名也不会互相覆盖；新版本优先按 `relPath` 落盘。这样升级是单向兼容的。
+- `InboundFileSink` 增 `relativePath`：逐段清洗（`..`、空段、含 `:` 的盘符 / ADS
+  全丢）、限深 4 层目录 + 文件名，实际落点 = 收件箱根 + `safeDirs` + `safeName`；
+  `safeName` 取相对路径最后一段，于是得到「收件箱/photos/2024/b.jpg」，而不是
+  把拍平长名再塞进子目录。相对路径为空时行为与旧版完全一致（平铺）。
+- `prepare()` 改成在 `targetDirectory` 上建目录（含子目录），`.part` 与续传逻辑
+  不变：仍然按 `finalPath + ".part"` 找半截文件。
+- 仓库两侧都接线：发送侧 `sendFileToPeer(..., remoteRelPath:)` 把 `relPath` 放进
+  probe 与分片；接收侧 `handleFileProbe` / `handleInboundFileChunk` 解析它，
+  `_InboundFileClaim` 记住它，TCP 直连受理时用同一份落盘计划。
+- 文件页发送目录时同时给 `remoteName`（拍平名）与 `relativePath`（保留层级），
+  两个字段各服务新旧对端。
+
+**测试**：`relative_path_sink_test.dart` 7 条（子目录落盘与 `safeName` 取末段、路径
+穿越段丢弃、`C:\...` 盘符削成相对段、限深 4 层保留文件名、空相对路径回落平铺、
+仓库入站保留层级并写进任务 `remotePath`、probe 帧带 `relPath` 且不传时不含该键）。
+全部 359 条 ds_app 测试与七处 analyze 仍为绿。
+
+**仍欠**：`relPath` 里目录名重名时的合并策略（目前直接复用同名目录，符合直觉）；
+Android SAF 接收目录（`content://`）下的子目录创建。

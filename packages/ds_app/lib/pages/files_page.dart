@@ -23,8 +23,8 @@ class FilesPage extends StatelessWidget {
 
   /// 带自定义文件名的发送实现：目录发送要用它把 `根目录_相对路径` 传给对端。
   /// 与 [sendFile] 分开是给测试留的接缝——原有单文件测试的回调不用改签名。
-  final Future<FileTransferTask?> Function(
-      String peerId, String localPath, String remoteName)? sendNamed;
+  final Future<FileTransferTask?> Function(String peerId, String localPath,
+      String remoteName, String relativePath)? sendNamed;
 
   /// 目录扫描实现：默认真实递归 [FolderSendPlan.build]。抽出来是因为 widget
   /// 测试跑在 fake-async 下，真实磁盘 I/O 的完成回调不会被 pump 推出去，会挂死。
@@ -112,11 +112,13 @@ class FilesPage extends StatelessWidget {
     }
 
     final named = sendNamed ??
-        (String peerId, String path, String remoteName) =>
-            repository.sendFileToPeer(peerId, path, remoteName: remoteName);
+        (String peerId, String path, String remoteName, String relativePath) =>
+            repository.sendFileToPeer(peerId, path,
+                remoteName: remoteName, remoteRelPath: relativePath);
     var started = 0;
     for (final entry in plan.entries) {
-      final task = await named(peerId, entry.localPath, entry.remoteName);
+      final task = await named(
+          peerId, entry.localPath, entry.remoteName, entry.relativePath);
       if (task != null) started += 1;
       if (!context.mounted) return;
     }

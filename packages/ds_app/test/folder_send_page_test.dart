@@ -87,20 +87,23 @@ void main() {
         FolderSendEntry(
           localPath: '${tempRoot.path}/photos/a.jpg',
           remoteName: 'photos_a.jpg',
+          relativePath: 'photos/a.jpg',
           sizeBytes: 3,
         ),
         FolderSendEntry(
           localPath: '${tempRoot.path}/photos/2024/b.jpg',
           remoteName: 'photos_2024_b.jpg',
+          relativePath: 'photos/2024/b.jpg',
           sizeBytes: 2,
         ),
       ],
       skippedCount: 0,
       totalBytes: 5,
     );
-    final captured = <(String, String)>[];
-    final sendNamed = (String peerId, String path, String remoteName) async {
-      captured.add((path, remoteName));
+    final captured = <(String, String, String)>[];
+    final sendNamed = (String peerId, String path, String remoteName,
+        String relativePath) async {
+      captured.add((path, remoteName, relativePath));
       return FileTransferTask(
         taskId: 'tx-$remoteName',
         name: remoteName,
@@ -129,6 +132,11 @@ void main() {
       captured.map((e) => e.$2).toSet(),
       {'photos_a.jpg', 'photos_2024_b.jpg'},
     );
+    // 新版本对端还会收到保留层级的相对路径，旧对端忽略这个字段。
+    expect(
+      captured.map((e) => e.$3).toSet(),
+      {'photos/a.jpg', 'photos/2024/b.jpg'},
+    );
     expect(find.textContaining('已开始发送（2 个文件）'), findsOneWidget);
   });
 
@@ -141,7 +149,7 @@ void main() {
     await tester.pumpWidget(_app(Scaffold(
       body: FilesPage(
         repository: repo,
-        sendNamed: (peerId, path, remoteName) async {
+        sendNamed: (peerId, path, remoteName, relativePath) async {
           calls += 1;
           return null;
         },
@@ -173,7 +181,7 @@ void main() {
     await tester.pumpWidget(_app(Scaffold(
       body: FilesPage(
         repository: repo,
-        sendNamed: (peerId, path, remoteName) async {
+        sendNamed: (peerId, path, remoteName, relativePath) async {
           calls += 1;
           return null;
         },
@@ -194,7 +202,8 @@ void main() {
     await tester.pumpWidget(_app(Scaffold(
       body: FilesPage(
         repository: repo,
-        sendNamed: (peerId, path, remoteName) async => FileTransferTask(
+        sendNamed: (peerId, path, remoteName, relativePath) async =>
+            FileTransferTask(
           taskId: remoteName,
           name: remoteName,
           remotePath: path,
@@ -209,6 +218,7 @@ void main() {
             FolderSendEntry(
               localPath: '/tmp/big/a.bin',
               remoteName: 'big_a.bin',
+              relativePath: 'big/a.bin',
               sizeBytes: 1,
             ),
           ],
@@ -235,7 +245,7 @@ void main() {
     await tester.pumpWidget(_app(Scaffold(
       body: FilesPage(
         repository: repo,
-        sendNamed: (peerId, path, remoteName) async {
+        sendNamed: (peerId, path, remoteName, relativePath) async {
           calls += 1;
           return null;
         },

@@ -24,6 +24,43 @@ String sanitizeIncomingName(String raw) {
   return out.isEmpty ? 'received.bin' : out;
 }
 
+/// 把对端给的相关路径切成安全的目录链。
+///
+/// 对端可能塞 `..`、绝对路径、盘符、控制字符：逐段清洗、丢掉危险段、限制层数，
+/// 保证最终只会在收件箱内部建目录，越不出去。
+List<String> _safeDirSegments(String relativePath) {
+  if (relativePath.isEmpty) return const [];
+  final raw = relativePath.replaceAll('\\', '/');
+  final out = <String>[];
+  for (final segment in raw.split('/')) {
+    final trimmed = segment.trim();
+    // sanitizeIncomingName 会把空段变成 received.bin；空段与 . / .. 都直接丢。
+    if (trimmed.isEmpty || trimmed == '.' || trimmed == '..') continue;
+    if (trimmed.contains(':')) continue; // 盘符 / ADS 流：不收
+    final cleaned = sanitizeIncomingName(trimmed);
+    if (cleaned == 'received.bin' && trimmed != 'received.bin') continue;
+    out.add(cleaned);
+  }
+  // 限深：最多 4 层目录 + 1 个文件名，中间多余的段丢掉（保留最后一段当文件名）。
+  if (out.length > 5) {
+    return [...out.take(4), out.last];
+  }
+  return out;
+}
+
+/// 相对路径里的目录部分（去掉最后一段文件名）。
+List<String> _dirSegmentsOf(String relativePath) {
+  final segments = _safeDirSegments(relativePath);
+  if (segments.length <= 1) return const [];
+  return segments.sublist(0, segments.length - 1);
+}
+
+String _fileNameOf(String name, String relativePath) {
+  final segments = _safeDirSegments(relativePath);
+  if (segments.isEmpty) return sanitizeIncomingName(name);
+  return segments.last;
+}
+
 /// 入站文件的落盘代理：先写 `.part`，收齐后改名成正式文件。
 ///
 /// 为什么必须两段式：中途失败时，用户目录里不该出现一个「看起来完整、其实
@@ -34,17 +71,23 @@ class InboundFileSink {
     required this.name,
     required this.directory,
     this.expectedTotalSize,
-  }) : safeName = sanitizeIncomingName(name);
+    String relativePath = '',
+  })  : safeDirs = _dirSegmentsOf(relativePath),
+        safeName = _fileNameOf(name, relativePath);
 
   final String taskId;
 
   /// 对端声明的原始文件名（仅用于展示）。
   final String name;
 
-  /// 清洗后的落盘文件名。
+  /// 清洗后的落盘文件名。带 [safeDirs] 时取相对路径的最后一段，这样就得到
+  /// 「收件箱/目录/文件」，而不是「收件箱/目录_文件」这种拍平名。
   final String safeName;
 
-  /// 收件目录；调用方负责创建。
+  /// 收件目录下的子目录链（相对、已清洗、已限深）；空表示直接落收件箱。
+  final List<String> safeDirs;
+
+  /// 收件目录根；调用方负责创建，实际落盘位置见 [targetDirectory]。
   final Directory directory;
 
   final int? expectedTotalSize;
@@ -54,8 +97,17 @@ class InboundFileSink {
   bool _closed = false;
   int _written = 0;
 
+  /// 实际落盘目录：收件箱根 + 相对子目录。
+  Directory get targetDirectory => safeDirs.isEmpty
+      ? directory
+      : Directory([
+          directory.path,
+          ...safeDirs,
+        ].join(Platform.pathSeparator));
+
   /// 正式文件路径。
-  String get finalPath => '${directory.path}${Platform.pathSeparator}$safeName';
+  String get finalPath =>
+      '${targetDirectory.path}${Platform.pathSeparator}$safeName';
 
   /// 临时文件路径。
   String get partPath => '$finalPath.part';
@@ -71,7 +123,7 @@ class InboundFileSink {
   /// 返回续传起点（没有旧 `.part` 时返回 0）。仅当旧文件不比预期总长大时
   /// 才续传，否则按脏数据删掉重来。
   Future<int> prepare({int? totalSize}) async {
-    await directory.create(recursive: true);
+    await targetDirectory.create(recursive: true);
     final part = File(partPath);
     if (!await part.exists()) return 0;
     final length = await part.length();

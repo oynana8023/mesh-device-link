@@ -1601,6 +1601,7 @@ class MeshRepository extends ChangeNotifier {
     String peerId,
     String localPath, {
     String? remoteName,
+    String? remoteRelPath,
   }) async {
     final channel = _channel;
     if (channel == null) return null;
@@ -1624,7 +1625,10 @@ class MeshRepository extends ChangeNotifier {
     );
     upsertTransfer(task);
 
-    final probe = await _probeResumeOffset(peerId, taskId, name, total);
+    final relPath =
+        (remoteRelPath == null || remoteRelPath.isEmpty) ? null : remoteRelPath;
+    final probe =
+        await _probeResumeOffset(peerId, taskId, name, total, relPath: relPath);
     final startOffset = probe.offset;
     if (startOffset >= total && total > 0) {
       // 对端其实已经收全了（只是没改名）：直接标记完成，不必再发一遍。
@@ -1681,6 +1685,7 @@ class MeshRepository extends ChangeNotifier {
             'taskId': taskId,
             'name': name,
             'totalBytes': total,
+            if (relPath != null) 'relPath': relPath,
             'data': base64Encode(frame),
           });
         },
@@ -1734,7 +1739,12 @@ class MeshRepository extends ChangeNotifier {
   /// 断点续传真正落地的地方——重发 / 断线后接着来，都靠这一步拿到真实偏移。
   /// 对端不回（旧版本、通道忙）就按 0 处理，超时不会把发送卡死。
   Future<_ProbeReply> _probeResumeOffset(
-      String peerId, String taskId, String name, int total) async {
+    String peerId,
+    String taskId,
+    String name,
+    int total, {
+    String? relPath,
+  }) async {
     final channel = _channel;
     if (channel == null) return const _ProbeReply(0, null);
     final completer = Completer<_ProbeReply>();
@@ -1744,6 +1754,7 @@ class MeshRepository extends ChangeNotifier {
         'taskId': taskId,
         'name': name,
         'totalBytes': total,
+        if (relPath != null) 'relPath': relPath,
       });
     } catch (_) {
       _resumeWaiters.remove(taskId);
@@ -1794,8 +1805,10 @@ class MeshRepository extends ChangeNotifier {
     final channel = _channel;
     final taskId = payload['taskId'];
     if (channel == null || taskId is! String || taskId.isEmpty) return;
-    final name =
+    final rawName =
         payload['name'] is String ? payload['name'] as String : 'received.bin';
+    final relPath =
+        payload['relPath'] is String ? payload['relPath'] as String : '';
     final total = payload['totalBytes'] is num
         ? (payload['totalBytes'] as num).toInt()
         : null;
@@ -1803,9 +1816,10 @@ class MeshRepository extends ChangeNotifier {
     await transferInbox.create(recursive: true);
     final sink = InboundFileSink(
       taskId: taskId,
-      name: name,
+      name: rawName,
       directory: transferInbox,
       expectedTotalSize: total,
+      relativePath: relPath,
     );
     final resume = await sink.prepare(totalSize: total);
     if (total != null && total > 0 && resume >= total) {
@@ -1826,6 +1840,7 @@ class MeshRepository extends ChangeNotifier {
     _fileClaims[taskId] = _InboundFileClaim(
       peerId: from,
       name: sink.safeName,
+      relativePath: relPath,
       totalBytes: total,
       expiresAt: DateTime.now().add(_fileClaimTtl),
     );
@@ -1902,6 +1917,7 @@ class MeshRepository extends ChangeNotifier {
           }
           await _ingestChunkFrame(claim.peerId, frame,
               name: claim.name,
+              relativePath: claim.relativePath,
               total: claim.totalBytes,
               carrier: TransferCarrier.directTcp);
         }).catchError((Object _) {
@@ -1941,8 +1957,8 @@ class MeshRepository extends ChangeNotifier {
   /// 入站分片：校验 fileCopy 权限后按偏移落盘，收齐改名。
   ///
   /// 与发送端对称：分片自带偏移/总长/CRC，因此断线重连后从 `.part` 长度续传
-  /// 也能接上。文件名由 [sanitizeIncomingName] 清洗，目录由本机收件箱决定，
-  /// 对端无法指定落盘位置。
+  /// 也能接上。文件名由 [sanitizeIncomingName] 逐段清洗，子目录也被限制在收件箱
+  /// 内部（`..` / 绝对路径 / 盘符全部丢弃、限深 4 层），对端无法写到收件箱之外。
   Future<void> handleInboundFileChunk(
       String from, Map<String, dynamic> payload) async {
     if (!_requireViewPermission(
@@ -1968,12 +1984,16 @@ class MeshRepository extends ChangeNotifier {
     final total = payload['totalBytes'] is num
         ? (payload['totalBytes'] as num).toInt()
         : null;
-    await _ingestChunkFrame(from, frame, name: name, total: total);
+    final relPath =
+        payload['relPath'] is String ? payload['relPath'] as String : '';
+    await _ingestChunkFrame(from, frame,
+        name: name, relativePath: relPath, total: total);
   }
 
   /// 分片落盘的核心：信令 base64 与 TCP 直发两条路共用，避免两套校验逻辑走偏。
   Future<void> _ingestChunkFrame(String from, Uint8List frame,
       {required String name,
+      String relativePath = '',
       int? total,
       TransferCarrier carrier = TransferCarrier.signaling}) async {
     final chunk = decodeFileChunk(frame);
@@ -1988,6 +2008,7 @@ class MeshRepository extends ChangeNotifier {
         name: name,
         directory: transferInbox,
         expectedTotalSize: total,
+        relativePath: relativePath,
       );
       // 目录里已有同名 `.part`：接上它的长度，别从头覆盖已收到的半截数据。
       final existingPart = await fresh.prepare(totalSize: total);
@@ -4391,12 +4412,16 @@ class _InboundFileClaim {
   const _InboundFileClaim({
     required this.peerId,
     required this.name,
+    this.relativePath = '',
     required this.totalBytes,
     required this.expiresAt,
   });
 
   final String peerId;
   final String name;
+
+  /// 发送端声明的相对目录（`photos/2024/b.jpg`）；空表示平铺进收件箱。
+  final String relativePath;
   final int? totalBytes;
   final DateTime expiresAt;
 }
