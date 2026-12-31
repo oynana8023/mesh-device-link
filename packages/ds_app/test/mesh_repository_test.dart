@@ -2936,6 +2936,51 @@ void main() {
     repo.dispose();
   });
 
+  test('采集方也留最新帧：本机能预览自己推出去的画面', () async {
+    // 摄像头 / 投屏上行时，采集端卡片也要看到画面，否则只能靠对端反馈判断
+    // 到底采没采到；这里用同一份最新帧存储，帧仍照常进通道。
+    const channelName = 'devicemesh/bridge-source-preview';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final nativeCalls = <String>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      nativeCalls.add(call.method);
+      return const StandardMethodCodec()
+          .encodeSuccessEnvelope({'success': true, 'message': 'ok'});
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.camera,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+      peerId: 'p1',
+    );
+    final cam = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.camera, cam);
+
+    final frame = Uint8List.fromList([1, 2, 3, 4]);
+    repo.handleNativeVideoFrame(frame);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cam.sentCount, 1);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.camera), frame);
+    // 上行采集仍走原生启动方法，不走原生渲染。
+    expect(nativeCalls, contains('startCameraCapture'));
+    expect(nativeCalls, isNot(contains('renderVideoFrame')));
+    repo.dispose();
+  });
+
   test('视频 sink 帧留在 Dart 侧供预览，不再下发给原生渲染', () async {
     // MJPEG 是完整帧，Dart 用 Image.memory 直接解码；原生 renderVideoFrame
     // 仍返回 unsupported，下发只会白跑一趟，所以这条路必须不走原生。

@@ -2911,8 +2911,12 @@ class MeshRepository extends ChangeNotifier {
 
   /// 原生视频采集帧入口：送入本机作为采集方（source）的视频会话通道。
   /// 未挂载通道或无对应会话时静默丢弃，不伪造媒体管线。
+  ///
+  /// 同时把这一帧记成「本机正在推的画面」，让采集方卡片也能预览自己推出去的
+  /// 内容——否则用户没法确认摄像头 / 投屏到底采到了什么，只能靠对端反馈。
   void handleNativeVideoFrame(Uint8List frame) {
     if (frame.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     for (final entry in _peripheralControllers.entries) {
       final session = entry.value.session;
       if (session.direction != PeripheralStreamDirection.source) continue;
@@ -2929,10 +2933,18 @@ class MeshRepository extends ChangeNotifier {
         unawaited(channel.send(frame).catchError((_) => null));
         _recordStreamFrame(entry.key, frame.length);
       }
+      // 本机自预览：与原位帧共用同一份存储与过期阈值，重绘照样按 10fps 限流。
+      _latestVideoFrames[entry.key] = frame;
+      final lastAt = _lastVideoNotifyAt[entry.key] ?? 0;
+      if (nowMs - lastAt >= _videoNotifyMinIntervalMs) {
+        _lastVideoNotifyAt[entry.key] = nowMs;
+        _notify();
+      }
     }
   }
 
-  /// 视频 sink 会话的最新一帧（MJPEG / 裸帧字节）；无帧或非视频会话返回 null。
+  /// 视频会话的最新一帧（MJPEG 字节）：sink 是对端推来的画面，source 是本机
+  /// 正在推的画面（自预览）。无帧或非视频会话返回 null。
   ///
   /// UI 用 `Image.memory` 直接显示；超过 [videoFrameStaleMs] 未更新的旧帧也返回
   /// null，避免会话卡死后画面停在最后一帧让人误以为还在推。

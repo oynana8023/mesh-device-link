@@ -1798,3 +1798,24 @@ stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
 
 **边界**：`radio`（收音机）在两端都没有实现，仍如实 unsupported；声明角色不等于真机已验证，
 仍需按下述清单做真机核对（`docs/21` 第 11 节 V 系列 + `docs/23`）。
+
+### 64. 采集方也能看见自己推的画面（自预览）
+
+**缺口**：`handleNativeVideoFrame` 只把采集帧往通道里塞，本机不留副本。于是摄像头 /
+投屏的「采集方」卡片永远没有画面——用户无法判断到底是没采到、采到了但没推出去、还是
+对端没收到，只能靠对面反馈猜。
+
+**落地**：
+- `handleNativeVideoFrame` 在为每个 source 会话发送帧的同时，把这一帧写进
+  `_latestVideoFrames[key]`，并按 `_videoNotifyMinIntervalMs`（100ms）限流 `_notify()`；
+  与 sink 侧共用同一份存储与 `videoFrameStaleMs`（3 秒）过期阈值，卡死时同样会自动
+  停止显示，不会假装还在推。
+- `latestVideoFrameOf` 的口径改为「视频会话最新一帧」：sink 是对端推来的，source 是
+  本机正在推的，两侧 UI 复用同一个取帧入口，不用分叉。
+
+**测试**：`ds_app` **275** 全绿（新增「采集方自预览：帧仍进通道 + 可取到最新帧 + 仍走
+`startCameraCapture` 不走 `renderVideoFrame`」用例，含 mock 端 StandardMethodCodec
+成功信封的正确构造）。
+
+**边界**：自预览只是把同一份 JPEG 再解码一次显示，不额外增加编码开销；但 UI 上同时
+显示两路 1080p 预览时会各占一份解码内存，低端机上会有掉帧。
