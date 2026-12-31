@@ -498,6 +498,10 @@ class MeshRepository extends ChangeNotifier {
   /// 出站 TCP 直连链路：取消时直接断链，让阻塞中的写立刻失败，不必等当前帧。
   final Map<String, FileTcpLink> _outboundLinks = <String, FileTcpLink>{};
 
+  /// 对端叫停的原因：`writeFailed` 表示它那边写不进去（磁盘满 / 权限），
+  /// 这种情况要在本机报失败而不是「已取消」——用户需要知道该去清空间。
+  final Map<String, String> _peerCancelReason = <String, String>{};
+
   /// 请求取消一条传输任务（上传 / 下载都支持）。
   ///
   /// 已经结束的任务返回 false（没什么可取消的）。上传方向：在下一个分片边界
@@ -558,6 +562,10 @@ class MeshRepository extends ChangeNotifier {
     }
     final taskId = asStringOrNull(payload['taskId']);
     if (taskId == null || taskId.isEmpty) return;
+    final reason = asStringOrNull(payload['reason']);
+    if (reason != null && reason.isNotEmpty) {
+      _peerCancelReason[taskId] = reason;
+    }
     _cancelRequested.add(taskId);
   }
 
@@ -1845,21 +1853,28 @@ class MeshRepository extends ChangeNotifier {
         await tcp.close();
         final acked =
             sent >= total ? await _awaitFileAck(taskId, total) : false;
+        final peerFailed = _peerCancelReason[taskId] == 'writeFailed';
         task = task.copyWith(
           transferredBytes: sent,
           status: sent < total
-              ? TransferStatus.canceled
+              ? (peerFailed ? TransferStatus.failed : TransferStatus.canceled)
               : (acked ? TransferStatus.done : TransferStatus.failed),
-          error: sent >= total && !acked ? '对端未确认收齐，可重发续传' : null,
+          error: sent < total && peerFailed
+              ? '对端写入失败（磁盘满或权限不足），可重发续传'
+              : (sent >= total && !acked ? '对端未确认收齐，可重发续传' : null),
           finishedAt: DateTime.now().millisecondsSinceEpoch,
         );
         upsertTransfer(task);
         return task;
       }
       final canceledEarly = sent < total;
+      final peerFailed = _peerCancelReason[taskId] == 'writeFailed';
       task = task.copyWith(
         transferredBytes: sent,
-        status: canceledEarly ? TransferStatus.canceled : TransferStatus.done,
+        status: canceledEarly
+            ? (peerFailed ? TransferStatus.failed : TransferStatus.canceled)
+            : TransferStatus.done,
+        error: canceledEarly && peerFailed ? '对端写入失败（磁盘满或权限不足），可重发续传' : null,
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       );
       upsertTransfer(task);
@@ -2215,10 +2230,17 @@ class MeshRepository extends ChangeNotifier {
       result = await sink.accept(frame);
     } on FormatException {
       return;
-    } on StateError catch (error) {
-      // 写入偏移不连续：本次传输作废，明确报失败而不是留个坏文件。
+    } catch (error) {
+      // 偏移不连续（StateError）、磁盘满 / 无权限（FileSystemException）都在这：
+      // 本次传输作废，明确报失败而不是留个坏文件，也不让异常冒成未处理错误。
       _inboundFiles.remove(taskId);
-      await sink.abort();
+      // 后续分片别再重建会话，否则会在坏状态上反复重试。
+      _canceledInbound.add(taskId);
+      try {
+        await sink.abort();
+      } catch (_) {
+        // 句柄关不掉也不影响任务状态：.part 留着，重发时按它能续传。
+      }
       upsertTransfer(FileTransferTask(
         taskId: taskId,
         name: sink.safeName,
@@ -2229,6 +2251,14 @@ class MeshRepository extends ChangeNotifier {
         totalBytes: total ?? 0,
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       ));
+      // 告诉发送端别白发了：它收到 at 下一个分片边界就会停手。
+      final channel = _channel;
+      if (channel != null) {
+        await channel.sendTo(from, MeshMessageKind.fileCancel, {
+          'taskId': taskId,
+          'reason': 'writeFailed',
+        });
+      }
       return;
     }
 

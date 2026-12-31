@@ -2785,3 +2785,27 @@ canceled）。ds_app 372 条、ds_control 270 全绿。
 ds_app 390 条、ds_control 270 条全绿，七处 analyze 0 issue。
 
 **仍欠**：接收侧取消时若正卡在 `.part` 的磁盘写上，收尾要等那次写返回（秒级）。
+
+### 101. 接收端写不进去时如实报失败，并把「写不进去」告诉发送端
+
+**问题**：分片落盘只有一个 `on StateError`（偏移不连续）。磁盘写满、`.part` 被占、
+权限不足这类 `FileSystemException` 会**直接冒成未处理异步异常**——用户看不到任何
+任务状态变化，发送端还在一路白发，收件箱里只剩一个半截 `.part`。
+
+**做法**：
+- 落盘分支的 catch 从 `on StateError` 放宽到全捕获：偏移不连续、IO 失败都按
+  「本次传输作废」处理——关句柄（关不掉也不阻塞状态）、任务落 `failed` 并带
+  真实错误文案，**不再往上层抛未处理异常**。
+- 同一条任务不再重建会话：把 taskId 记进 `_canceledInbound`，后续分片直接丢弃，
+  免得在坏状态上反复重试、把磁盘问题放大成刷屏。
+- 回发 `fileCancel` 带 `reason: 'writeFailed'`：发送端在下一个分片边界收手，
+  并把**本机**任务落 `failed`（文案「对端写入失败（磁盘满或权限不足），可重发续传」）
+  而不是「已取消」——取消是用户意愿，写失败是要用户去清空间的故障，两者不能混。
+- 普通取消（无 `reason`）仍落 `canceled` 且不带错误文案。
+
+**测试**：`transfer_write_failure_test.dart` 3 条（把 `.part` 位置占成目录制造写失败：
+任务落 failed 且错误不为空、回发的帧带 `reason=writeFailed`、后续分片不重建会话、
+不抛异常；发送端收到 writeFailed 时落 failed 且文案含「对端写入失败」；无 reason 的
+取消仍落 canceled 且无错误文案）。ds_app 393 条全绿，七处 analyze 0 issue。
+
+**仍欠**：失败原因目前只有一句通用文案，没有区分 `ENOSPC` 与 `EACCES`。
