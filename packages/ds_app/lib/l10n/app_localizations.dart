@@ -256,6 +256,7 @@ class AppStringsDictionary {
       _isEn ? 'Sending started' : AppStrings.transferStarted;
   String get transferInboxHint =>
       _isEn ? 'Save to' : AppStrings.transferInboxHint;
+  String get transferRetry => _isEn ? 'Retry' : AppStrings.transferRetry;
   String get sectionClipboard =>
       _isEn ? 'Clipboard' : AppStrings.sectionClipboard;
   String get emptyClipboard =>

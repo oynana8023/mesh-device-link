@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ds_protocol/ds_protocol.dart'
+    show TransferDirection, TransferStatus;
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../l10n/app_localizations.dart';
@@ -28,7 +30,8 @@ class FilesPage extends StatelessWidget {
 
   /// 发送本机文件：没接文件选择器前，先用「填路径」这一条最小可用入口，
   /// 真正的收发链路走 [MeshRepository.sendFileToPeer]（分片 + CRC + 续传）。
-  Future<void> _sendLocalFile(BuildContext context) async {
+  Future<void> _sendLocalFile(BuildContext context,
+      {String initialPath = ''}) async {
     final strings = AppLocalizations.of(context).strings;
     final peerId = repository.selectedPeer?.device.deviceId;
     if (peerId == null) {
@@ -37,7 +40,7 @@ class FilesPage extends StatelessWidget {
       );
       return;
     }
-    final controller = TextEditingController();
+    final controller = TextEditingController(text: initialPath);
     final path = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -108,6 +111,23 @@ class FilesPage extends StatelessWidget {
               label: Text(strings.transferSendFile),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const Icon(Icons.folder_open, size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${strings.transferInboxHint}：${repository.transferInbox.path}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (transfers.isEmpty)
             EmptyHint(text: strings.emptyTransfer)
           else
@@ -152,6 +172,14 @@ class FilesPage extends StatelessWidget {
                           ],
                         ),
                       ),
+                      if (t.status == TransferStatus.failed &&
+                          t.direction == TransferDirection.upload &&
+                          t.remotePath.isNotEmpty)
+                        TextButton(
+                          onPressed: () => _sendLocalFile(context,
+                              initialPath: t.remotePath),
+                          child: Text(strings.transferRetry),
+                        ),
                       if (t.progress != null)
                         Text('${(t.progress! * 100).toStringAsFixed(0)}%',
                             style: Theme.of(context).textTheme.bodyMedium),

@@ -114,6 +114,7 @@ abstract final class AppStrings {
   static const transferSourceMissing = '这个路径下没有可发送的文件';
   static const transferStarted = '已开始发送';
   static const transferInboxHint = '接收目录';
+  static const transferRetry = '重发';
   static const emptyClipboard = '暂无剪贴板内容';
   static const clipboardSendLocal = '发送本机剪贴板';
   static const clipboardCopied = '已复制到本机剪贴板';

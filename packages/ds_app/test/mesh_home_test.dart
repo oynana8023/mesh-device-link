@@ -167,6 +167,37 @@ void main() {
     expect(find.text('连接中断'), findsOneWidget);
   });
 
+  testWidgets('文件页显示接收目录，失败的上行任务可重发', (tester) async {
+    final repo = buildRepo();
+    repo.configureTransferInbox('/tmp/mesh_inbox_test');
+    repo.upsertTransfer(const FileTransferTask(
+      taskId: 't2',
+      name: 'clip.mp4',
+      remotePath: '/sdcard/clip.mp4',
+      direction: TransferDirection.upload,
+      status: TransferStatus.failed,
+      transferredBytes: 1024,
+      totalBytes: 4096,
+      error: '对端离线',
+    ));
+    await pumpPage(tester, repo, FilesPage(repository: repo));
+
+    expect(find.textContaining('/tmp/mesh_inbox_test'), findsOneWidget);
+    expect(find.text('重发'), findsOneWidget);
+
+    // 收件方向的失败任务不给重发：重发只对「本机源文件」有意义。
+    repo.upsertTransfer(const FileTransferTask(
+      taskId: 't3',
+      name: 'incoming.bin',
+      remotePath: '/tmp/inbox/incoming.bin',
+      direction: TransferDirection.download,
+      status: TransferStatus.failed,
+      error: '校验失败',
+    ));
+    await pumpPage(tester, repo, FilesPage(repository: repo));
+    expect(find.text('重发'), findsOneWidget);
+  });
+
   testWidgets('告警页空态：无通知与告警时居中提示', (tester) async {
     final repo = buildRepo();
     await pumpPage(tester, repo, AlertsPage(repository: repo));
