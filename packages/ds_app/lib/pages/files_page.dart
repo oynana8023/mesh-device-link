@@ -45,18 +45,49 @@ class FilesPage extends StatelessWidget {
       );
       return;
     }
-    String? path;
+    List<String> paths;
     try {
-      path = await LocalFilePicker.pick();
+      paths = await LocalFilePicker.pickMany();
     } catch (_) {
       // 平台无实现端：退回手填路径。
       if (!context.mounted) return;
       await _sendLocalFile(context);
       return;
     }
-    if (path == null) return; // 用户取消，不打扰
+    if (paths.isEmpty) return; // 用户取消，不打扰
     if (!context.mounted) return;
-    await _sendPath(context, path);
+    await _sendPaths(context, paths);
+  }
+
+  /// 批量发送：选了几个就按顺序逐个发，全部走同一条分片 + CRC + 续传链路。
+  ///
+  /// 逐个串行而不是并发：同一条对端连接上并发发多份会让接收侧的分片装配互相
+  /// 抢偏移；串行也让进度条一项一项往前走，用户看得懂。
+  Future<void> _sendPaths(BuildContext context, List<String> paths) async {
+    if (paths.length == 1) {
+      await _sendPath(context, paths.single);
+      return;
+    }
+    final strings = AppLocalizations.of(context).strings;
+    final peerId = repository.selectedPeer?.device.deviceId;
+    if (peerId == null) return;
+    final send = sendFile ?? repository.sendFileToPeer;
+    var started = 0;
+    var missing = 0;
+    for (final path in paths) {
+      final task = await send(peerId, path);
+      if (task == null) {
+        missing += 1;
+      } else {
+        started += 1;
+      }
+      if (!context.mounted) return;
+    }
+    final message = missing == 0
+        ? strings.transferStartedCount(started)
+        : strings.transferStartedPartial(started, missing);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 真正发出：建任务、走分片 + CRC + 续传，并按结果提示。

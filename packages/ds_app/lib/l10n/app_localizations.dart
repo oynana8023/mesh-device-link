@@ -254,6 +254,11 @@ class AppStringsDictionary {
       _isEn ? 'No file to send at this path' : AppStrings.transferSourceMissing;
   String get transferStarted =>
       _isEn ? 'Sending started' : AppStrings.transferStarted;
+  String transferStartedCount(int count) =>
+      _isEn ? 'Sending $count files' : '已开始发送（$count 个文件）';
+  String transferStartedPartial(int started, int missing) => _isEn
+      ? 'Sending $started files, $missing could not be read'
+      : '已开始发送 $started 个，$missing 个读取失败';
   String get transferInboxHint =>
       _isEn ? 'Save to' : AppStrings.transferInboxHint;
   String get transferRetry => _isEn ? 'Retry' : AppStrings.transferRetry;

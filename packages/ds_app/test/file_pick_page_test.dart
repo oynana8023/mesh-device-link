@@ -102,6 +102,7 @@ void main() {
 
   tearDown(() async {
     LocalFilePicker.override = null;
+    LocalFilePicker.overrideMany = null;
     if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
   });
 
@@ -171,5 +172,60 @@ void main() {
 
     expect(picked, isFalse);
     expect(find.text('请先在设备页选中一台在线设备'), findsOneWidget);
+  });
+
+  testWidgets('多选两个文件：逐个发出去，提示带上文件数', (tester) async {
+    final a = File('${tempRoot.path}/a.txt');
+    final b = File('${tempRoot.path}/b.txt');
+    LocalFilePicker.overrideMany = () async => [a.path, b.path];
+    final captured = <String>[];
+
+    final repo = _repo(_StubChannel());
+    await _pumpFiles(tester, repo, sendFile: _fakeSend(captured));
+
+    await tester.tap(find.text('发送本机文件'));
+    await _settle(tester);
+
+    expect(captured, [a.path, b.path]);
+    expect(find.text('已开始发送（2 个文件）'), findsOneWidget);
+  });
+
+  testWidgets('多选里有的路径读不到：如实报几个失败', (tester) async {
+    final ok = File('${tempRoot.path}/ok.txt');
+    LocalFilePicker.overrideMany = () async => [ok.path, '/nope/missing.bin'];
+
+    final repo = _repo(_StubChannel());
+    await _pumpFiles(tester, repo, sendFile: (peerId, path) async {
+      if (path.contains('missing')) return null;
+      return FileTransferTask(
+        taskId: 'tx-\$path',
+        name: path.split(Platform.pathSeparator).last,
+        remotePath: path,
+        direction: TransferDirection.upload,
+        status: TransferStatus.queued,
+        totalBytes: 1,
+        transferredBytes: 0,
+      );
+    });
+
+    await tester.tap(find.text('发送本机文件'));
+    await _settle(tester);
+
+    expect(find.text('已开始发送 1 个，1 个读取失败'), findsOneWidget);
+  });
+
+  testWidgets('多选取消（空列表）：不发也不提示', (tester) async {
+    LocalFilePicker.overrideMany = () async => const <String>[];
+    final captured = <String>[];
+
+    final repo = _repo(_StubChannel());
+    await _pumpFiles(tester, repo, sendFile: _fakeSend(captured));
+
+    await tester.tap(find.text('发送本机文件'));
+    await _settle(tester);
+
+    expect(captured, isEmpty);
+    expect(repo.transfers, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
   });
 }
