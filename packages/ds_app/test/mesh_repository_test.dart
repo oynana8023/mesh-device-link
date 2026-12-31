@@ -2623,6 +2623,78 @@ void main() {
     repo.dispose();
   });
 
+  test('sink 收到对端视频后按链路状况下发画质指令', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    // 置信窗口压到 1：一次坏采样即可触发，测试不必等三秒。
+    repo.videoQualityGovernorFactory =
+        () => VideoQualityGovernor(confirmations: 1);
+    repo.upsertPeer(PeerSession(
+      device: _peer('p1'),
+      capability: const DeviceCapability(
+        supportedCommands: [DeviceCommand.videoQualitySet],
+      ),
+      status: ConnectionStatus.connected,
+    ));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final screen = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
+    await Future<void>.delayed(Duration.zero);
+
+    // 隔 400ms 才来一帧、序号还跳格：实测帧率极低 + 缺帧 → 调节器判定「坏」。
+    for (var seq = 0; seq < 4; seq++) {
+      screen.emit(Uint8List.fromList([seq, 1, 2]), seq: seq * 2);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+
+    final tune = control.sent.where((e) => e['command'] == 'videoQualitySet');
+
+    expect(tune, isNotEmpty, reason: '弱链路应下发画质指令');
+    expect(tune.first['quality'],
+        VideoQualityGovernor(confirmations: 1).plan.jpegQuality - 10);
+    expect(tune.first['maxFps'], 8);
+    // 本地记的档位与最后一条下发一致（持续坏链路会连续降档，这里如实对齐）。
+    final plan = repo.videoQualityOf('p1', PeripheralRole.extendedScreen);
+    expect(plan.jpegQuality, tune.last['quality']);
+    expect(plan.maxFps, tune.last['maxFps']);
+    repo.dispose();
+  });
+
+  test('对端未声明画质命令时不下发（省掉必然 unsupported 的往返）', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.videoQualityGovernorFactory =
+        () => VideoQualityGovernor(confirmations: 1);
+    repo.upsertPeer(PeerSession(
+      device: _peer('p1'),
+      capability: const DeviceCapability(supportedCommands: [
+        DeviceCommand.volumeSet,
+      ]),
+      status: ConnectionStatus.connected,
+    ));
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final screen = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
+    await Future<void>.delayed(Duration.zero);
+
+    for (var seq = 0; seq < 3; seq++) {
+      screen.emit(Uint8List.fromList([seq, 1, 2]), seq: seq);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    expect(
+        control.sent.where((e) => e['command'] == 'videoQualitySet'), isEmpty);
+    repo.dispose();
+  });
+
   test('原生采集帧只送本机采集方（source）会话，sink 会话不参与上行', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);

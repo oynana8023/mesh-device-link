@@ -18,6 +18,7 @@ const Set<DeviceCommand> mobileImplementedCommands = {
   DeviceCommand.mediaMuteToggle,
   DeviceCommand.peripheralStart,
   DeviceCommand.peripheralStop,
+  DeviceCommand.videoQualitySet,
   // 指针注入：经无障碍服务 dispatchGesture 实现 tap / swipe，
   // 服务未开启时命令如实回 denied（不声明为「不可用」，否则界面连开关都不给）。
   DeviceCommand.pointerMove,
@@ -48,6 +49,7 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.keyText,
   DeviceCommand.peripheralStart,
   DeviceCommand.peripheralStop,
+  DeviceCommand.videoQualitySet,
 };
 
 /// 高危 / 不可逆命令：未经专项审批与真机验收，默认禁止进入任一落地目录。

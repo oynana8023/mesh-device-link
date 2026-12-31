@@ -175,6 +175,7 @@ const Map<DeviceCommand, Permission> commandPermission = {
   DeviceCommand.pointerScroll: Permission.controlInput,
   DeviceCommand.pointerDrag: Permission.controlInput,
   DeviceCommand.keyText: Permission.controlInput,
+  DeviceCommand.videoQualitySet: Permission.controlPeripheral,
 };
 
 /// 一组已授予权限的集合，支持增删查与序列化。

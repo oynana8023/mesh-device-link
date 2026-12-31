@@ -38,6 +38,10 @@ bool StartDesktopCapture(const DesktopCaptureOptions& options,
 /// 停止采集并释放全部资源；重复调用安全。
 void StopDesktopCapture();
 
+/// 运行期热调画质：只改 JPEG 质量与最小帧间隔，不重启采集会话。
+/// 采集未在运行时仅记录目标值，供下次启动沿用；参数越界按钳位处理。
+void SetDesktopCaptureQuality(int jpeg_quality, int min_interval_ms);
+
 /// 是否正在采集。
 bool DesktopCaptureRunning();
 

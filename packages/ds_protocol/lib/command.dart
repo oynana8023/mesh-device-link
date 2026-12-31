@@ -101,4 +101,7 @@ enum DeviceCommand {
 
   /// 向对端输入一段文本（IME 安全，不走按键映射）
   keyText,
+
+  /// 调整对端采集画质（JPEG 质量 + 帧率上限），由接收端按链路情况自动下发
+  videoQualitySet,
 }

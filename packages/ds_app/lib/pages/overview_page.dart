@@ -418,6 +418,12 @@ List<Widget> _peripheralSection(
       pending: pending,
       state: session?.state,
       quality: quality,
+      // 视频 sink 才显示画质档位：那是接收端自己算出来、正在生效的旋钮。
+      tuningLabel: isVideo &&
+              session?.direction == PeripheralStreamDirection.sink &&
+              peerId != null
+          ? repository.videoQualityOf(peerId, role).label
+          : null,
       errorMessage: session?.errorMessage,
       previewAspect: previewAspect,
       // 视频会话已 active 但还没有首帧时给一行提示，别让用户对着空白猜。

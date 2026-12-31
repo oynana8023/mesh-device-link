@@ -245,6 +245,15 @@ class CommandDispatcher {
         if (!deltaOk(args['dx']) || !deltaOk(args['dy'])) {
           return '拖拽缺少位移 dx / dy';
         }
+      case DeviceCommand.videoQualitySet:
+        final quality = args['quality'];
+        final maxFps = args['maxFps'];
+        if (quality is! int || quality < 1 || quality > 100) {
+          return '画质 quality 需为 1–100 的整数';
+        }
+        if (maxFps is! int || maxFps < 1 || maxFps > 60) {
+          return '帧率上限 maxFps 需为 1–60 的整数';
+        }
       case DeviceCommand.keyText:
         final text = args['text'];
         if (text is! String || text.isEmpty) return '输入文本不能为空';

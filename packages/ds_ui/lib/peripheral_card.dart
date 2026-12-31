@@ -30,6 +30,9 @@ class PeripheralCard extends StatelessWidget {
   /// 最近一次链路质量采样；无采样为 null。
   final StreamQualityStats? quality;
 
+  /// 当前视频画质档位文案（如 `JPEG 50% · 8fps`）；非视频会话或未调节为 null。
+  final String? tuningLabel;
+
   /// 会话错误信息；无错误为 null。
   final String? errorMessage;
 
@@ -82,6 +85,7 @@ class PeripheralCard extends StatelessWidget {
     this.pending = false,
     this.state,
     this.quality,
+    this.tuningLabel,
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
@@ -228,6 +232,17 @@ class PeripheralCard extends StatelessWidget {
                   ? Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: qualityLine,
+                    )
+                  : const SizedBox.shrink(),
+              // 画质档位：让用户知道系统正在自动降 / 升，而不是画面莫名变糊。
+              tuningLabel != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        tuningLabel!,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: DSTheme.textSecondary),
+                      ),
                     )
                   : const SizedBox.shrink(),
               _fallbackLine(strings) != null

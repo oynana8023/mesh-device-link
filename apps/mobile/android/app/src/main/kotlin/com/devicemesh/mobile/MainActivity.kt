@@ -168,8 +168,9 @@ class MainActivity : FlutterActivity() {
 
     /// 投屏长边上限（像素）与 JPEG 质量、最小帧间隔（10fps）。
     private const val VIDEO_FRAME_MAX_LONG_SIDE = 960
-    private const val VIDEO_FRAME_QUALITY = 60
-    private const val VIDEO_FRAME_MIN_INTERVAL_MS = 100L
+    // 画质旋钮运行期可热调（接收端按链路下发），因此用 @Volatile 变量而非常量。
+    @Volatile private var videoFrameQuality = 60
+    @Volatile private var videoFrameMinIntervalMs = 100L
 
     /// 采集 / 回放块大小（字节）：按 [millis] 毫秒与协商规格的声道、位深算。
     /// 块越大端到端延迟越高（对端听到的声音越滞后），20ms 是延迟与线程唤醒
@@ -1612,7 +1613,7 @@ class MainActivity : FlutterActivity() {
       } ?: return@setOnImageAvailableListener
       try {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastVideoFrameAt >= VIDEO_FRAME_MIN_INTERVAL_MS) {
+        if (now - lastVideoFrameAt >= videoFrameMinIntervalMs) {
           val plane = image.planes.firstOrNull()
           val buffer = plane?.buffer
           if (buffer != null) {
@@ -1652,7 +1653,7 @@ class MainActivity : FlutterActivity() {
                 builder.addTarget(reader.surface)
                 builder.set(
                   CaptureRequest.JPEG_QUALITY,
-                  VIDEO_FRAME_QUALITY.toByte(),
+                  videoFrameQuality.toByte(),
                 )
                 try {
                   session.setRepeatingRequest(builder.build(), null, handler)
@@ -1817,7 +1818,7 @@ class MainActivity : FlutterActivity() {
       try {
         val now = SystemClock.elapsedRealtime()
         // 限速：超频帧直接丢弃（看投屏不需要 60fps，无线带宽才是瓶颈）。
-        if (now - lastVideoFrameAt >= VIDEO_FRAME_MIN_INTERVAL_MS) {
+        if (now - lastVideoFrameAt >= videoFrameMinIntervalMs) {
           lastVideoFrameAt = now
           val jpeg = imageToJpeg(image, width, height)
           if (jpeg != null && jpeg.isNotEmpty()) {
@@ -1855,7 +1856,7 @@ class MainActivity : FlutterActivity() {
       padded.copyPixelsFromBuffer(buffer)
       cropped = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height)
       val out = ByteArrayOutputStream()
-      cropped.compress(Bitmap.CompressFormat.JPEG, VIDEO_FRAME_QUALITY, out)
+      cropped.compress(Bitmap.CompressFormat.JPEG, videoFrameQuality, out)
       return out.toByteArray()
     } finally {
       if (cropped != null && cropped !== padded && !cropped.isRecycled) cropped.recycle()
@@ -1914,6 +1915,24 @@ class MainActivity : FlutterActivity() {
   ): Map<String, Any?> {
     if (command == null) return failed("invalid-arg", "命令为空")
     return when (command) {
+      // 画质热调：接收端按链路状况下发，MediaProjection 下一帧即按新参数编码。
+      "videoQualitySet" -> {
+        val quality = (args["quality"] as? Number)?.toInt() ?: 0
+        val maxFps = (args["maxFps"] as? Number)?.toInt() ?: 0
+        if (quality <= 0 && maxFps <= 0) {
+          return failed("invalid-arg", "缺少 quality / maxFps")
+        }
+        if (quality > 0) videoFrameQuality = quality.coerceIn(10, 95)
+        if (maxFps > 0) {
+          videoFrameMinIntervalMs = (1000 / maxFps).coerceIn(33, 1000).toLong()
+        }
+        mapOf(
+          "success" to true,
+          "quality" to videoFrameQuality,
+          "intervalMs" to videoFrameMinIntervalMs,
+          "message" to "画质已更新",
+        )
+      }
       "volumeSet" -> {
         val volume = (args["volume"] as? Number)?.toInt()
           ?: return failed("invalid-arg", "缺少 volume")

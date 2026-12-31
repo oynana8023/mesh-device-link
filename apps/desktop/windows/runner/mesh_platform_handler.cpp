@@ -2786,6 +2786,32 @@ void MeshPlatformHandler::HandleMethodCall(
     }
 
     // 向当前前台窗口注入一段文本（IME 安全，不走按键映射）。
+    // 画质热调：接收端按链路状况下发，采集循环下一帧即生效。
+    if (command == "videoQualitySet") {
+      const double quality = numericArg("quality");
+      const double max_fps = numericArg("maxFps");
+      if (!hasNumericArg("quality") && !hasNumericArg("maxFps")) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "缺少 quality / maxFps"}});
+        return;
+      }
+      int interval = 0;
+      if (hasNumericArg("maxFps") && max_fps > 0) {
+        interval = static_cast<int>(1000.0 / max_fps);
+      }
+      const int q = hasNumericArg("quality") ? static_cast<int>(quality) : 0;
+      mesh_capture::SetDesktopCaptureQuality(q, interval);
+      mesh_camera::SetCameraCaptureQuality(q, interval);
+      result->Success(flutter::EncodableMap{
+          {"success", true},
+          {"quality", q},
+          {"intervalMs", interval},
+          {"message", "画质已更新"}});
+      return;
+    }
+
     if (command == "keyText") {
       const std::string text = stringArg("text");
       if (text.empty()) {

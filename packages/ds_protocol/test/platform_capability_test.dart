@@ -38,6 +38,7 @@ void main() {
           DeviceCommand.pointerTap,
           DeviceCommand.pointerDrag,
           DeviceCommand.pointerScroll,
+          DeviceCommand.videoQualitySet,
         }),
       );
     });
@@ -61,6 +62,7 @@ void main() {
           DeviceCommand.keyText,
           DeviceCommand.peripheralStart,
           DeviceCommand.peripheralStop,
+          DeviceCommand.videoQualitySet,
         }),
       );
     });

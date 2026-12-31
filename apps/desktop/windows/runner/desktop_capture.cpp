@@ -28,6 +28,8 @@ bool StartDesktopCapture(const DesktopCaptureOptions& options,
   return false;
 }
 
+void SetDesktopCaptureQuality(int jpeg_quality, int min_interval_ms) {}
+
 void StopDesktopCapture() {}
 
 bool DesktopCaptureRunning() { return false; }
@@ -78,6 +80,10 @@ struct DesktopCaptureState {
   std::string last_error;
   std::mutex mode_mutex;
   std::string mode;  // "dxgi" / "gdi" / 空
+  // 运行期可热调的两个旋钮：JPEG 质量 / 最小帧间隔。采集循环每一帧都读它们，
+  // 因此接收端下发新画质后下一帧即可生效，不需要重开会话（重开会有黑屏空档）。
+  std::atomic<int> jpeg_quality{60};
+  std::atomic<int> min_interval_ms{100};
 };
 
 /// 枚举全部显示器的屏幕矩形，按虚拟屏左边界从左到右排序——序号即「第几块屏」，
@@ -103,6 +109,10 @@ DesktopCaptureState& State() {
   static DesktopCaptureState state;
   return state;
 }
+
+int LiveJpegQuality() { return State().jpeg_quality.load(); }
+
+int LiveIntervalMs() { return State().min_interval_ms.load(); }
 
 void SetLastError(const std::string& message) {
   DesktopCaptureState& state = State();
@@ -352,7 +362,7 @@ class CaptureWorker {
     if (has_new_frame) {
       const long long now_ms = NowMs();
       if (mesh_video::ShouldEmitFrame(last_emit_ms_, now_ms,
-                                      options_.min_interval_ms)) {
+                                      LiveIntervalMs())) {
         if (GrabAndEncode(resource)) {
           last_emit_ms_ = now_ms;
         }
@@ -406,7 +416,7 @@ class CaptureWorker {
     }
     std::vector<uint8_t> jpeg;
     if (!writer_->Encode(pixels_.data(), width_, height_, row_bytes_,
-                         options_.max_long_side, options_.jpeg_quality,
+                         options_.max_long_side, LiveJpegQuality(),
                          &jpeg)) {
       State().errors.fetch_add(1);
       SetLastError("桌面帧 JPEG 编码失败");
@@ -620,7 +630,7 @@ class CaptureWorker {
 
     const long long now_ms = NowMs();
     if (!mesh_video::ShouldEmitFrame(last_emit_ms_, now_ms,
-                                     options_.min_interval_ms)) {
+                                     LiveIntervalMs())) {
       return;
     }
 
@@ -649,7 +659,7 @@ class CaptureWorker {
     }
     std::vector<uint8_t> jpeg;
     if (!writer_->Encode(pixels_.data(), gdi_width_, gdi_height_, row_bytes_,
-                         options_.max_long_side, options_.jpeg_quality, &jpeg,
+                         options_.max_long_side, LiveJpegQuality(), &jpeg,
                          /*alpha_opaque=*/true)) {
       State().errors.fetch_add(1);
       SetLastError("GDI 桌面帧 JPEG 编码失败");
@@ -710,6 +720,9 @@ class CaptureWorker {
 bool StartDesktopCapture(const DesktopCaptureOptions& options,
                          DesktopFrameCallback on_frame, std::string* error) {
   DesktopCaptureState& state = State();
+  // 每次启动把调用方给的画质写进热调区，随后接收端可随时改动。
+  state.jpeg_quality.store(options.jpeg_quality);
+  state.min_interval_ms.store(options.min_interval_ms);
   if (state.running.load()) {
     if (error != nullptr) {
       *error = "桌面采集已在运行";
@@ -762,6 +775,22 @@ bool StartDesktopCapture(const DesktopCaptureOptions& options,
     return false;
   }
   return true;
+}
+
+void SetDesktopCaptureQuality(int jpeg_quality, int min_interval_ms) {
+  DesktopCaptureState& state = State();
+  if (jpeg_quality > 0) {
+    // 钳到 10–95：低于 10 是马赛克，高于 95 只烧 CPU 不带收益。
+    state.jpeg_quality.store(jpeg_quality < 10 ? 10
+                             : jpeg_quality > 95 ? 95
+                                                 : jpeg_quality);
+  }
+  if (min_interval_ms > 0) {
+    // 33ms ≈ 30fps 上限，1000ms ≈ 1fps 下限。
+    state.min_interval_ms.store(min_interval_ms < 33   ? 33
+                                : min_interval_ms > 1000 ? 1000
+                                                         : min_interval_ms);
+  }
 }
 
 void StopDesktopCapture() {

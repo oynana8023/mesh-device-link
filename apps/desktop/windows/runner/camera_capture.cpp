@@ -22,6 +22,8 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
   return false;
 }
 
+void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms) {}
+
 void StopCameraCapture() {}
 
 bool CameraCaptureRunning() { return false; }
@@ -66,12 +68,19 @@ struct CameraState {
   std::string last_error;
   std::mutex name_mutex;
   std::string device_name;
+  // 运行期热调的两个旋钮，采集循环每帧读取。
+  std::atomic<int> jpeg_quality{60};
+  std::atomic<int> min_interval_ms{100};
 };
 
 CameraState& State() {
   static CameraState state;
   return state;
 }
+
+int LiveJpegQuality() { return State().jpeg_quality.load(); }
+
+int LiveIntervalMs() { return State().min_interval_ms.load(); }
 
 void SetLastError(const std::string& message) {
   CameraState& state = State();
@@ -335,7 +344,7 @@ class CameraWorker {
 
     const long long now_ms = NowMs();
     const bool emit = mesh_video::ShouldEmitFrame(last_emit_ms_, now_ms,
-                                                 options_.min_interval_ms);
+                                                 LiveIntervalMs());
     if (emit) {
       if (CopyAndEncode(sample)) {
         last_emit_ms_ = now_ms;
@@ -391,7 +400,7 @@ class CameraWorker {
     }
     std::vector<uint8_t> jpeg;
     if (!writer_->Encode(pixels_.data(), width_, height_, row_bytes_,
-                         options_.max_long_side, options_.jpeg_quality,
+                         options_.max_long_side, LiveJpegQuality(),
                          &jpeg)) {
       State().errors.fetch_add(1);
       SetLastError("摄像头帧 JPEG 编码失败");
@@ -437,6 +446,8 @@ class CameraWorker {
 bool StartCameraCapture(const CameraCaptureOptions& options,
                         CameraFrameCallback on_frame, std::string* error) {
   CameraState& state = State();
+  state.jpeg_quality.store(options.jpeg_quality);
+  state.min_interval_ms.store(options.min_interval_ms);
   if (state.running.load()) {
     if (error != nullptr) {
       *error = "摄像头已在采集";
@@ -489,6 +500,20 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
     return false;
   }
   return true;
+}
+
+void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms) {
+  CameraState& state = State();
+  if (jpeg_quality > 0) {
+    state.jpeg_quality.store(jpeg_quality < 10 ? 10
+                             : jpeg_quality > 95 ? 95
+                                                 : jpeg_quality);
+  }
+  if (min_interval_ms > 0) {
+    state.min_interval_ms.store(min_interval_ms < 33   ? 33
+                                : min_interval_ms > 1000 ? 1000
+                                                         : min_interval_ms);
+  }
 }
 
 void StopCameraCapture() {

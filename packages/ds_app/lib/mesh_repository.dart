@@ -376,6 +376,22 @@ class MeshRepository extends ChangeNotifier {
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
 
+  /// 视频 sink 的画质调节器（每路一条）：接收端按实测帧率 / 缺帧率决定要不要
+  /// 让采集端降质量、降帧率，或往回升。与会话同 key。
+  final Map<String, VideoQualityGovernor> _videoGovernors = {};
+
+  /// 上一次调画质的时间（ms），按会话限流——每秒最多下发一次，避免把命令通道
+  /// 刷满（调节器自己还有置信计数，这里只是兜底节流）。
+  final Map<String, int> _lastVideoTuneAt = {};
+
+  /// 视频调画质最小间隔（毫秒）。
+  static const int videoQualityTuneMinIntervalMs = 1000;
+
+  /// 画质调节器工厂；测试注入小置信窗口，生产用默认参数。
+  @visibleForTesting
+  VideoQualityGovernor Function() videoQualityGovernorFactory =
+      VideoQualityGovernor.new;
+
   /// 服务端常驻媒体监听套接字：媒体端口只 bind 一次，多角色会话复用同一
   /// 监听；订阅只挂一份，入站连接按 [_pendingServerChannels] 顺序分派。
   ServerSocket? _mediaServer;
@@ -689,6 +705,8 @@ class MeshRepository extends ChangeNotifier {
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _audioGates.removeWhere((k, _) => k.startsWith('$peerId:'));
     _gateTuners.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _videoGovernors.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _lastVideoTuneAt.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
       if (k.startsWith('$peerId:')) {
         unawaited(sub.cancel());
@@ -2769,6 +2787,8 @@ class MeshRepository extends ChangeNotifier {
     final sub = _sinkBridgeSubs.remove(key);
     _audioGates.remove(key);
     _gateTuners.remove(key);
+    _videoGovernors.remove(key);
+    _lastVideoTuneAt.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
@@ -2791,6 +2811,50 @@ class MeshRepository extends ChangeNotifier {
     sample.record(bytes, DateTime.now().millisecondsSinceEpoch, seq: seq);
     _peripheralControllers[key]?.updateQuality(qualityOfKey(key));
   }
+
+  /// 按链路实测结果决定是否让对端改画质。
+  ///
+  /// 只有本机是 **sink**（正在看对端推来的画面）才调；采集方自己调自己没意义。
+  /// 采样本就是这份帧流算出来的：帧率掉到目标 60% 以下或持续缺帧 → 降档，
+  /// 干净且贴着上限 → 升档；中间地带不动。每秒最多下发一次。
+  void _tuneSinkVideoQuality(String key) {
+    final controller = _peripheralControllers[key];
+    final session = controller?.session;
+    if (session == null) return;
+    if (session.direction != PeripheralStreamDirection.sink) return;
+    final sep = key.lastIndexOf(':');
+    if (sep <= 0) return;
+    final peerId = key.substring(0, sep);
+    // 对端没声明这条命令就当没有，省一次必然 unsupported 的往返。
+    final commands = _sessionOf(peerId)?.capability?.supportedCommands;
+    if (commands == null || !commands.contains(DeviceCommand.videoQualitySet)) {
+      return;
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastAt = _lastVideoTuneAt[key] ?? 0;
+    if (nowMs - lastAt < videoQualityTuneMinIntervalMs) return;
+    final stats = qualityOfKey(key);
+    if (stats == null) return;
+    final governor =
+        _videoGovernors.putIfAbsent(key, videoQualityGovernorFactory);
+    final plan = governor.observe(fps: stats.fps, dropRate: stats.packetLoss);
+    if (plan == null) return;
+    _lastVideoTuneAt[key] = nowMs;
+    unawaited(
+      sendCommand(peerId, DeviceCommand.videoQualitySet, {
+        'quality': plan.jpegQuality,
+        'maxFps': plan.maxFps,
+      }).catchError((_) => CommandReceipt.failed(
+            CommandError.failed,
+            '画质下发失败',
+          )),
+    );
+  }
+
+  /// 某路视频会话当前生效的画质计划（诊断 / UI 展示用）；未调过为默认值。
+  VideoQualityPlan videoQualityOf(String peerId, PeripheralRole role) =>
+      _videoGovernors[_peripheralKey(peerId, role)]?.plan ??
+      kDefaultVideoQuality;
 
   /// 取某会话最近一次链路质量采样；无采样或会话不存在为 null。
   StreamQualityStats? qualityOf(String peerId, PeripheralRole role) =>
@@ -2921,6 +2985,8 @@ class MeshRepository extends ChangeNotifier {
     // 重挂桥接即视为新一段码流：清掉旧闸门，期望序号随首帧重新对齐。
     _audioGates.remove(key);
     _gateTuners.remove(key);
+    _videoGovernors.remove(key);
+    _lastVideoTuneAt.remove(key);
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
         session.direction != PeripheralStreamDirection.sink) {
@@ -2956,6 +3022,7 @@ class MeshRepository extends ChangeNotifier {
         _lastVideoNotifyAt[key] = nowMs;
         _notify();
       }
+      _tuneSinkVideoQuality(key);
     });
   }
 

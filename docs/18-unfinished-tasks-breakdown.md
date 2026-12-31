@@ -2027,3 +2027,35 @@ mobile 4 全绿；`flutter analyze` 0 issue。Kotlin 编译由 CI `build-android
 
 **边界**：DPAPI 是「当前用户 + 当前机器」作用域，换用户或重装系统后旧密文解不开，
 此时按「没有值」处理（重新配对即可），不做假成功；Keystore 密钥随卸载清除，同理。
+
+### 74. 视频画质自适应真正落地（接收端闭环下发，采集端热调生效）
+
+**问题**：`recommendAdaptive` 只产出「建议档位」，档位里的码率 / 分辨率在 MJPEG 这条路
+上没有可执行目标，等于一纸建议——弱网下画面照样糊、照样卡。缺的是「谁来判断、谁能执行」。
+
+**做法**：把判断放在接收端、执行放在采集端，中间用一条新命令连起来。
+- 新命令 `DeviceCommand.videoQualitySet`（`quality` 1–100、`maxFps` 1–60），
+  权限位 `controlPeripheral`，参数校验进 `CommandDispatcher`，双侧车都在
+  `executeCommand` 里真实分发（不是通道方法，避免两条入口打架）。
+- `ds_control` 新增 `VideoQualityGovernor`：只调**JPEG 质量**和**帧率上限**这两个
+  采集端能立刻兑现的旋钮。判定用相对值——实测帧率低于目标 60% 或缺帧率 ≥5% 记「坏」，
+  几乎不缺帧且贴着上限记「好」；坏 3 次降一档（-10% / -2fps，地板 30% / 6fps），
+  好 6 次升一档（+5% / +1fps，天花板 80% / 15fps），中间地带清零计数，避免来回抖。
+- 仓库在视频 sink 收到帧时喂采样（`qualityOfKey` 的 fps / 缺帧率），调节器说变就
+  `sendCommand(videoQualitySet)`；每秒最多一次（另有置信计数）。对端没声明这条命令
+  直接跳过，省一次必然 unsupported 的往返。
+- 采集端热调：Windows 把 `jpeg_quality` / `min_interval_ms` 提到 `DesktopCaptureState`
+  与 `CameraState` 的原子量，采集循环每帧读；Android 把两个 `const val` 改成
+  `@Volatile var`，MediaProjection 与摄像头两路压缩都读它。**不重启采集会话**，
+  下一帧即生效——重启会有黑屏空档。
+- UI：视频 sink 的卡片多一行 `JPEG 50% · 8fps`，用户能看到系统在自动降 / 升档，
+  而不是画面莫名变糊。
+
+**测试**：`ds_control` **224**（新增 8 条调节器用例：默认值、三次才降、地板不再下发、
+两倍确认才升、中间地带清零、天花板、reset、label）；`ds_app` **284**（新增 2 条：
+弱链路自动下发并把档位记到本地；对端未声明能力时不下发）；`ds_protocol` 一致性测试
+同步（文档矩阵 §5 新增一行、能力目录与双侧车字符串三方对齐）。
+
+**边界**：MJPEG 的质量旋钮只影响画质和体积，不影响编码耗时；带宽真正吃紧时靠降帧率
+兜底，画面会更「跳」但不糊。H.264/H.265 仍未接入，接入后同一套调节器换成码率 / 分辨率
+目标即可复用判定逻辑。
