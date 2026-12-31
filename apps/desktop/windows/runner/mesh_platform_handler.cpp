@@ -712,6 +712,47 @@ bool SetMasterVolume(double scalar, std::string& message) {
   return true;
 }
 
+// 默认渲染端点静音开关（不动音量值）。用于「本机声音借给对端」时静音本机：
+// 只翻转端点静音位，复原时音量仍是推流前的数值。
+bool SetMasterMute(bool mute, std::string& message) {
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    message = "音频枚举器不可用";
+    return false;
+  }
+
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  if (FAILED(hr)) {
+    if (device != nullptr) device->Release();
+    enumerator->Release();
+    message = "未找到默认播放设备";
+    return false;
+  }
+
+  IAudioEndpointVolume* endpoint_volume = nullptr;
+  hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&endpoint_volume));
+  device->Release();
+  if (FAILED(hr)) {
+    enumerator->Release();
+    message = "端点音量接口不可用";
+    return false;
+  }
+
+  hr = endpoint_volume->SetMute(mute ? TRUE : FALSE, nullptr);
+  endpoint_volume->Release();
+  enumerator->Release();
+  if (FAILED(hr)) {
+    message = "设置端点静音失败";
+    return false;
+  }
+  return true;
+}
+
 // 内置面板亮度：经 root\wmi 的 WmiMonitorBrightnessMethods 遍历所有监视器实例设亮度（0..100）。
 // 笔记本内置面板走此路径；外接显示器通常不暴露该 WMI 接口，由下方 DDC/CI 兜底。
 bool SetBrightnessWmi(int percent, std::string& message) {
@@ -1054,6 +1095,74 @@ flutter::EncodableMap ProbeEntry(const std::string& key,
 // 诊断暗门：枚举本机计划读取的原生接口，逐个试跑一次，记录
 // 接口 / 方法 / 状态（ok / empty / error）/ 取值 / 备注，随诊断日志导出回传。
 // 云端无法替代真机验证；读不到的项如实记 empty / error，不伪造读数。
+// 双向转换参数快照：起点是「端点混音格式」，终点是「会话协商规格」（采集）
+// 或反之（回放）。诊断探测直接读它，下线日志据此判断转换是否真的生效——
+// 只写「应该有转换」是不够的，得能看见具体数字。
+struct ConvertSnapshot {
+  int src_rate = 0;
+  int src_channels = 0;
+  int dst_rate = 0;
+  int dst_channels = 0;
+  bool src_float = false;
+  bool dst_float = false;
+  bool valid = false;
+};
+
+struct ConvertInfo {
+  std::mutex mutex;
+  ConvertSnapshot capture;
+  ConvertSnapshot render;
+};
+
+ConvertInfo g_convert_info;
+
+// 推流期间是否已静音本机输出（loopback 采集时置位，停止采集时复原）。
+// 放全局是因为诊断探测表是自由函数、读不到成员；只用一个原子布尔。
+std::atomic<bool> g_self_output_muted{false};
+
+void RecordConvert(bool capture, int src_rate, int src_channels, int dst_rate,
+                   int dst_channels, bool src_float, bool dst_float) {
+  ConvertSnapshot snapshot;
+  snapshot.src_rate = src_rate;
+  snapshot.src_channels = src_channels;
+  snapshot.dst_rate = dst_rate;
+  snapshot.dst_channels = dst_channels;
+  snapshot.src_float = src_float;
+  snapshot.dst_float = dst_float;
+  snapshot.valid = true;
+  std::lock_guard<std::mutex> lock(g_convert_info.mutex);
+  if (capture) {
+    g_convert_info.capture = snapshot;
+  } else {
+    g_convert_info.render = snapshot;
+  }
+}
+
+void ClearConvert(bool capture) {
+  std::lock_guard<std::mutex> lock(g_convert_info.mutex);
+  if (capture) {
+    g_convert_info.capture = ConvertSnapshot{};
+  } else {
+    g_convert_info.render = ConvertSnapshot{};
+  }
+}
+
+ConvertSnapshot ReadConvert(bool capture) {
+  std::lock_guard<std::mutex> lock(g_convert_info.mutex);
+  return capture ? g_convert_info.capture : g_convert_info.render;
+}
+
+// 把快照拼成可读串，例如「48000Hz/2ch float32 → 44100Hz/1ch PCM16」。
+std::string DescribeConvert(const ConvertSnapshot& snapshot) {
+  if (!snapshot.valid) return {};
+  return std::to_string(snapshot.src_rate) + "Hz/" +
+         std::to_string(snapshot.src_channels) + "ch " +
+         (snapshot.src_float ? "float32" : "PCM16") + " → " +
+         std::to_string(snapshot.dst_rate) + "Hz/" +
+         std::to_string(snapshot.dst_channels) + "ch " +
+         (snapshot.dst_float ? "float32" : "PCM16");
+}
+
 flutter::EncodableList BuildDiagnosticProbes() {
   flutter::EncodableList probes;
 
@@ -1122,6 +1231,36 @@ flutter::EncodableList BuildDiagnosticProbes() {
         "GetVCPFeatureAndVCPFeatureReply(0x10)", "empty",
         flutter::EncodableValue(),
         "外接屏未响应亮度 VCP 0x10（显示器 DDC/CI 未开启或不支持）"));
+  }
+
+  // 推流期间本机输出是否被静音：为 true 时本机不出声，声音只在对端。
+  probes.push_back(ProbeEntry("audio.selfMute", "IAudioEndpointVolume", "SetMute",
+      g_self_output_muted.load() ? "ok" : "empty",
+      flutter::EncodableValue(g_self_output_muted.load() ? "已静音本机输出（推流中）"
+                                                        : "未静音"),
+      g_self_output_muted.load() ? "" : "当前无上行采集，本机输出正常发声"));
+
+  // 双向音频转换参数：采集侧「端点格式 → 协商规格」、回放侧反之。
+  // 未启动对应方向时记 empty，并说明原因，避免误以为转换没生效。
+  {
+    const ConvertSnapshot cap = ReadConvert(true);
+    if (cap.valid) {
+      probes.push_back(ProbeEntry("audio.convert.capture", "mesh_audio",
+          "AppendInterleaved/Produce", "ok", DescribeConvert(cap), ""));
+    } else {
+      probes.push_back(ProbeEntry("audio.convert.capture", "mesh_audio",
+          "AppendInterleaved/Produce", "empty", flutter::EncodableValue(),
+          "本次未启动采集，无转换参数"));
+    }
+    const ConvertSnapshot rnd = ReadConvert(false);
+    if (rnd.valid) {
+      probes.push_back(ProbeEntry("audio.convert.render", "mesh_audio",
+          "AppendPcm16/Produce", "ok", DescribeConvert(rnd), ""));
+    } else {
+      probes.push_back(ProbeEntry("audio.convert.render", "mesh_audio",
+          "AppendPcm16/Produce", "empty", flutter::EncodableValue(),
+          "本次未回放过对端音频，无转换参数"));
+    }
   }
 
   // 开机以来运行时长（ms）：kernel32 GetTickCount64，恒可读。
@@ -1424,6 +1563,8 @@ bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
       render_convert_.dst_rate != static_cast<double>(device_rate)) {
     ConfigureConvert(render_convert_, src_rate, src_channels, device_rate,
                      device_channels);
+    RecordConvert(false, src_rate, src_channels, device_rate, device_channels,
+                  false, MixFormatIsFloat(audio_format_));
     render_spec_rate_ = src_rate;
     render_spec_channels_ = src_channels;
   }
@@ -1485,6 +1626,7 @@ void MeshPlatformHandler::ReleaseAudioRenderer() {
   render_convert_ = AudioConvertState{};
   render_spec_rate_ = 0;
   render_spec_channels_ = 0;
+  ClearConvert(false);
 }
 
 bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
@@ -1577,13 +1719,26 @@ bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
   // 采集侧转换：端点混音格式（常见 48kHz float32 立体声）→ 会话协商规格
   // （PCM16 / 采样率 / 声道数）。不转换就直接上行，对端会按错规格播放导致
   // 变调与噪声。
+  const int target_rate = spec_rate > 0 ? spec_rate : 44100;
+  const int target_channels = spec_channels > 0 ? spec_channels : 1;
   ConfigureConvert(capture_convert_, static_cast<int>(format->nSamplesPerSec),
-                   static_cast<int>(format->nChannels),
-                   spec_rate > 0 ? spec_rate : 44100,
-                   spec_channels > 0 ? spec_channels : 1);
+                   static_cast<int>(format->nChannels), target_rate,
+                   target_channels);
+  RecordConvert(true, static_cast<int>(format->nSamplesPerSec),
+                static_cast<int>(format->nChannels), target_rate,
+                target_channels, MixFormatIsFloat(format), false);
 
   capture_running_ = true;
   enumerator->Release();
+
+  // 「本机声音借给对端」的落地语义：loopback 采集期间静音本机输出，
+  // 声音只从对端设备出来，避免两边同时出声（也避免对端听到自己）。
+  // 只翻转端点静音位不动音量，StopAudioCapture 复原后音量回到推流前数值。
+  // 麦克风采集（useMic）不动本机输出。
+  if (!useMic) {
+    std::string mute_message;
+    g_self_output_muted = SetMasterMute(true, mute_message);
+  }
 
   capture_thread_ = std::thread([this] { CaptureLoop(); });
   return true;
@@ -1637,6 +1792,12 @@ void MeshPlatformHandler::CaptureLoop() {
 }
 
 void MeshPlatformHandler::StopAudioCapture() {
+  ClearConvert(true);
+  // 停止采集即还声：把推流期间静音的本机输出复原（只在我们确实静音过时动）。
+  if (g_self_output_muted.exchange(false)) {
+    std::string mute_message;
+    SetMasterMute(false, mute_message);
+  }
   capture_running_ = false;
   if (capture_thread_.joinable()) capture_thread_.join();
 

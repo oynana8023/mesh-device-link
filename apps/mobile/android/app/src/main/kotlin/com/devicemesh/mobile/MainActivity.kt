@@ -117,6 +117,8 @@ class MainActivity : FlutterActivity() {
   /// 系统声采集循环标志；置 false 后线程退出并释放轨道与投影令牌。
   @Volatile
   private var systemAudioCapturing = false
+  /// 推流期间静音本机外放时记录的音量下标；null 表示当前没有改动本机音量。
+  private var systemAudioSavedVolume: Int? = null
 
   /// 等待屏幕录制授权结果的调用回执；结果经 [onActivityResult] 回包。
   private var pendingProjectionResult: MethodChannel.Result? = null
@@ -147,6 +149,18 @@ class MainActivity : FlutterActivity() {
 
     /// 屏幕录制（MediaProjection）授权请求码；授权结果在 [onActivityResult] 回包。
     private const val PROJECTION_REQUEST_CODE = 1002
+
+    /// 采集 / 回放块大小（字节）：按 [millis] 毫秒与协商规格的声道、位深算。
+    /// 块越大端到端延迟越高（对端听到的声音越滞后），20ms 是延迟与线程唤醒
+    /// 开销的折中；下限 512 字节避免低采样率 / 低位深时 reads 过碎。
+    fun chunkBytes(spec: AudioSpecConfig, millis: Int = 20): Int {
+      val bytesPerSample = (spec.bitDepth / 8).coerceAtLeast(1)
+      return maxOf(512, spec.sampleRate * millis / 1000 * spec.channels * bytesPerSample)
+    }
+
+    /// 采集轨道缓冲：留两块（约 40ms）吸收线程唤醒抖动，又不至于堆积延迟。
+    fun recordBufferBytes(spec: AudioSpecConfig, minBuffer: Int): Int =
+      maxOf(minBuffer, chunkBytes(spec, 20) * 2)
 
     /// 本地网络 / 附近设备权限：常量随 SDK 版本演进，用字符串字面量避免
     /// 在旧 compileSdk 下引用不存在的 Manifest 常量导致编译失败。
@@ -758,6 +772,15 @@ class MainActivity : FlutterActivity() {
       if (systemCaptureOk) "需用户授权屏幕录制（MediaProjection）"
       else "系统声采集需 Android 10 及以上")
 
+    // 推流期间本机外放是否被静音；带原音量下标，下线日志据此判断
+    // 「对端听不到声音」是不是本机静音把采集点一起静掉了。
+    val savedVolume = systemAudioSavedVolume
+    probes += probeEntry("audio.selfMute", "AudioManager", "setStreamVolume(STREAM_MUSIC)",
+      if (savedVolume == null) "empty" else "ok",
+      if (savedVolume == null) null else savedVolume,
+      if (savedVolume == null) "未静音，本机外放正常发声"
+      else "已静音本机外放，停止推流后按该下标复原")
+
     // 屏幕亮度（系统全局 0-255 归一化）。
     val brightnessRaw = Settings.System.getInt(contentResolver,
       Settings.System.SCREEN_BRIGHTNESS, -1)
@@ -1026,7 +1049,7 @@ class MainActivity : FlutterActivity() {
     val channelConfig = spec.channelIn
     val audioFormat = spec.encoding
     val minBuffer = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-    val bufferSize = maxOf(minBuffer, sampleRate / 10)
+    val bufferSize = recordBufferBytes(spec, minBuffer)
 
     val record = try {
       AudioRecord(
@@ -1049,7 +1072,7 @@ class MainActivity : FlutterActivity() {
     micCapturing = true
     record.startRecording()
     micThread = Thread {
-      val block = ByteArray(sampleRate / 10)
+      val block = ByteArray(chunkBytes(spec))
       while (micCapturing) {
         val read = record.read(block, 0, block.size)
         if (read > 0) {
@@ -1163,7 +1186,7 @@ class MainActivity : FlutterActivity() {
     val channelConfig = spec.channelIn
     val audioFormat = spec.encoding
     val minBuffer = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-    val bufferSize = maxOf(minBuffer, sampleRate / 5)
+    val bufferSize = recordBufferBytes(spec, minBuffer)
 
     val record = try {
       val config = AudioPlaybackCaptureConfiguration.Builder(token)
@@ -1206,8 +1229,12 @@ class MainActivity : FlutterActivity() {
       result.success(unsupported("系统声采集启动失败（回放捕获未获系统放行）"))
       return
     }
+    // 「本机声音借给对端」的落地语义：系统声采集期间静音本机外放，
+    // 声音只从对端设备出来。回放捕获取的是流音量之前的混音，静音本机
+    // 不会把上行数据一起消掉；停止采集时按原下标复原。
+    muteSelfOutput()
     systemAudioThread = Thread {
-      val block = ByteArray(sampleRate / 10)
+      val block = ByteArray(chunkBytes(spec))
       while (systemAudioCapturing) {
         val read = record.read(block, 0, block.size)
         if (read > 0) {
@@ -1223,6 +1250,8 @@ class MainActivity : FlutterActivity() {
   /// 停止系统声采集：退出采集线程、释放轨道与投影令牌、停止前台服务。
   /// 重复调用安全；系统撤销授权时由 MediaProjection.Callback 主动调用。
   private fun stopSystemAudioCapture() {
+    // 停止采集即还声：推流期间静音的本机外放按记录下标复原。
+    restoreSelfOutput()
     systemAudioCapturing = false
     systemAudioThread?.join(200)
     systemAudioThread = null
@@ -1239,6 +1268,34 @@ class MainActivity : FlutterActivity() {
       }
     }
     MediaProjectionService.stop(this)
+  }
+
+  /// 推流期间静音本机外放（STREAM_MUSIC）。已记录过原下标则直接返回，
+  /// 避免嵌套调用把「原值」覆盖成 0、复原时静音回不去。
+  private fun muteSelfOutput() {
+    if (systemAudioSavedVolume != null) return
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    try {
+      val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+      val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+      systemAudioSavedVolume = current.coerceIn(0, max)
+    } catch (_: Exception) {
+      // 勿扰模式 / 系统策略可能拒绝改音量；静音失败不影响采集本身。
+    }
+  }
+
+  /// 复原推流前记录的本机外放音量；没改过就什么都不做。
+  private fun restoreSelfOutput() {
+    val saved = systemAudioSavedVolume ?: return
+    systemAudioSavedVolume = null
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    try {
+      val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      audio.setStreamVolume(AudioManager.STREAM_MUSIC, saved.coerceIn(0, max), 0)
+    } catch (_: Exception) {
+      // 同上：复原失败不改状态，下次停止采集仍会尝试。
+    }
   }
 
   /// 后台音频保活开关：开则挂 mediaPlayback 前台服务并持有唤醒锁 / Wi-Fi 锁，
@@ -1310,7 +1367,7 @@ class MainActivity : FlutterActivity() {
             .setEncoding(spec.encoding)
             .build(),
         )
-        .setBufferSizeInBytes(maxOf(minBuffer, sampleRate / 10))
+        .setBufferSizeInBytes(maxOf(minBuffer, chunkBytes(spec, 20) * 2))
         .setTransferMode(AudioTrack.MODE_STREAM)
         .build()
     } catch (_: Exception) {

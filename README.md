@@ -34,6 +34,8 @@
 | 诊断日志导出 | 汇总本机 / 对端会话 / 告警 / 审计 / 传输 / 通知 / 剪贴板 / 快捷动作 / 外设会话；含原生接口探测表（ok / empty / error + 取值），中继密钥脱敏；设置页弹窗可复制文本，原生落盘钩子预留 |
 | 双向音频链路 | 手机 / 电脑互为音响：Android `AudioPlaybackCapture`（MediaProjection 授权）采系统回放声、`AudioTrack` 外放；Windows WASAPI 采 `eRender` loopback 或 `eCapture` 物理麦克风、渲染端点回放；两侧按协商规格做**位深 / 声道 / 采样率转换**，接收侧有**重排闸门**（乱序归一、缺口跳过） |
 | 后台音频保活 | Android 侧 `mediaPlayback` 前台服务 + 部分唤醒锁 + Wi-Fi 锁，锁屏 / 退后台后声音继续走；隐私类采集（麦克风 / 摄像头 / 副屏）退后台即停 |
+| 借声不出声 | 推流期间静音采集端本机输出（Windows `IAudioEndpointVolume::SetMute`、Android `STREAM_MUSIC` 置 0 并记忆原值），停止推流自动复原——「手机当电脑音响」时电脑不再自己响，反之手机也不再自己响 |
+| 音频低延迟 | 采集 / 回放块按协商规格的声道与位深算到 20ms（此前约 50ms），缓冲留两块吸收线程唤醒抖动 |
 
 ### 骨架就位、待真机 / 原生侧车验收
 

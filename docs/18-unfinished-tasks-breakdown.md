@@ -1510,3 +1510,48 @@
 **验证基线**：本地 g++ 编译 0 warning、16 项全部通过；Dart 侧无改动（七处 analyze 0 issue 沿用），C++ 侧车由 build-desktop 兜底编译。
 
 **边界**：算法测试只能证明「数学对」，不能证明「WASAPI 时序对」——缓冲欠载、设备独占、采样率被系统强制重采样仍需真机听感验收。
+
+### 52. Android 采集 / 回放块降到 20ms（端到端延迟）
+
+**缺口**：`AudioRecord` 读块与 `AudioTrack` 缓冲按 `sampleRate / 10` 字节算，单声道
+PCM16 下相当于约 50ms 一块，双端串联（采集块 + 网络 + 重排闸门 + 回放缓冲）叠加后
+「手机当电脑音响」可以听出明显滞后，看视频时口型对不上。
+
+**落地**：`MainActivity` companion 新增 `chunkBytes(spec, millis = 20)` 与
+`recordBufferBytes(spec, minBuffer)`，按**协商规格的声道数与位深**算字节（此前硬编码
+2 字节/样点，24 / 32 位时会多切一半）；麦克风与系统声采集统一 20ms 块，轨道缓冲留
+两块（约 40ms）吸收线程唤醒抖动；`AudioTrack` 播放缓冲同样两块。
+
+**边界**：块越小线程唤醒越频繁，低端机在 8kHz 窄带上仍按 512 字节下限兜底，避免 reads
+过碎把 CPU 打满。真机延迟值未实测（云端无法跑 `AudioRecord`）。
+
+### 53. 双向转换参数进诊断暗门（audio.convert.* / audio.selfMute）
+
+**缺口**：上一轮的格式转换只在代码里「应该有」，下线日志看不到源格式与目标格式，
+一旦用户反馈「还是变调」只能靠猜。
+
+**落地**：侧车新增 `ConvertSnapshot` / `ConvertInfo`（`std::mutex` 保护），采集启动与
+回放首帧时分别记录「源 → 目标」的采样率、声道、位深形态，释放时清空；探测表新增
+`audio.convert.capture`、`audio.convert.render`（未启动对应方向记 empty 并写明原因）。
+Android 同表新增 `audio.selfMute`。`BuildDiagnosticProbes` 在自由函数里，因此状态放
+匿名 namespace 的全局量（`g_convert_info` / `g_self_output_muted`），不用成员变量。
+
+### 54. 推流时静音本机输出（「手机当电脑音响，电脑自己不出声」）
+
+**缺口**：用户明确要求「电脑没有喇叭 / 显示器没音响时手机当音箱，声音只从手机出」，
+反之「手机嫌不够响时借电脑所连音响，手机自己不再发声」。此前只做了串流通道与采集，
+采集端仍在本地外放，两边同时出声（还可能让对端听到自己）。
+
+**落地**：
+- Windows：`SetMasterMute(bool)` 走 `IAudioEndpointVolume::SetMute`，只翻静音位不动
+  音量值；`StartAudioCapture` 的 loopback（非麦克风）分支成功后静音，`StopAudioCapture`
+  时按标记复原（`g_self_output_muted` 原子量，避免重复复原把用户手动静音改掉）。
+- Android：`muteSelfOutput()` / `restoreSelfOutput()`，系统声采集启动后把 `STREAM_MUSIC`
+  置 0 并记录原下标，停止采集按记录复原；已记录则直接返回，避免嵌套调用把「原值」
+  覆盖成 0。
+- 原理口径：两端采集点都在**流音量之前**的混音（WASAPI loopback / AudioPlaybackCapture），
+  所以静音本机输出不会把上行数据一起静掉；若某机型不符合该假设，`audio.selfMute`
+  探测项与听感会同时暴露，届时改为「仅在检测到帧流后用音量档位下限」策略。
+
+**边界**：Android 勿扰模式或系统策略可能拒绝改音量（`setStreamVolume` 抛异常），
+此时静音不生效但不影响采集，探测项记 empty 而不是伪造成功。
