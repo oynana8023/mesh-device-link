@@ -20,6 +20,7 @@ import 'file_transfer/file_transfer_store.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
 import 'audio_output.dart';
+import 'background_keepalive.dart';
 import 'l10n/app_localizations.dart';
 import 'settings_store.dart';
 
@@ -159,6 +160,12 @@ class MeshRepository extends ChangeNotifier {
   final MethodChannel? _platformBridge;
   final CommandExecutor? _localExecutor;
   final SettingsStore? _settingsStore;
+
+  /// 后台连接常驻后端（Android 前台服务）；桌面端返回 false。
+  final BackgroundKeepAlive _keepAlive = BackgroundKeepAlive();
+
+  /// 常驻是否已开启（以原生回执为准）。
+  bool get backgroundKeepAliveActive => _keepAlive.active;
 
   /// 媒体监听套接字工厂；测试注入桩以复用并断言 bind 次数，默认真实绑定。
   final Future<ServerSocket> Function(int port)? _mediaServerBinder;
@@ -632,6 +639,38 @@ class MeshRepository extends ChangeNotifier {
     _lan?.announceEnabled = settings.discoverable;
     _settingsStore?.save(settings);
     _applyAutoStart(settings.autoStart);
+    _applyBackgroundKeepAlive(settings.backgroundKeepAlive);
+    _notify();
+  }
+
+  /// 把后台常驻开关下发到原生（Android 前台服务）；桌面端无此语义，静默跳过。
+  void _applyBackgroundKeepAlive(bool enabled) {
+    unawaited(enabled ? _keepAlive.start() : _keepAlive.stop());
+  }
+
+  /// 启动时按设置拉起后台常驻；用户关掉开关就不开，尊重用户选择。
+  void bootstrapBackgroundKeepAlive() {
+    if (_settings.backgroundKeepAlive) unawaited(_keepAlive.start());
+  }
+
+  /// 从熄屏 / 切后台回来时补齐被系统掐断的链路：
+  /// 发现定时器、局域网直连监听、中继心跳，缺哪个补哪个。
+  /// 不做「重复启动」——三个入口自身幂等，已在跑就直接返回。
+  Future<void> resumeFromBackground() async {
+    if (_disposed) return;
+    if (_settings.backgroundKeepAlive) unawaited(_keepAlive.start());
+    if (_lan != null && _lanTimer == null) {
+      unawaited(startLanDiscovery());
+    }
+    unawaited(startDirectServer());
+    final relay = _relay;
+    if (relay != null) {
+      try {
+        await relay.heartbeat();
+      } catch (_) {
+        // 心跳失败由下一轮轮询重试；这里不改变链路状态，避免抖动。
+      }
+    }
     _notify();
   }
 
@@ -3521,6 +3560,8 @@ class MeshRepository extends ChangeNotifier {
   /// 释放周期定时器与中继连接。
   void dispose() {
     _disposed = true;
+    // 应用退出时收掉常驻前台服务，别留一条「还在后台连着」的通知。
+    unawaited(_keepAlive.stop());
     _restoreGlobalHandlers?.call();
     _restoreGlobalHandlers = null;
     _localTimer?.cancel();

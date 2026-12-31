@@ -190,6 +190,7 @@ abstract final class AppStrings {
   static const settingTelemetryShare = '遥测共享';
   static const settingDiscoverable = '局域网可发现';
   static const settingClipboardSync = '剪贴板同步';
+  static const settingBackgroundKeepAlive = '后台常驻（锁屏不断连）';
   static const settingNotifySync = '通知流转';
   static const sectionMaintain = '维护';
   static const sectionPeripheral = '外设复用';

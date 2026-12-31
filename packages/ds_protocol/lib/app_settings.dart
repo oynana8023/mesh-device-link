@@ -29,6 +29,10 @@ class AppSettings {
   /// 应用语言偏好：`''` 表示跟随系统，`zh` / `en` 固定语言。
   final String language;
 
+  /// 后台连接常驻（默认开）：锁屏 / 熄屏 / 切后台时用前台服务托住通道。
+  /// 关闭后交给系统回收，适合「只在用的时候连」的场景，但会明显更易掉线。
+  final bool backgroundKeepAlive;
+
   const AppSettings({
     this.autoStart = false,
     this.sharedDirs = const [],
@@ -39,6 +43,7 @@ class AppSettings {
     this.relayBaseUrl = '',
     this.relayToken = '',
     this.language = '',
+    this.backgroundKeepAlive = true,
   });
 
   AppSettings copyWith({
@@ -51,6 +56,7 @@ class AppSettings {
     String? relayBaseUrl,
     String? relayToken,
     String? language,
+    bool? backgroundKeepAlive,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -62,6 +68,7 @@ class AppSettings {
         relayBaseUrl: relayBaseUrl ?? this.relayBaseUrl,
         relayToken: relayToken ?? this.relayToken,
         language: language ?? this.language,
+        backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
       );
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +81,7 @@ class AppSettings {
         'relayBaseUrl': relayBaseUrl,
         'relayToken': relayToken,
         'language': language,
+        'backgroundKeepAlive': backgroundKeepAlive,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -89,5 +97,6 @@ class AppSettings {
         relayBaseUrl: asStringOrNull(json['relayBaseUrl']) ?? '',
         relayToken: asStringOrNull(json['relayToken']) ?? '',
         language: asStringOrNull(json['language']) ?? '',
+        backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
       );
 }

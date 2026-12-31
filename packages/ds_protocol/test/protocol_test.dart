@@ -428,6 +428,7 @@ void main() {
         relayBaseUrl: 'http://192.168.1.10:8760',
         relayToken: 'secret-token',
         language: 'en',
+        backgroundKeepAlive: false,
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
@@ -439,6 +440,18 @@ void main() {
       expect(restored.relayBaseUrl, 'http://192.168.1.10:8760');
       expect(restored.relayToken, 'secret-token');
       expect(restored.language, 'en');
+      expect(restored.backgroundKeepAlive, false);
+    });
+
+    test('后台常驻默认开；旧配置没这个键也按开处理', () {
+      expect(AppSettings.fromJson(const {}).backgroundKeepAlive, isTrue);
+      expect(const AppSettings().backgroundKeepAlive, isTrue);
+      // 脏值（非布尔）回落默认 true：宁可多保活，也不因为一个坏值让用户掉线。
+      expect(
+        AppSettings.fromJson(const {'backgroundKeepAlive': 'yes'})
+            .backgroundKeepAlive,
+        isTrue,
+      );
     });
 
     test('未记录语言时默认跟随系统（空串）', () {

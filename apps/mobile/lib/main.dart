@@ -141,13 +141,16 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final MeshRepository _repo = widget.repo;
 
   @override
   void initState() {
     super.initState();
     if (!widget.startServices) return;
+    // 熄屏 / 切后台回来要补齐被系统掐断的发现与通道，所以这里挂生命周期观察。
+    WidgetsBinding.instance.addObserver(this);
+    _repo.bootstrapBackgroundKeepAlive();
     unawaited(_repo.bootstrapLocalHardware());
     _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();
@@ -157,6 +160,20 @@ class _HomePageState extends State<HomePage> {
     _repo.startDirectServer();
     // 内部已判空：未配置中继时直接返回。
     _repo.startRelayDiscovery();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 回到前台：发现定时器、直连监听、心跳都可能已被系统掐断，交给仓库补齐。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_repo.resumeFromBackground());
+    }
   }
 
   @override

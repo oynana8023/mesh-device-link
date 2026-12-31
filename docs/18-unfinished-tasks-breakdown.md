@@ -2173,3 +2173,32 @@ ds_protocol 169、ds_control 232、ds_app 296 全绿。
 
 **边界**：Windows 只列 `DEVICE_STATE_ACTIVE` 的渲染端点，已禁用的设备不出现；
 Android 侧「默认」标记按本机选定的端点算，没选过时全部不标默认（不猜系统默认是哪个）。
+
+### 79. 后台加固：锁屏 / 熄屏 / 切后台不掉线
+
+**问题**：只有「正在共享声音」时才跑前台服务，其它时候 App 退到后台就是普通进程，
+系统按 LRU 一回收，中继轮询、局域网直连 TCP、配对心跳全断——用户看到的现象
+就是「切个屏回来掉线了」。回到前台也没人把被掐掉的发现与监听补回来。
+
+**做法（三层）**：
+1. **原生常驻**：新增 `SessionKeepAliveService`，`foregroundServiceType="dataSync"`
+   （Android 14+ 必须显式声明类型，权限 `FOREGROUND_SERVICE_DATA_SYNC` 同步进清单）。
+   `START_STICKY` 让系统杀进程后重建；`onTaskRemoved` 不自杀（从最近任务划掉也不断）；
+   持一把 `WIFI_MODE_FULL_HIGH_PERF` 的 Wi-Fi 锁，熄屏后射频不休眠、局域网直连不掉包。
+   **刻意不持 `PARTIAL_WAKE_LOCK`**：整机 CPU 常醒的续航代价太大，前台服务的
+   进程优先级已足够，深度保活该交给用户自己在系统里允许自启动。
+2. **生命周期补齐**：两端 `HomePage` 挂 `WidgetsBindingObserver`，`resumed` 时调
+   `repository.resumeFromBackground()`——发现定时器没了重开（`_lanTimer == null`）、
+   直连监听没了重绑（`startDirectServer` 自身幂等）、再补一次中继心跳。
+   心跳失败不回写链路状态，避免「抖动一次就显示离线」。
+3. **用户可控**：设置项 `backgroundKeepAlive`（默认开，旧配置没这个键也按开处理），
+   手机端设置页出现「后台常驻（锁屏不断连）」开关；关闭即停服务、撤通知，
+   尊重「只在用的时候连」的场景。`dispose` 时收掉服务，不留幽灵通知。
+
+**诊断**：新增探测 `keepalive.session`（`SessionKeepAliveService.running`），
+回传日志里 `ok` 才算真在跑，`empty` 就说明这台机器上前台服务没起来
+（常见于厂商后台限制），不是瞎猜。
+
+**边界**：厂商 ROM（MIUI / EMUI / ColorOS 等）的「后台冻结 / 自启动管理」仍可能
+杀掉服务，这不是代码能绕过的——`START_STICKY` + 前台通知已是应用侧上限；
+用户需在系统设置里允许自启动与后台运行。桌面端无此语义，通道不注册该能力。

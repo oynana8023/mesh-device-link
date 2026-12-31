@@ -340,6 +340,17 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 连接常驻：锁屏 / 熄屏 / 切后台时用前台服务托住进程与 Wi-Fi 射频。
+        // 桌面端没有这个语义（进程不会因切窗口被回收），如实回 unsupported。
+        "startSessionKeepAlive" -> {
+          SessionKeepAliveService.start(this)
+          result.success(mapOf("success" to true, "message" to "后台连接常驻已开启"))
+        }
+        "stopSessionKeepAlive" -> {
+          SessionKeepAliveService.stop(this)
+          result.success(mapOf("success" to true, "message" to "后台连接常驻已关闭"))
+        }
+
         // 摄像头采集：启动 / 停止预览帧采集，帧经 onVideoFrame 上行；
         // 渲染：对端视频帧写入渲染管线（当前管线待落地，回 unsupported）
         "startCameraCapture" -> startCameraCapture(
@@ -795,6 +806,18 @@ class MainActivity : FlutterActivity() {
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
     val pct = if (level >= 0 && scale > 0) level * 100.0 / scale else null
+    probes += probeEntry(
+      "keepalive.session",
+      "SessionKeepAliveService", "startForeground/dataSync",
+      if (SessionKeepAliveService.running) "ok" else "empty",
+      SessionKeepAliveService.running,
+      if (SessionKeepAliveService.running) {
+        "前台服务在跑，锁屏不断连"
+      } else {
+        "前台服务未启动：切后台可能被系统回收"
+      },
+    )
+
     // 音频效果器自检：很多机型「有 API 但设备不支持」，这项直接反映真机情况。
     val aecAvailable = runCatching {
       android.media.audiofx.AcousticEchoCanceler.isAvailable()

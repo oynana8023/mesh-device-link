@@ -64,6 +64,16 @@ class SettingsPage extends StatelessWidget {
               repository.updateSettings(settings.copyWith(clipboardSync: v)),
         ),
         const SizedBox(height: 12),
+        // 后台常驻只对手机有意义：锁屏 / 切后台时用前台服务托住通道。
+        if (repository.platform == AppPlatformKind.mobile) ...[
+          SettingsTile(
+            title: strings.settingBackgroundKeepAlive,
+            value: settings.backgroundKeepAlive,
+            onChanged: (v) => repository
+                .updateSettings(settings.copyWith(backgroundKeepAlive: v)),
+          ),
+          const SizedBox(height: 12),
+        ],
         SettingsTile(
           title: strings.settingNotifySync,
           value: settings.notifySync,

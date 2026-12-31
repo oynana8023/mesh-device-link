@@ -28,6 +28,8 @@
     <!-- 副屏投屏：MediaProjection 前台服务类型（Android 14+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 连接常驻：锁屏 / 切后台时保持通道，Android 14+ 需 dataSync 前台服务类型 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -61,6 +63,12 @@
             android:name=".MediaProjectionService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- 连接常驻：锁屏 / 熄屏 / 切后台时保住中继与局域网直连，不因进程回收掉线 -->
+        <service
+            android:name=".SessionKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- 后台音频保活：把手机当音响 / 借用电脑音响时，后台继续播放或采集 -->
         <service

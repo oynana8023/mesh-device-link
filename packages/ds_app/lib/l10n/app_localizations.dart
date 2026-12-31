@@ -153,6 +153,9 @@ class AppStringsDictionary {
       _isEn ? 'Discoverable on LAN' : AppStrings.settingDiscoverable;
   String get settingClipboardSync =>
       _isEn ? 'Clipboard sync' : AppStrings.settingClipboardSync;
+  String get settingBackgroundKeepAlive => _isEn
+      ? 'Keep connection in background'
+      : AppStrings.settingBackgroundKeepAlive;
   String get settingNotifySync =>
       _isEn ? 'Notification relay' : AppStrings.settingNotifySync;
 
