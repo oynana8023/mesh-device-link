@@ -16,6 +16,7 @@ export 'audio_stream_codec.dart';
 export 'video_stream_codec.dart';
 export 'binary_stream_channel.dart';
 export 'media_tcp_channel.dart';
+export 'adpcm_frame_codec.dart';
 export 'audio_gate_tuner.dart';
 export 'video_quality_governor.dart';
 export 'jitter_buffer.dart';

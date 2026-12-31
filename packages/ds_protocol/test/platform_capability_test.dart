@@ -68,7 +68,9 @@ void main() {
     });
 
     test('兜底编码为 PCM16 + MJPEG/裸 YUV，重压缩编码待编码器落地后补', () {
-      expect(baselineAudioEncodings, {AudioEncoding.pcm16});
+      // ADPCM 也进基线：Dart 侧纯算术，双端同构，不需要平台编码器。
+      expect(baselineAudioEncodings,
+          {AudioEncoding.pcm16, AudioEncoding.imaAdpcm});
       // MJPEG 进基线：无硬件编解码器也能出画面；H.264/H.265 仍未接入。
       expect(
           baselineVideoEncodings, {VideoEncoding.mjpeg, VideoEncoding.rawYuv});

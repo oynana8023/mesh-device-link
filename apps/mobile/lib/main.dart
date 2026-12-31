@@ -47,8 +47,8 @@ Future<void> main() async {
     supportedMetrics: localCollector.supportedKeys(),
     supportedCommands: mobileImplementedCommands.toList(),
     features: const ['telemetry', 'bluetooth'],
-    // 仅声明通道直传可用的裸帧兜底编码；Opus/AAC、H.264/H.265 等压缩编码
-    // 待侧车编码器落地后再补，未就绪不声明。
+    // 音频：PCM16 裸帧 + IMA-ADPCM（Dart 侧纯算术 4:1，双端同构、无需平台编码器）；
+    // Opus/AAC 要原生编码器，未就绪不声明。视频仍只有裸帧兜底编码。
     supportedAudioEncodings: baselineAudioEncodings.toList(),
     supportedVideoEncodings: baselineVideoEncodings.toList(),
     // 外设复用角色：只声明原生代码路径真的接通的角色。

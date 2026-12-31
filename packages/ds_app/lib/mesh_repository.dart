@@ -3010,7 +3010,7 @@ class MeshRepository extends ChangeNotifier {
       _recordStreamFrame(key, packet.payload.length, seq: packet.seq);
       if (!isVideo) {
         // 音频：先进重排闸门再按序交付（缺帧容忍窗口 240ms）。
-        _deliverSinkAudio(key, method, spec, packet);
+        _deliverSinkAudio(key, method, session.spec, spec, packet);
         return;
       }
       // 视频帧留在 Dart 侧渲染：MJPEG 是完整帧，`Image.memory` 直接解码即可，
@@ -3034,12 +3034,13 @@ class MeshRepository extends ChangeNotifier {
   void _deliverSinkAudio(
     String key,
     String method,
+    AudioStreamSpec? streamSpec,
     Map<String, dynamic>? spec,
     StreamFramePacket packet,
   ) {
     final seq = packet.seq;
     if (seq == null) {
-      _playSinkAudioFrame(method, spec, packet.payload);
+      _playSinkAudioFrame(method, streamSpec, spec, packet.payload);
       return;
     }
     final gate = _audioGates.putIfAbsent(
@@ -3055,7 +3056,7 @@ class MeshRepository extends ChangeNotifier {
     final droppedBefore = gate.dropped;
     final reorderedBefore = gate.reordered;
     for (final ready in gate.poll(now)) {
-      _playSinkAudioFrame(method, spec, ready.payload);
+      _playSinkAudioFrame(method, streamSpec, spec, ready.payload);
     }
     // 缺口超时：这一轮 poll 把缺失序号计进了 dropped。
     final gaveUp = gate.dropped > droppedBefore;
@@ -3085,12 +3086,14 @@ class MeshRepository extends ChangeNotifier {
   /// 把单帧音频写进原生回放轨道；原生缺桥接时静默。
   void _playSinkAudioFrame(
     String method,
-    Map<String, dynamic>? spec,
+    AudioStreamSpec? streamSpec,
+    Map<String, dynamic>? specJson,
     Uint8List payload,
   ) {
+    final (pcm, nativeSpec) = decodeSinkAudio(streamSpec, specJson, payload);
     _platformBridge?.invokeMethod<Map<Object?, Object?>>(
       method,
-      <String, dynamic>{'payload': payload, 'spec': spec},
+      <String, dynamic>{'payload': pcm, 'spec': nativeSpec},
     ).catchError((_) => null);
   }
 
@@ -3111,10 +3114,39 @@ class MeshRepository extends ChangeNotifier {
       }
       final channel = _streamChannels[entry.key];
       if (channel != null) {
-        unawaited(channel.send(frame).catchError((_) => null));
-        _recordStreamFrame(entry.key, frame.length);
+        // 协商结果是 ADPCM 就在 Dart 里压一遍再发：原生侧不用改，两端同构。
+        final outbound = encodeAudioPayload(session.spec, frame);
+        unawaited(channel.send(outbound).catchError((_) => null));
+        _recordStreamFrame(entry.key, outbound.length);
       }
     }
+  }
+
+  /// 上行音频负载：按协商编码压缩；PCM16 或未知编码原样返回。
+  ///
+  /// 之所以放在 Dart：原生采集端只产 PCM16，且平台编码器（Opus/AAC）不可得；
+  /// ADPCM 是纯算术，放这里既不改原生接口，也不受平台限制。
+  Uint8List encodeAudioPayload(AudioStreamSpec? spec, Uint8List frame) {
+    if (frame.isEmpty) return frame;
+    if (spec?.encoding != AudioEncoding.imaAdpcm) return frame;
+    return AdpcmFrameCodec.encode(frame);
+  }
+
+  /// 下行音频负载：按协商编码解回 PCM16 再交给原生回放。
+  ///
+  /// 返回解好的负载与「给原生的规格」——规格里编码要改回 pcm16，否则原生会
+  /// 按 ADPCM 去解释一段已经是 PCM 的数据。解码失败时返回原始负载，宁可听一段
+  /// 噪声也不让整条声道静音。
+  (Uint8List, Map<String, dynamic>?) decodeSinkAudio(
+    AudioStreamSpec? spec,
+    Map<String, dynamic>? specJson,
+    Uint8List payload,
+  ) {
+    if (payload.isEmpty) return (payload, specJson);
+    if (spec?.encoding != AudioEncoding.imaAdpcm) return (payload, specJson);
+    final pcm = AdpcmFrameCodec.decode(payload);
+    if (pcm.isEmpty) return (payload, specJson);
+    return (pcm, spec?.copyWith(encoding: AudioEncoding.pcm16).toJson());
   }
 
   /// 原生视频采集帧入口：送入本机作为采集方（source）的视频会话通道。

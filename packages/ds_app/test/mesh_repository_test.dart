@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -2620,6 +2621,43 @@ void main() {
       repo.audioGateWaitMsOf('p1', PeripheralRole.speaker)! > 240,
       isTrue,
     );
+    repo.dispose();
+  });
+
+  test('ADPCM 协商下上行压缩、下行解回 PCM16（规格同步改回 pcm16）', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final pcm = Uint8List(960 * 2);
+    final view = ByteData.sublistView(pcm);
+    for (var i = 0; i < 960; i++) {
+      view.setInt16(i * 2, (i * 37) % 2000 - 1000, Endian.little);
+    }
+
+    const adpcmSpec = AudioStreamSpec(encoding: AudioEncoding.imaAdpcm);
+    final encoded = repo.encodeAudioPayload(adpcmSpec, pcm);
+    // 4:1 左右：960 样本 = 1920 字节 PCM → 483 字节。
+    expect(encoded.length, AdpcmFrameCodec.headerBytes + 480);
+    expect(encoded.length, lessThan(pcm.length ~/ 3));
+
+    final (decoded, nativeSpec) = repo.decodeSinkAudio(
+      adpcmSpec,
+      adpcmSpec.toJson(),
+      encoded,
+    );
+    // 解回 PCM16：字节数与原始一致（帧内自包含，不跨帧累积误差）。
+    expect(decoded.length, pcm.length);
+    expect(nativeSpec?['encoding'], AudioEncoding.pcm16.name,
+        reason: '交给原生的规格必须写回 pcm16，否则原生会把 PCM 当 ADPCM 解释');
+
+    // PCM16 协商下两端都原样透传，不额外压 / 解。
+    const rawSpec = AudioStreamSpec();
+    expect(identical(repo.encodeAudioPayload(rawSpec, pcm), pcm), isTrue);
+    final (samePayload, sameSpec) =
+        repo.decodeSinkAudio(rawSpec, rawSpec.toJson(), pcm);
+    expect(identical(samePayload, pcm), isTrue);
+    expect(sameSpec?['encoding'], AudioEncoding.pcm16.name);
+
+    // 空帧不崩，也不生成空 ADPCM 帧。
+    expect(repo.encodeAudioPayload(adpcmSpec, Uint8List(0)), isEmpty);
     repo.dispose();
   });
 

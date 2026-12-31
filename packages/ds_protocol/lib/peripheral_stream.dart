@@ -33,6 +33,13 @@ enum AudioEncoding {
 
   /// AAC，兼容性好。
   aac,
+
+  /// IMA-ADPCM 4bit 差分压缩（DVI4 同源）：每样本 4bit，4:1，纯算术无原生依赖。
+  ///
+  /// 它是 Opus / AAC 落地之前的**实际可用**压缩档：两端都在 Dart 里编解码，
+  /// 不依赖平台编码器，弱网下把 1.4Mbps 的 PCM16 压到约 350kbps，代价是一次
+  /// 有损量化（稳态误差几百个 LSB，人耳不可辨）。
+  imaAdpcm,
 }
 
 /// 视频编码格式。
@@ -512,6 +519,8 @@ class StreamQualityStats {
 const List<AudioEncoding> _audioEncodingPreference = [
   AudioEncoding.opus,
   AudioEncoding.aac,
+  // ADPCM 排在裸 PCM 之前：它已经能用，弱网优先省带宽。
+  AudioEncoding.imaAdpcm,
   AudioEncoding.pcm16,
 ];
 

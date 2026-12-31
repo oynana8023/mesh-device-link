@@ -71,7 +71,11 @@ const Set<DeviceCommand> dangerousCommands = {
 /// MJPEG——不需要硬件编解码器就能出画面（Android 用系统 JPEG 编码，桌面端由
 /// Dart 侧 `Image.memory` 直接解码显示），是投屏 / 摄像头预览的第一条真链路。
 /// H.264 / H.265 待编码器落地后再进本清单。
-const Set<AudioEncoding> baselineAudioEncodings = {AudioEncoding.pcm16};
+const Set<AudioEncoding> baselineAudioEncodings = {
+  AudioEncoding.pcm16,
+  // ADPCM 是 Dart 侧纯算术编解码，双端同构、不需要平台编码器，因此也进基线。
+  AudioEncoding.imaAdpcm,
+};
 const Set<VideoEncoding> baselineVideoEncodings = {
   VideoEncoding.mjpeg,
   VideoEncoding.rawYuv,
