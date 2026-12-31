@@ -123,7 +123,7 @@ void main() {
     repo.dispose();
   });
 
-  test('已结束的任务不能取消；未结束的下载不提供取消', () {
+  test('已结束的任务不能取消；不存在的任务返回 false', () {
     final repo = _repo(_SlowChannel());
     repo.upsertTransfer(FileTransferTask(
       taskId: 'done-1',

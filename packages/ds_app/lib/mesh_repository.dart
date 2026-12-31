@@ -18,6 +18,7 @@ import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'file_transfer/inbound_file_sink.dart';
+import 'file_transfer/prefix_crc.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
 import 'audio_output.dart';
@@ -1702,8 +1703,18 @@ class MeshRepository extends ChangeNotifier {
 
     final relPath =
         (remoteRelPath == null || remoteRelPath.isEmpty) ? null : remoteRelPath;
-    final probe =
+    var probe =
         await _probeResumeOffset(peerId, taskId, name, total, relPath: relPath);
+    if (probe.offset > 0 && probe.prefixCrc != null) {
+      // 对端说有半截、还报了采样 CRC：拿源文件同前缀比一下。
+      // 同名同长但不是同一个文件（换了版本、改过内容）就从头来，
+      // 否则会拼出一个「前半旧、后半新」的坏文件——这比重新传一遍贵得多。
+      final mine = await prefixCrc32(source, probe.offset);
+      if (mine != probe.prefixCrc) {
+        probe = await _probeResumeOffset(peerId, taskId, name, total,
+            relPath: relPath, reset: true);
+      }
+    }
     final startOffset = probe.offset;
     if (startOffset >= total && total > 0) {
       // 对端其实已经收全了（只是没改名）：直接标记完成，不必再发一遍。
@@ -1823,6 +1834,7 @@ class MeshRepository extends ChangeNotifier {
     String name,
     int total, {
     String? relPath,
+    bool reset = false,
   }) async {
     final channel = _channel;
     if (channel == null) return const _ProbeReply(0, null);
@@ -1834,6 +1846,8 @@ class MeshRepository extends ChangeNotifier {
         'name': name,
         'totalBytes': total,
         if (relPath != null) 'relPath': relPath,
+        // reset：请对端把本地半截文件清掉，从头来（续传校验对不上时用）。
+        if (reset) 'reset': true,
       });
     } catch (_) {
       _resumeWaiters.remove(taskId);
@@ -1843,7 +1857,7 @@ class MeshRepository extends ChangeNotifier {
       final reply = await completer.future.timeout(resumeProbeTimeout);
       final offset =
           reply.offset < 0 ? 0 : (reply.offset > total ? total : reply.offset);
-      return _ProbeReply(offset, reply.tcpPort);
+      return _ProbeReply(offset, reply.tcpPort, reply.prefixCrc);
     } on TimeoutException {
       return const _ProbeReply(0, null);
     } finally {
@@ -1871,7 +1885,9 @@ class MeshRepository extends ChangeNotifier {
     }
     final waiter = _resumeWaiters[taskId];
     if (waiter == null || waiter.isCompleted) return;
-    waiter.complete(_ProbeReply(value < 0 ? 0 : value, port));
+    final crc =
+        payload['partCrc'] is num ? (payload['partCrc'] as num).toInt() : null;
+    waiter.complete(_ProbeReply(value < 0 ? 0 : value, port, crc));
   }
 
   /// 对端要发文件前先问「我收到哪了」：按本机 `.part` 长度作答。
@@ -1900,6 +1916,11 @@ class MeshRepository extends ChangeNotifier {
       expectedTotalSize: total,
       relativePath: relPath,
     );
+    if (payload['reset'] == true) {
+      // 对端说「续传对不上」：把半截文件删掉，别再拿旧内容续。
+      final part = File(sink.partPath);
+      if (await part.exists()) await part.delete();
+    }
     final resume = await sink.prepare(totalSize: total);
     if (total != null && total > 0 && resume >= total) {
       // 已经收全了，只是没改名：这次直接收尾，让对端别再发一遍。
@@ -1933,10 +1954,20 @@ class MeshRepository extends ChangeNotifier {
     } catch (_) {
       tcpPort = null;
     }
+    // 带上已收字节的采样 CRC：对端据此确认「这半截文件确实是这个文件」。
+    var partCrc = 0;
+    if (resume > 0) {
+      try {
+        partCrc = await prefixCrc32(File(sink.partPath), resume);
+      } catch (_) {
+        partCrc = 0;
+      }
+    }
     await channel.sendTo(from, MeshMessageKind.fileProgress, {
       'taskId': taskId,
       'receivedBytes': resume,
       if (tcpPort != null) 'tcpPort': tcpPort,
+      if (resume > 0) 'partCrc': partCrc,
     });
   }
 
@@ -4486,10 +4517,13 @@ class _FrameSample {
 
 /// 续传探测应答：对端已收字节数 + 它的文件 TCP 端口（未起监听时为 null）。
 class _ProbeReply {
-  const _ProbeReply(this.offset, this.tcpPort);
+  const _ProbeReply(this.offset, this.tcpPort, [this.prefixCrc]);
 
   final int offset;
   final int? tcpPort;
+
+  /// 对端已收字节的采样 CRC32；旧版本对端不回，退化成只按长度续传。
+  final int? prefixCrc;
 }
 
 /// 已受理的入站文件声明：TCP 连接不带身份，靠它把连接认回到具体对端。
