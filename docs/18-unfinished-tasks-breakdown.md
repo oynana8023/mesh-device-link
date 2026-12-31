@@ -1496,3 +1496,17 @@
 - 线性插值重采样不是高质量算法（无抗混叠低通），48k→44.1k 会有轻微混叠；听感先要「能听懂」，后续可换窗函数 / 多相滤波。
 - 回放侧按包写入，若对端帧节奏不均会出现缓冲欠载（表现为轻微断续），抖动缓冲已在 Dart 侧重排，真正的恒定速率喂数据要靠独立渲染线程，列为后续。
 - 编码仍是 PCM16 裸流，带宽未优化。
+
+### 51. 音频转换算法抽成可移植头文件 + CI 算法测试
+
+**背景**：50 段的双向格式转换是「云端做不到验证」的典型——Windows 侧车只能在 Windows 上编译，算法错了也只在真机听感上暴露。既然这段逻辑不依赖任何 Windows API，就应该从侧车里拆出来，用可移植编译器直接测。
+
+**本轮落地**：
+- 新增 `apps/desktop/windows/runner/audio_format_convert.h`（纯 C++17，只依赖 `<cstdint>/<cstring>/<vector>`）：`AudioConvertState`、`ReadSampleFloat`（float32/float64/int16/int24/int32 → 归一 float，全程削波到 [-1,1]）、`AppendInterleaved`（按目标声道数解交织，降混取均值 / 升混复制末声道）、`AppendPcm16`、`Produce`（线性重采样 + float32/PCM16 编码 + 历史裁剪）、`Configure`。
+- 侧车 `mesh_platform_handler.h/.cpp` 改为 `using AudioConvertState = mesh_audio::AudioConvertState;` 并删掉重复实现，`AppendMixInput` / `AppendPcm16Input` / `ProduceConverted` / `ConfigureConvert` 变成薄封装（只负责把 `WAVEFORMATEX` 字段翻译成参数）。侧车与测试从此跑同一份代码，不存在「测的和跑的不是一个东西」。
+- 新增 `tools/native/audio_format_convert_test.cpp`：16 项断言覆盖四种位深解码、越界削波、立体声降单声道取均值、单声道升立体声复制、48k→44.1k 与 44.1k→48k 帧数比例、**分两包与一次喂入输出逐字节一致（重采样相位跨包连续）**、200 包后历史仍有界、非法规格回落与空指针安全。
+- `analyze.yml` 增加「原生音频转换算法测试（C++）」步骤：`g++ -std=c++17 -O2 -Wall -Wextra -Werror` 编译并运行，红即阻塞合并。
+
+**验证基线**：本地 g++ 编译 0 warning、16 项全部通过；Dart 侧无改动（七处 analyze 0 issue 沿用），C++ 侧车由 build-desktop 兜底编译。
+
+**边界**：算法测试只能证明「数学对」，不能证明「WASAPI 时序对」——缓冲欠载、设备独占、采样率被系统强制重采样仍需真机听感验收。

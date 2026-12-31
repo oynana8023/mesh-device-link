@@ -11,21 +11,10 @@
 #include <thread>
 #include <vector>
 
-/// 音频格式转换状态（双向共用）。
-///
-/// 端点混音格式常见为 48kHz / 32 位浮点 / 立体声，而会话协商规格通常是
-/// 44.1kHz / PCM16 / 单声道。把原样字节直接对端播放会变调、出噪，所以采集侧
-/// 转成协商规格、回放侧转成端点格式：位深解码 / 声道映射 / 线性重采样。
-struct AudioConvertState {
-  /// 下一个输出样点在输入历史中的位置（单位：输入帧）。
-  double next_src_pos = 0.0;
-  /// 已按目标声道数解交织的输入样点历史（float，[-1,1]）。
-  std::vector<float> history;
-  double src_rate = 0.0;
-  double dst_rate = 0.0;
-  int src_channels = 0;
-  int dst_channels = 0;
-};
+#include "audio_format_convert.h"
+
+/// 音频转换状态沿用可移植实现，桌面侧车与 CI 算法测试共用同一份代码。
+using AudioConvertState = mesh_audio::AudioConvertState;
 
 /// Windows 原生侧车：经 MethodChannel 与 Dart 侧互通。
 ///
