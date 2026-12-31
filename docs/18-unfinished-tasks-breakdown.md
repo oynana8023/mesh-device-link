@@ -2138,3 +2138,38 @@ MF），云端拿不到、也不能交叉验证，写了就是没跑过的死代
 
 **边界**：同意之后的实际采集与回放仍由原生侧车承接，闸门只负责「问一句 +
 转发决策」；文案进 `AppStrings` + `AppLocalizations` 中英双语。
+
+### 78. 声音落到哪台音响：输出端点清单 + 指定端点（ack 带 data）
+
+**问题**：用户说「手机声音要出在电脑接的蓝牙音响上」，可代码里渲染端点永远是
+`GetDefaultAudioEndpoint(eRender, eConsole)`——系统默认是显示器喇叭，就只能在
+显示器喇叭响，选不了。而且**命令回执只能带 message，带不回清单**，UI 根本没法列。
+
+**做法**：
+1. **回执扩出 `data`**：`CommandReceipt` 新增 `Map<String, dynamic>? data`，
+   `buildAckPayload` 有值才写 `receipt.data`，`parseAckPayload` 读回；两端旧版本
+   看到多余键直接忽略，向后兼容。
+2. **协议新增两条命令**：`audioOutputList`（列端点，结果随 ack.data 回）、
+   `audioOutputSet`（指定端点；空串回系统默认）。权限都走 `controlPeripheral`，
+   进双端落地目录，`docs/19 §5` 同步。
+3. **Windows**：`ListRenderEndpoints()` 经 `IMMDeviceEnumerator::EnumAudioEndpoints(
+   eRender, DEVICE_STATE_ACTIVE)` + `PKEY_Device_FriendlyName` 拿 ID / 友好名 /
+   是否默认；`EnsureAudioRenderer` 若用户钉了端点就用 `GetDevice(id)`，端点已被
+   拔掉则回落默认并写明原因。改选时 `ReleaseAudioRenderer()`，下一帧按新端点重建。
+4. **Android**：`AudioManager.getDevices(GET_DEVICES_OUTPUTS)` 列端点（`productName`
+   API 23 守卫）；选定后 `AudioTrack.setPreferredDevice(device)` 原地切，切不动就
+   释放轨道让下一帧重建。
+5. **Dart 层**：`AudioOutputEndpoint` 保留 ID 原类型（Windows 字符串 / Android 整数，
+   不互转）；`refreshAudioOutputs` / `setAudioOutput` / `audioOutputsOf` /
+   `selectedAudioOutputOf` 落在仓库；概览页外设分区多一个「声音输出」按钮，
+   弹 `RadioListTile` 选择器，首项固定「跟随系统默认」。
+6. **校验放宽**：`audioOutputSet` 的 `deviceId` 允许字符串或非负整数，
+   Windows / Android 各取自己那一种，不再强行统一成字符串。
+
+**测试**：`audio_output_test` 5 条（非法结构 / 字符串 ID / 整数 ID 不转型 /
+名称缺失兜底 / 跳过缺 id 项）；`platform_capability_test` 双端目录期望同步；
+`sidecar_source_consistency_test` 三向一致（文档 ↔ 目录 ↔ 侧车源码字符串）；
+ds_protocol 169、ds_control 232、ds_app 296 全绿。
+
+**边界**：Windows 只列 `DEVICE_STATE_ACTIVE` 的渲染端点，已禁用的设备不出现；
+Android 侧「默认」标记按本机选定的端点算，没选过时全部不标默认（不猜系统默认是哪个）。

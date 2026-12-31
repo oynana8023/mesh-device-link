@@ -254,6 +254,17 @@ class CommandDispatcher {
         if (maxFps is! int || maxFps < 1 || maxFps > 60) {
           return '帧率上限 maxFps 需为 1–60 的整数';
         }
+      case DeviceCommand.audioOutputSet:
+        if (!args.containsKey('deviceId')) {
+          return '缺少 deviceId（空串表示跟随系统默认输出）';
+        }
+        final deviceId = args['deviceId'];
+        // Windows 端点 ID 是字符串，Android 是端点编号整数；空串 = 回系统默认。
+        final numeric = deviceId is int;
+        if (deviceId is! String && !numeric) {
+          return 'deviceId 需为字符串或端点编号';
+        }
+        if (numeric && deviceId < 0) return 'deviceId 需为非负端点编号';
       case DeviceCommand.keyText:
         final text = args['text'];
         if (text is! String || text.isEmpty) return '输入文本不能为空';

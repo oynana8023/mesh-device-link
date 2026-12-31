@@ -55,6 +55,12 @@ class MeshPlatformHandler {
   /// 当前回放侧使用的对端规格（采样率 / 声道）；变化时重置转换状态。
   int render_spec_rate_ = 0;
   int render_spec_channels_ = 0;
+  /// 指定渲染端点 ID；空串表示跟随系统默认端点。对端改选音响时写入，
+  /// 下一次初始化（或立刻重建渲染器）即落到新端点。
+  /// 单独一把锁：初始化路径已在 render_init_mutex_ 内，不能再抢 audio_mutex_，
+  /// 否则与 audio_mutex_ → render_init_mutex_ 的层级反序，存在死锁风险。
+  std::mutex audio_device_mutex_;
+  std::string audio_device_id_;
 
   // WASAPI loopback 采集：采集默认渲染端点的回环声（系统回放声），后台线程
   // 读包经 `onAudioFrame` 回传 Dart；与回放资源独立管理，互不释放。

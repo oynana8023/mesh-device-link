@@ -67,7 +67,7 @@ Map<String, dynamic> buildCommandPayload(
 
 /// 构造回执载荷（被控端 → 控制端）。
 ///
-/// 结构：`{ requestId, receipt: { success, errorCode, message } }`。
+/// 结构：`{ requestId, receipt: { success, errorCode, message, data? } }`。
 Map<String, dynamic> buildAckPayload(
         String requestId, CommandReceipt receipt) =>
     {
@@ -76,6 +76,7 @@ Map<String, dynamic> buildAckPayload(
         'success': receipt.success,
         'errorCode': receipt.errorCode,
         'message': receipt.message,
+        if (receipt.data != null) 'data': receipt.data,
       },
     };
 
@@ -88,10 +89,12 @@ Map<String, dynamic> buildAckPayload(
   if (requestId is! String || requestId.isEmpty || rawReceipt is! Map) {
     return null;
   }
+  final rawData = rawReceipt['data'];
   final receipt = CommandReceipt(
     success: rawReceipt['success'] == true,
     errorCode: asStringOrNull(rawReceipt['errorCode']),
     message: asStringOrNull(rawReceipt['message']),
+    data: rawData is Map ? rawData.cast<String, dynamic>() : null,
   );
   return (requestId, receipt);
 }

@@ -19,6 +19,7 @@ import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
+import 'audio_output.dart';
 import 'l10n/app_localizations.dart';
 import 'settings_store.dart';
 
@@ -2246,10 +2247,18 @@ class MeshRepository extends ChangeNotifier {
         _dict.cmdNativeUnimplemented,
       );
     }
+    // 原生回执可能附带结构化数据（端点清单 / 换算后的规格），原样透传给
+    // 调用方与 ack 载荷；没有 data 键就不带，避免把空表当「有数据」。
+    final rawData = result['data'] ?? result['outputs'];
     return CommandReceipt(
       success: result['success'] == true,
       errorCode: asStringOrNull(result['errorCode']),
       message: asStringOrNull(result['message']),
+      data: rawData is List
+          ? {'outputs': rawData}
+          : rawData is Map
+              ? rawData.cast<String, dynamic>()
+              : null,
     );
   }
 
@@ -2674,6 +2683,51 @@ class MeshRepository extends ChangeNotifier {
           .where(
               (s) => s.consent == PeripheralConsent.pending && s.peerId != null)
           .toList();
+
+  /// 各对端可用的音频输出端点缓存（按需刷新，不主动轮询）。
+  final Map<String, List<AudioOutputEndpoint>> _audioOutputs = {};
+
+  /// 各对端当前选定的输出端点键；空串 / 缺省表示跟随系统默认输出。
+  final Map<String, String> _selectedAudioOutput = {};
+
+  /// 最近一次拉到的端点清单；未拉过返回空表。
+  List<AudioOutputEndpoint> audioOutputsOf(String peerId) =>
+      _audioOutputs[peerId] ?? const [];
+
+  /// 对端当前选定的输出端点键；跟随默认时为 null。
+  String? selectedAudioOutputOf(String peerId) {
+    final key = _selectedAudioOutput[peerId];
+    if (key == null || key.isEmpty) return null;
+    return key;
+  }
+
+  /// 拉取对端音频输出端点清单（走 `audioOutputList` 命令，结果随 ack 回传）。
+  Future<CommandReceipt> refreshAudioOutputs(String peerId) async {
+    final receipt = await sendCommand(
+      peerId,
+      DeviceCommand.audioOutputList,
+      const {},
+    );
+    if (receipt.success) {
+      _audioOutputs[peerId] = parseAudioOutputEndpoints(receipt.data);
+      _notify();
+    }
+    return receipt;
+  }
+
+  /// 指定对端声音从哪个端点输出；[deviceId] 传 null / 空串回系统默认。
+  Future<CommandReceipt> setAudioOutput(String peerId, Object? deviceId) async {
+    final receipt = await sendCommand(
+      peerId,
+      DeviceCommand.audioOutputSet,
+      {'deviceId': deviceId ?? ''},
+    );
+    if (receipt.success) {
+      _selectedAudioOutput[peerId] = deviceId?.toString() ?? '';
+      _notify();
+    }
+    return receipt;
+  }
 
   /// 对端可读名字；查不到时退化为设备 ID 前 8 位，不编造名字。
   String peerLabel(String peerId) {

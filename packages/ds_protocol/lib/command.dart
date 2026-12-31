@@ -104,4 +104,10 @@ enum DeviceCommand {
 
   /// 调整对端采集画质（JPEG 质量 + 帧率上限），由接收端按链路情况自动下发
   videoQualitySet,
+
+  /// 列出对端可用的音频输出端点（音响 / 蓝牙音箱 / HDMI 副屏喇叭）
+  audioOutputList,
+
+  /// 指定对端声音从哪个音频端点输出；空串表示跟随系统默认端点
+  audioOutputSet,
 }

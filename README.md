@@ -51,6 +51,7 @@
 - **音频真机验收**：真实出声 / 出麦、恒定速率渲染线程（避免缓冲欠载导致的轻微断续）、Opus / AAC 压缩编码、时间戳参与回放时钟对齐、各厂商 ROM 的省电白名单表现。
 - **Windows 被控命令**：真实 Win32 执行（音量 / 亮度 / 进程 / 休眠 / 重启 / 锁屏等）、Windows 蓝牙枚举（WinRT / WMI）。
 - **真机闭环**：视频解码渲染、弱网自适应与续流、E2EE 握手。
+- **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。
 - **授权弹窗**：对端要征用本机摄像头 / 麦克风 / 喇叭时本地弹窗征询，拒绝即回落 `peripheralStop`，同一会话不重复打扰。
 - **回声消除**：Android 麦克风采集自动挂 `AcousticEchoCanceler` + `NoiseSuppressor`，按设备实际 `enabled` 状态回执，诊断日志含 `audio.aec` 自检。
 - **音频已压缩**：IMA-ADPCM 4:1（Dart 侧纯算术、双端同构），PCM16 约 1.4Mbps → 约 350kbps；Opus/AAC 仍需原生编码器，未声明。

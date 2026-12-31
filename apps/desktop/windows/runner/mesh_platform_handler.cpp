@@ -10,6 +10,7 @@
 #include <iphlpapi.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <wbemidl.h>
 #include <comdef.h>
 #include <oleauto.h>
@@ -23,6 +24,7 @@
 #include <functional>
 #include <optional>
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
 
 #include <flutter/encodable_value.h>
@@ -38,6 +40,18 @@ std::string WideToUtf8(const WCHAR* wide) {
   std::string result(needed - 1, '\0');
   WideCharToMultiByte(CP_UTF8, 0, wide, -1, result.data(), needed, nullptr, nullptr);
   return result;
+}
+
+// UTF-8 窄串转宽串；入参为空返回空串。端点 ID 取回后再用它查设备。
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                                   static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring wide(needed, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                      static_cast<int>(utf8.size()), wide.data(), needed);
+  return wide;
 }
 
 // GetIfTable 枚举结果：错误码、非回环接口数、入 / 出八位组累计。
@@ -1041,6 +1055,89 @@ std::optional<double> GetMasterVolumeScalar() {
   return static_cast<double>(scalar);
 }
 
+// 渲染端点清单：设备 ID、友好名、是否系统默认。
+// 让用户能把「对端的声音」钉到指定音响（蓝牙音箱 / HDMI 副屏喇叭），
+// 而不是只能落在系统默认端点。取不到属性时名称回落为端点 ID，不编造。
+struct RenderEndpointInfo {
+  std::string id;
+  std::string name;
+  bool is_default = false;
+};
+
+std::string FriendlyNameOf(IMMDevice* device) {
+  IPropertyStore* store = nullptr;
+  std::string name;
+  if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) &&
+      store != nullptr) {
+    PROPVARIANT prop;
+    PropVariantInit(&prop);
+    if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &prop)) &&
+        prop.vt == VT_LPWSTR) {
+      name = WideToUtf8(prop.pwszVal);
+    }
+    PropVariantClear(&prop);
+    store->Release();
+  }
+  return name;
+}
+
+std::vector<RenderEndpointInfo> ListRenderEndpoints(std::string& message) {
+  std::vector<RenderEndpointInfo> out;
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr)) {
+    message = "枚举音频端点失败（COM 不可用）";
+    return out;
+  }
+
+  // 先记默认端点 ID，列表里标给用户看。
+  std::string default_id;
+  IMMDevice* default_device = nullptr;
+  if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole,
+                                                    &default_device)) &&
+      default_device != nullptr) {
+    LPWSTR wide_id = nullptr;
+    if (SUCCEEDED(default_device->GetId(&wide_id)) && wide_id != nullptr) {
+      default_id = WideToUtf8(wide_id);
+      CoTaskMemFree(wide_id);
+    }
+    default_device->Release();
+  }
+
+  IMMDeviceCollection* collection = nullptr;
+  hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection);
+  if (FAILED(hr) || collection == nullptr) {
+    enumerator->Release();
+    message = "枚举渲染端点失败";
+    return out;
+  }
+
+  UINT count = 0;
+  collection->GetCount(&count);
+  for (UINT i = 0; i < count; ++i) {
+    IMMDevice* device = nullptr;
+    if (FAILED(collection->Item(i, &device)) || device == nullptr) continue;
+    RenderEndpointInfo info;
+    LPWSTR wide_id = nullptr;
+    if (SUCCEEDED(device->GetId(&wide_id)) && wide_id != nullptr) {
+      info.id = WideToUtf8(wide_id);
+      CoTaskMemFree(wide_id);
+    }
+    info.name = FriendlyNameOf(device);
+    if (info.name.empty()) info.name = info.id;
+    info.is_default = !info.id.empty() && info.id == default_id;
+    if (!info.id.empty()) out.push_back(info);
+    device->Release();
+  }
+
+  collection->Release();
+  enumerator->Release();
+  if (out.empty()) message = "系统当前没有可用的渲染端点";
+  return out;
+}
+
 // 音频端点探测结果：是否可打开、混音格式、失败备注。
 struct AudioEndpointProbe {
   bool available = false;
@@ -1688,12 +1785,31 @@ bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
   }
 
   IMMDevice* device = nullptr;
-  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-  if (FAILED(hr)) {
-    if (device != nullptr) device->Release();
-    enumerator->Release();
-    message = "无默认音频渲染端点";
-    return false;
+  std::string wanted;
+  {
+    std::lock_guard<std::mutex> lock(audio_device_mutex_);
+    wanted = audio_device_id_;
+  }
+  if (!wanted.empty()) {
+    // 用户钉了端点：按 ID 取；设备已拔掉则回落默认端点，
+    // 并在 message 里写明回落原因，不让用户对着没声音乱猜。
+    hr = enumerator->GetDevice(Utf8ToWide(wanted).c_str(), &device);
+    if (FAILED(hr) && device != nullptr) {
+      device->Release();
+      device = nullptr;
+    }
+    if (FAILED(hr)) {
+      message = "指定音频端点不可用，已回落默认端点";
+    }
+  }
+  if (device == nullptr) {
+    hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    if (FAILED(hr)) {
+      if (device != nullptr) device->Release();
+      enumerator->Release();
+      message = "无默认音频渲染端点";
+      return false;
+    }
   }
 
   IAudioClient* client = nullptr;
@@ -2237,6 +2353,26 @@ void MeshPlatformHandler::HandleMethodCall(
     }
     return;
   }
+  // 渲染端点清单：给 UI 选「声音从哪个音响出来」。读不到就给空列表 + 原因。
+  if (method == "listAudioOutputs") {
+    std::string message;
+    const auto endpoints = ListRenderEndpoints(message);
+    flutter::EncodableList list;
+    for (const auto& item : endpoints) {
+      list.push_back(flutter::EncodableMap{
+          {"id", item.id},
+          {"name", item.name},
+          {"default", item.is_default},
+      });
+    }
+    result->Success(flutter::EncodableMap{
+        {"success", endpoints.empty() ? false : true},
+        {"message", message},
+        {"outputs", list},
+    });
+    return;
+  }
+
   if (method == "stopSpeakerPlayback") {
     // 释放 WASAPI 回放客户端；重复调用安全，下一会话惰性重建。
     ReleaseAudioRenderer();
@@ -2787,6 +2923,62 @@ void MeshPlatformHandler::HandleMethodCall(
 
     // 向当前前台窗口注入一段文本（IME 安全，不走按键映射）。
     // 画质热调：接收端按链路状况下发，采集循环下一帧即生效。
+    // 对端来问「你有哪些音响」：回执带上端点清单（ack 的 data 字段）。
+    if (command == "audioOutputList") {
+      std::string message;
+      const auto endpoints = ListRenderEndpoints(message);
+      flutter::EncodableList list;
+      for (const auto& item : endpoints) {
+        list.push_back(flutter::EncodableMap{
+            {"id", item.id},
+            {"name", item.name},
+            {"default", item.is_default},
+        });
+      }
+      result->Success(flutter::EncodableMap{
+          {"success", true},
+          {"message", endpoints.empty() ? message : std::string()},
+          {"data", flutter::EncodableMap{{"outputs", list}}},
+      });
+      return;
+    }
+
+    // 声音落到哪个音响：写入端点 ID 并重建渲染器，下一帧就从新端点出声；
+    // 空串表示跟随系统默认端点。设备不存在时回落默认端点并写明原因。
+    if (command == "audioOutputSet") {
+      const std::string device_id = stringArg("deviceId");
+      if (args_map == nullptr ||
+          args_map->find(flutter::EncodableValue("deviceId")) == args_map->end()) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "缺少 deviceId"},
+        });
+        return;
+      }
+      {
+        std::lock_guard<std::mutex> lock(audio_device_mutex_);
+        audio_device_id_ = device_id;
+      }
+      ReleaseAudioRenderer();
+      if (device_id.empty()) {
+        result->Success(flutter::EncodableMap{
+            {"success", true}, {"message", "已改回系统默认输出"}});
+        return;
+      }
+      std::string message;
+      const auto endpoints = ListRenderEndpoints(message);
+      const bool exists = std::any_of(
+          endpoints.begin(), endpoints.end(),
+          [&](const RenderEndpointInfo& e) { return e.id == device_id; });
+      result->Success(flutter::EncodableMap{
+          {"success", exists},
+          {"errorCode", exists ? "" : "invalid-arg"},
+          {"message", exists ? "输出已切换到指定音响" : "该端点当前不存在，已回落默认端点"},
+      });
+      return;
+    }
+
     if (command == "videoQualitySet") {
       const double quality = numericArg("quality");
       const double max_fps = numericArg("maxFps");

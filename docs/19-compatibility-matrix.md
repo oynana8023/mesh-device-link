@@ -81,6 +81,8 @@
 | 文本输入 `keyText` | 未落地 | 已落地（SendInput UNICODE 注入，不走按键映射） |
 | 外设串流起 `peripheralStart` | 已落地目录（喇叭上行 / 下行、麦克风上行；摄像头 / 收音机 / 副屏回 unsupported） | 已落地（喇叭 sink 预热 WASAPI 渲染端点；喇叭 / 麦克风 source 校验采集端点存在） |
 | 视频画质自适应 `videoQualitySet` | 已落地（改 MediaProjection 压缩质量与最小帧间隔，下一帧生效） | 已落地（改 Desktop Duplication / MF 的 JPEG 质量与帧间隔，热调不重启会话） |
+| 输出端点清单 `audioOutputList` | 已落地（AudioManager.getDevices 列输出端点，随 ack 的 data 回传；API 23 以下回空表） | 已落地（IMMDeviceEnumerator 枚举 eRender + PKEY_Device_FriendlyName） |
+| 指定输出端点 `audioOutputSet` | 已落地（AudioTrack.setPreferredDevice，原地切不动就重建轨道） | 已落地（GetDevice + 重建 WASAPI 渲染客户端，端点不存在回 invalid-arg 并回落默认） |
 | 外设串流停 `peripheralStop` | 已落地目录（释放麦克风 / 系统声 / 播放三路） | 已落地（停止采集线程 + 释放渲染客户端） |
 | 桌面其余 Win32 会话命令 | — | 空集合（全回 unsupported） |
 

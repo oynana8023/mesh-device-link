@@ -304,6 +304,16 @@ abstract final class AppStrings {
   static const inboundConsentAccept = '同意';
   static const inboundConsentReject = '拒绝';
 
+  // ---- 声音输出端点 ----
+
+  static const audioOutputTitle = '声音输出';
+  static const audioOutputEmpty = '对端没暴露可用的输出端点';
+  static const audioOutputApplied = '输出已切换';
+  static const audioOutputFailed = '输出切换失败';
+  static const audioOutputFollowSystem = '跟随系统默认';
+  static const audioOutputCurrentDefault = '当前系统默认';
+  static const audioOutputCancel = '取消';
+
   /// 「谁」请求使用「哪个外设」。
   static String inboundConsentBody(String peer, String role) =>
       '$peer 想使用本机的$role';

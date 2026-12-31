@@ -60,14 +60,19 @@ class CommandReceipt {
   final String? errorCode;
   final String? message;
 
+  /// 命令附带的返回数据（例如音频端点清单）；无数据为 null。
+  /// 只放结构化只读结果，不放会影响幂等判断的状态。
+  final Map<String, dynamic>? data;
+
   const CommandReceipt({
     required this.success,
     this.errorCode,
     this.message,
+    this.data,
   });
 
-  factory CommandReceipt.ok([String? message]) =>
-      CommandReceipt(success: true, message: message);
+  factory CommandReceipt.ok([String? message, Map<String, dynamic>? data]) =>
+      CommandReceipt(success: true, message: message, data: data);
 
   factory CommandReceipt.failed(String code, [String? message]) =>
       CommandReceipt(success: false, errorCode: code, message: message);

@@ -39,6 +39,8 @@ void main() {
           DeviceCommand.pointerDrag,
           DeviceCommand.pointerScroll,
           DeviceCommand.videoQualitySet,
+          DeviceCommand.audioOutputList,
+          DeviceCommand.audioOutputSet,
         }),
       );
     });
@@ -63,6 +65,8 @@ void main() {
           DeviceCommand.peripheralStart,
           DeviceCommand.peripheralStop,
           DeviceCommand.videoQualitySet,
+          DeviceCommand.audioOutputList,
+          DeviceCommand.audioOutputSet,
         }),
       );
     });

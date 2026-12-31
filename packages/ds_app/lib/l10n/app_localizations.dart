@@ -523,6 +523,22 @@ class AppStringsDictionary {
       _isEn ? 'Allow' : AppStrings.inboundConsentAccept;
   String get inboundConsentReject =>
       _isEn ? 'Deny' : AppStrings.inboundConsentReject;
+  String get audioOutputTitle =>
+      _isEn ? 'Audio output' : AppStrings.audioOutputTitle;
+  String get audioOutputEmpty => _isEn
+      ? 'The peer exposed no audio output endpoints'
+      : AppStrings.audioOutputEmpty;
+  String get audioOutputApplied =>
+      _isEn ? 'Output switched' : AppStrings.audioOutputApplied;
+  String get audioOutputFailed =>
+      _isEn ? 'Failed to switch output' : AppStrings.audioOutputFailed;
+  String get audioOutputFollowSystem =>
+      _isEn ? 'Follow system default' : AppStrings.audioOutputFollowSystem;
+  String get audioOutputCurrentDefault =>
+      _isEn ? 'Current system default' : AppStrings.audioOutputCurrentDefault;
+  String get audioOutputCancel =>
+      _isEn ? 'Cancel' : AppStrings.audioOutputCancel;
+
   String inboundConsentBody(String peer, String role) => _isEn
       ? '$peer wants to use your $role'
       : AppStrings.inboundConsentBody(peer, role);

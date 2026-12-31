@@ -94,6 +94,11 @@ class MainActivity : FlutterActivity() {
   private var micEchoCanceler: android.media.audiofx.AcousticEchoCanceler? = null
   private var micNoiseSuppressor: android.media.audiofx.NoiseSuppressor? = null
 
+  /// 指定输出端点 ID（AudioDeviceInfo.id）；-1 表示跟随系统默认输出。
+  /// 新建 AudioTrack 时经 `setPreferredDevice` 生效；改选后重建轨道下一帧生效。
+  @Volatile
+  private var preferredOutputDeviceId = -1
+
   /// 扬声器回放：AudioTrack 实例；未回放为 null。首帧惰性创建。
   private var speakerTrack: AudioTrack? = null
 
@@ -1517,8 +1522,38 @@ class MainActivity : FlutterActivity() {
       track?.release()
       return null
     }
+    // 用户选定的输出端点：取不到就在默认端点出声，不静默失败。
+    val wanted = preferredOutputDeviceId
+    if (wanted >= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      outputDevicesById()[wanted]?.let { device ->
+        runCatching { track.setPreferredDevice(device) }
+      }
+    }
     speakerTrack = track
     return track
+  }
+
+  /// 系统当前可用的输出端点（按 AudioDeviceInfo.id 建索引）；API 23 以下返回空表。
+  private fun outputDevicesById(): Map<Int, AudioDeviceInfo> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyMap()
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+      .associateBy { it.id }
+  }
+
+  /// 输出端点清单（id / 名称 / 是否当前选定）。
+  private fun listAudioOutputs(): List<Map<String, Any?>> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val current = preferredOutputDeviceId
+    return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { device ->
+      mapOf(
+        "id" to device.id,
+        "name" to (device.productName?.toString().orEmpty()
+          .ifEmpty { "输出 ${device.id}" }),
+        "default" to (device.id == current),
+      )
+    }
   }
 
   /// 回放一帧对端 PCM 块：写入 AudioTrack 外放。空块静默丢弃；
@@ -1993,6 +2028,56 @@ class MainActivity : FlutterActivity() {
           "intervalMs" to videoFrameMinIntervalMs,
           "message" to "画质已更新",
         )
+      }
+      "audioOutputList" -> buildMap<String, Any?> {
+        val outputs = listAudioOutputs()
+        put("success", true)
+        put("message", if (outputs.isEmpty()) "本机未暴露输出端点清单" else "")
+        put("data", mapOf("outputs" to outputs))
+      }
+      "audioOutputSet" -> {
+        if (!args.containsKey("deviceId")) {
+          return failed("invalid-arg", "缺少 deviceId")
+        }
+        val raw = args["deviceId"]
+        val wanted = when (raw) {
+          is Number -> raw.toInt()
+          is String -> raw.toIntOrNull() ?: -1
+          else -> -1
+        }
+        if (raw is String && raw.isEmpty()) {
+          // 空串 = 回到系统默认输出：清掉偏好并重建轨道。
+          preferredOutputDeviceId = -1
+          runCatching {
+            speakerTrack?.release()
+            speakerTrack = null
+          }
+          return ok("已改回系统默认输出")
+        }
+        if (wanted < 0) return failed("invalid-arg", "deviceId 需为端点编号")
+        val devices = outputDevicesById()
+        val device = devices[wanted] ?: return failed(
+          "invalid-arg",
+          "该端点当前不存在，已回落默认端点",
+        )
+        preferredOutputDeviceId = wanted
+        // 轨道已在放音就原地切；重建会断一下声音，能原地切就不重建。
+        val track = speakerTrack
+        val applied = if (track != null) {
+          runCatching { track.setPreferredDevice(device) }.isSuccess
+        } else {
+          true
+        }
+        return if (applied) {
+          ok("输出已切换到指定音响")
+        } else {
+          // 原地切失败就释放轨道，下一帧按新端点重建。
+          runCatching {
+            speakerTrack?.release()
+            speakerTrack = null
+          }
+          ok("轨道已重建，下一帧生效")
+        }
       }
       "volumeSet" -> {
         val volume = (args["volume"] as? Number)?.toInt()

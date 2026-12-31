@@ -10,6 +10,7 @@ import 'page_common.dart';
 import 'shared_widgets.dart';
 import 'quick_action_dialog.dart';
 import '../touchpad_screen.dart';
+import '../widgets/audio_output_picker.dart';
 
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
@@ -471,6 +472,12 @@ List<Widget> _peripheralSection(
 
   return [
     SectionHeader(title: strings.sectionPeripheral),
+    // 对端声音从哪个音响出来：只有对端声明了 audioOutputSet 才给这个入口。
+    if (peerId != null && audioOutputAvailable(repository, peerId))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: AudioOutputEntry(repository: repository, peerId: peerId),
+      ),
     for (final role in PeripheralRole.values)
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
