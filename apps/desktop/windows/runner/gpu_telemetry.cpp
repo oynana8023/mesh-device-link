@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <pdh.h>
+#include <pdhmsg.h>  // PDH_MORE_DATA / PDH_CSTATUS_*：状态码在 pdhmsg.h 里，pdh.h 不带
 
 #include <algorithm>
 #include <cmath>
