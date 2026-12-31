@@ -1603,3 +1603,34 @@ peripheralStart」——用户看到的现象就是「麦克风和喇叭你都�
 
 **边界**：环形缓冲 1 秒容量，只解决引擎侧供数节奏；端到端延迟仍由采集块（20ms）+ 网络
 抖动 + 重排闸门（240ms 上限）决定。静态审查 + CI 编译 + 算法测试通过，听感待真机。
+
+### 57. 投屏第一路真链路：Android 屏幕 → MJPEG → 对端 Dart 直接显示
+
+**缺口**：视频三路（摄像头 / 副屏 / 投屏）此前只有「信令 + 会话状态 + 原生占位」，
+Android `startScreenCapture` 直接回 `unsupported`（连授权弹窗都不拉），Windows
+`renderVideoFrame` 也回 `unsupported`。用户界面上一按就是红。
+
+**落地（不做 H.264，先做能看见画面的最短路径）**：
+- 协议：`VideoEncoding` 新增 `mjpeg`，编码优选顺序改为 h264 → h265 → **mjpeg** →
+  rawYuv（同属「无硬件编码器也能跑」的档，MJPEG 比裸 YUV 省一个量级带宽）；
+  `baselineVideoEncodings` 变为 `{mjpeg, rawYuv}`，H.264/H.265 仍未进基线。
+- Android：`startScreenCapture` 走 `createScreenCaptureIntent()` → `startActivityForResult`
+  （请求码 1003，与系统声采集的 1002 分开）→ 授权后 `getMediaProjection` →
+  `ImageReader(RGBA_8888)` + `VirtualDisplay(AUTO_MIRROR)` → 帧回调里 `acquireLatestImage`
+  → 按 `rowStride` 处理对齐填充 → 裁到有效宽度 → `Bitmap.compress(JPEG, 60)` →
+  `onVideoFrame` 上行。长边限 960、间隔 ≥100ms（10fps），超频帧直接丢；注册
+  `MediaProjection.Callback` 处理系统撤销；停止时释放 VirtualDisplay / ImageReader /
+  HandlerThread / 令牌。
+- Dart：视频 sink 帧**不再下发原生 `renderVideoFrame`**，改为存「最新一帧」并限流
+  10fps 通知重绘；新增 `latestVideoFrameOf(peerId, role)`（超 3 秒无新帧返回 null，
+  避免卡死后画面假装还在推）。`PeripheralCard` 新增可选 `preview`，按 16:10 圆角
+  铺满卡片底部，无帧不占位。UI 用 `Image.memory(gaplessPlayback: true)` 解码显示。
+
+**测试**：协议包 169 全绿（含基线编码断言已更新）；`ds_app` 273 全绿（新增「视频 sink
+帧留 Dart 侧不进原生」用例，两条旧断言改成「不走 renderVideoFrame」）；`ds_ui` 70
+全绿（新增预览 16:10 / 无帧不占位）；七处 `flutter analyze` 0 issue。
+
+**边界**：只有 Android→对端（看手机屏幕）这一向；Windows 桌面采集（Desktop
+Duplication）、摄像头（Camera2 / Media Foundation）、副屏渲染与触摸回传仍未落地，
+仍如实 unsupported。MJPEG 无帧间预测，同画质码率比 H.264 高 5–10 倍，1080p 投屏在
+弱 Wi-Fi 上会掉帧（当前 960 长边 + 10fps 是为这个折中）。

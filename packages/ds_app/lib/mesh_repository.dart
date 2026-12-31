@@ -366,6 +366,13 @@ class MeshRepository extends ChangeNotifier {
   /// 直接写回放轨道会出现杂音 / 卡顿，先按序号归一再交付。
   final Map<String, JitterBuffer<StreamFramePacket>> _audioGates = {};
 
+  /// 视频 sink 会话的最新一帧（MJPEG 字节），按 `peerId:role` 索引。
+  /// Dart 侧直接 `Image.memory` 解码显示，不经过原生渲染管线。
+  final Map<String, Uint8List> _latestVideoFrames = {};
+
+  /// 最近一次 video 帧通知时间（ms）：限流 10fps 重绘，避免每帧都重建整页。
+  final Map<String, int> _lastVideoNotifyAt = {};
+
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
 
@@ -1960,6 +1967,8 @@ class MeshRepository extends ChangeNotifier {
       if (!wasOnline && isOnline) {
         entry.value.restore();
         _streamSamples.remove(entry.key);
+      _latestVideoFrames.remove(entry.key);
+      _lastVideoNotifyAt.remove(entry.key);
       } else if (wasOnline && !isOnline) {
         entry.value.reconnect();
         _streamSamples.remove(entry.key);
@@ -2813,19 +2822,15 @@ class MeshRepository extends ChangeNotifier {
         _deliverSinkAudio(key, method, spec, packet);
         return;
       }
-      final args = <String, dynamic>{
-        'payload': packet.payload,
-        'spec': spec,
-      };
-      args['codec'] = packet.videoCodec?.name;
-      args['keyFrame'] = packet.keyFrame;
-      args['timestampMs'] = packet.timestampMs;
-      _platformBridge
-          ?.invokeMethod<Map<Object?, Object?>>(
-            method,
-            args,
-          )
-          .catchError((_) => null);
+      // 视频帧留在 Dart 侧渲染：MJPEG 是完整帧，`Image.memory` 直接解码即可，
+      // 不需要原生渲染管线；原生 `renderVideoFrame` 留作将来硬件解码接入点。
+      _latestVideoFrames[key] = packet.payload;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final lastAt = _lastVideoNotifyAt[key] ?? 0;
+      if (nowMs - lastAt >= _videoNotifyMinIntervalMs) {
+        _lastVideoNotifyAt[key] = nowMs;
+        _notify();
+      }
     });
   }
 
@@ -2921,6 +2926,28 @@ class MeshRepository extends ChangeNotifier {
       }
     }
   }
+
+  /// 视频 sink 会话的最新一帧（MJPEG / 裸帧字节）；无帧或非视频会话返回 null。
+  ///
+  /// UI 用 `Image.memory` 直接显示；超过 [videoFrameStaleMs] 未更新的旧帧也返回
+  /// null，避免会话卡死后画面停在最后一帧让人误以为还在推。
+  Uint8List? latestVideoFrameOf(String peerId, PeripheralRole role) {
+    final key = _peripheralKey(peerId, role);
+    final frame = _latestVideoFrames[key];
+    if (frame == null) return null;
+    final at = _lastVideoNotifyAt[key] ?? 0;
+    if (at > 0 &&
+        DateTime.now().millisecondsSinceEpoch - at > videoFrameStaleMs) {
+      return null;
+    }
+    return frame;
+  }
+
+  /// 视频帧重绘最小间隔（100ms ≈ 10fps）。
+  static const int _videoNotifyMinIntervalMs = 100;
+
+  /// 视频帧过期阈值：超过 3 秒没有新帧就当作画面已停。
+  static const int videoFrameStaleMs = 3000;
 
   PeripheralStreamDirection _defaultInboundDirection(PeripheralRole role) =>
       defaultDirectionFor(role);

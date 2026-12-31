@@ -2886,6 +2886,55 @@ void main() {
     repo.dispose();
   });
 
+  test('视频 sink 帧留在 Dart 侧供预览，不再下发给原生渲染', () async {
+    // MJPEG 是完整帧，Dart 用 Image.memory 直接解码；原生 renderVideoFrame
+    // 仍返回 unsupported，下发只会白跑一趟，所以这条路必须不走原生。
+    const channelName = 'devicemesh/bridge-video-preview';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final nativeCalls = <String>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      nativeCalls.add(call.method);
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.sink,
+      videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+      peerId: 'p1',
+    );
+    final screen = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
+
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
+        isNull);
+
+    screen.emit(Uint8List.fromList([1, 2, 3]), seq: 0, codec: VideoEncoding.mjpeg);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
+        Uint8List.fromList([1, 2, 3]));
+    expect(nativeCalls.contains('renderVideoFrame'), isFalse);
+
+    // 新帧覆盖旧帧：预览永远显示最新一帧，不缓存历史。
+    screen.emit(Uint8List.fromList([9, 9]), seq: 1, codec: VideoEncoding.mjpeg);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
+        Uint8List.fromList([9, 9]));
+    repo.dispose();
+  });
+
   test('音频缺口超过等待上限后跳过，不把后续声音卡死', () async {
     const channelName = 'devicemesh/bridge-audio-gap';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
@@ -3019,10 +3068,10 @@ void main() {
     camera.emit(frame);
     await Future<void>.delayed(Duration.zero);
 
-    expect(calls.length, 1);
-    expect(invokedMethod, 'renderVideoFrame');
-    expect(calls.first['payload'], equals(frame));
-    expect((calls.first['spec'] as Map<Object?, Object?>)['width'], 960);
+    expect(invokedMethod, isNot('renderVideoFrame'));
+    expect(calls, isEmpty);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.camera), equals(frame));
+    repo.dispose();
   });
 
   test('采集帧按音频/视频角色分流：麦克风收音频帧，摄像头收视频帧', () async {
@@ -3056,7 +3105,7 @@ void main() {
     expect(camera.sentCount, 1);
   });
 
-  test('副屏 sink 会话入站帧推原生渲染并携带视频规范', () async {
+  test('副屏 sink 会话入站帧留在 Dart 侧供预览（不再下发原生渲染）', () async {
     const channelName = 'devicemesh/bridge-screen';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
     final channel =
@@ -3099,13 +3148,14 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
 
-    expect(calls.length, 1);
-    expect(invokedMethod, 'renderVideoFrame');
-    expect(calls.first['payload'], equals(frame));
-    expect(calls.first['codec'], VideoEncoding.h264.name);
-    expect(calls.first['keyFrame'], true);
-    expect(calls.first['timestampMs'], 1700);
-    expect((calls.first['spec'] as Map<Object?, Object?>)['width'], 1024);
+    // 视频帧不再下发给原生 renderVideoFrame：MJPEG / 单帧由 Dart 侧解码显示。
+    expect(invokedMethod, isNot('renderVideoFrame'));
+    expect(calls, isEmpty);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
+        equals(frame));
+    // 会话的视频规范照旧协商并保留，UI / 日志仍可读到。
+    expect(repo.peripheralSession?.videoSpec?.width, 1024);
+    repo.dispose();
   });
 
   test('触摸回传：放行指针/文本命令，拒绝非输入类命令', () async {

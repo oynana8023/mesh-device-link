@@ -11,6 +11,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import java.io.ByteArrayOutputStream
 import android.os.Debug
 import android.os.Environment
 import android.os.HardwarePropertiesManager
@@ -46,6 +47,9 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
 import android.media.Image
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.media.ImageReader
 import android.graphics.ImageFormat
 import android.os.Handler
@@ -104,9 +108,18 @@ class MainActivity : FlutterActivity() {
   /// 待回执的调用：openCamera / 会话配置为异步，回调内再回包，避免挂起不回包。
   private var cameraPendingResult: MethodChannel.Result? = null
 
-  /// 副屏屏幕采集标志；真实 MediaProjection 投影管线待真机落地。
+  /// 副屏屏幕采集标志（MediaProjection 投影 → JPEG 帧上行）。
   @Volatile
   private var screenCapturing = false
+  /// 屏幕采集的投影令牌 / 虚拟显示器 / 帧读取器 / 回调线程。
+  private var screenProjection: MediaProjection? = null
+  private var screenVirtualDisplay: DisplayManager.VirtualDisplay? = null
+  private var screenImageReader: ImageReader? = null
+  private var screenThread: HandlerThread? = null
+  /// 屏幕采集启动请求的回执；等授权弹窗返回后才回。
+  private var pendingScreenResult: MethodChannel.Result? = null
+  /// 上一帧上行时间（elapsedRealtime）：限制到 10fps，避免把无线带宽打满。
+  private var lastVideoFrameAt = 0L
 
   /// 系统声采集（AudioPlaybackCapture）：MediaProjection 令牌 / 采集轨道 / 线程。
   /// 每次会话都要用户重新授权；未授权、低版本或初始化失败一律回执 unsupported。
@@ -149,6 +162,13 @@ class MainActivity : FlutterActivity() {
 
     /// 屏幕录制（MediaProjection）授权请求码；授权结果在 [onActivityResult] 回包。
     private const val PROJECTION_REQUEST_CODE = 1002
+    /// 屏幕画面采集（投屏 / 副屏）的授权请求码，与系统声采集分开。
+    private const val PROJECTION_REQUEST_CODE_SCREEN = 1003
+
+    /// 投屏长边上限（像素）与 JPEG 质量、最小帧间隔（10fps）。
+    private const val VIDEO_FRAME_MAX_LONG_SIDE = 960
+    private const val VIDEO_FRAME_QUALITY = 60
+    private const val VIDEO_FRAME_MIN_INTERVAL_MS = 100L
 
     /// 采集 / 回放块大小（字节）：按 [millis] 毫秒与协商规格的声道、位深算。
     /// 块越大端到端延迟越高（对端听到的声音越滞后），20ms 是延迟与线程唤醒
@@ -1146,6 +1166,17 @@ class MainActivity : FlutterActivity() {
       beginSystemAudioCapture(pending, resultCode, data)
       return
     }
+    if (requestCode == PROJECTION_REQUEST_CODE_SCREEN) {
+      val pending = pendingScreenResult
+      pendingScreenResult = null
+      if (pending == null) return
+      if (resultCode != RESULT_OK || data == null) {
+        pending.success(unsupported("已拒绝屏幕采集授权，无法投屏"))
+        return
+      }
+      beginScreenCapture(pending, resultCode, data)
+      return
+    }
     super.onActivityResult(requestCode, resultCode, data)
   }
 
@@ -1605,27 +1636,203 @@ class MainActivity : FlutterActivity() {
     result.success(unsupported("视频画面渲染尚未接入（解码 / 渲染管线待落地）"))
   }
 
-  /// 启动本机屏幕采集（副屏投屏源）：MediaProjection 授权与投影帧循环待
-  /// 真机落地，当前回 unsupported，不伪造可运行采集。
+  /// 启动本机屏幕采集（副屏 / 投屏源）：先拉起系统屏幕捕获授权，授权返回后
+  /// 再建虚拟显示器与帧读取器；每帧压 JPEG 经 onVideoFrame 上行。
   private fun startScreenCapture(result: MethodChannel.Result) {
-    screenCapturing = true
-    // TODO(真机): MediaProjection 投影管线，按官方流程落地——
-    // 1. MediaProjectionManager.createScreenCaptureIntent() 拉起授权弹窗，
-    //    经 ActivityResultLauncher 回调 RESULT_OK 后 getMediaProjection(
-    //    resultCode, data) 拿到 MediaProjection 令牌；
-    // 2. 注册 MediaProjection.Callback，系统撤销授权 / 停止时释放会话；
-    // 3. ImageReader.newInstance(w, h, YUV_420_888, 3) 取帧 Surface；
-    // 4. projection.createVirtualDisplay("ScreenCapture", w, h, density,
-    //    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)；
-    // 5. 帧经编码器封装后经 onVideoFrame 上行；Android 14+ 需前台服务
-    //    类型 mediaProjection；停止时 release VirtualDisplay / ImageReader / 令牌。
-    // 云端无法验证投影管线，暂回 unsupported。
-    result.success(unsupported("屏幕画面采集尚未接入（MediaProjection 管线待落地）"))
+    if (screenCapturing && screenVirtualDisplay != null) {
+      result.success(ok("屏幕采集已在运行"))
+      return
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+      result.success(unsupported("屏幕采集需 Android 5.0 及以上"))
+      return
+    }
+    val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+    if (manager == null) {
+      result.success(unsupported("系统未提供屏幕捕获服务"))
+      return
+    }
+    pendingScreenResult = result
+    try {
+      startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST_CODE_SCREEN)
+    } catch (_: Exception) {
+      pendingScreenResult = null
+      result.success(unsupported("拉起屏幕采集授权失败"))
+    }
   }
 
-  /// 停止屏幕采集；重复调用安全。
+  /// 授权通过后建 MediaProjection → VirtualDisplay → ImageReader，逐帧压 JPEG 上行。
+  /// 尺寸按长边 960 以内等比缩放（投屏看的是布局，不是像素级细节），10fps 限速。
+  private fun beginScreenCapture(
+    result: MethodChannel.Result,
+    resultCode: Int,
+    data: Intent,
+  ) {
+    val manager =
+      getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+    val token = try {
+      manager?.getMediaProjection(resultCode, data)
+    } catch (_: Exception) {
+      null
+    }
+    if (token == null) {
+      result.success(unsupported("屏幕投影令牌获取失败（可能缺前台服务或系统拒绝）"))
+      return
+    }
+
+    val metrics = resources.displayMetrics
+    val (width, height) = scaledVideoSize(metrics.widthPixels, metrics.heightPixels)
+    val reader = try {
+      ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+    } catch (_: Exception) {
+      null
+    }
+    if (reader == null) {
+      try {
+        token.stop()
+      } catch (_: Exception) {
+        // 令牌已失效时 stop 也会抛；不影响回执。
+      }
+      result.success(unsupported("屏幕帧缓冲创建失败"))
+      return
+    }
+
+    val thread = HandlerThread("devicemesh-screen").also { it.start() }
+    val handler = Handler(thread.looper)
+
+    // 系统撤销授权（用户在通知栏停止投屏）时同步释放，不留悬挂虚拟屏。
+    try {
+      token.registerCallback(object : MediaProjection.Callback() {
+        override fun onStop() {
+          stopScreenCapture()
+        }
+      }, handler)
+    } catch (_: Exception) {
+      // 注册失败不影响采集本身。
+    }
+
+    val display = try {
+      token.createVirtualDisplay(
+        "DeviceMeshScreen",
+        width,
+        height,
+        metrics.densityDpi,
+        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+        reader.surface,
+        null,
+        handler,
+      )
+    } catch (_: Exception) {
+      null
+    }
+    if (display == null) {
+      reader.close()
+      thread.quitSafely()
+      try {
+        token.stop()
+      } catch (_: Exception) {
+        // 同上。
+      }
+      result.success(unsupported("创建虚拟显示器失败"))
+      return
+    }
+
+    reader.setOnImageAvailableListener({ r ->
+      val image = try {
+        r.acquireLatestImage()
+      } catch (_: Exception) {
+        null
+      } ?: return@setOnImageAvailableListener
+      try {
+        val now = SystemClock.elapsedRealtime()
+        // 限速：超频帧直接丢弃（看投屏不需要 60fps，无线带宽才是瓶颈）。
+        if (now - lastVideoFrameAt >= VIDEO_FRAME_MIN_INTERVAL_MS) {
+          lastVideoFrameAt = now
+          val jpeg = imageToJpeg(image, width, height)
+          if (jpeg != null && jpeg.isNotEmpty()) {
+            channel.invokeMethod("onVideoFrame", jpeg)
+          }
+        }
+      } catch (_: Exception) {
+        // 单帧编码失败不影响后续帧。
+      } finally {
+        image.close()
+      }
+    }, handler)
+
+    screenProjection = token
+    screenImageReader = reader
+    screenVirtualDisplay = display
+    screenThread = thread
+    screenCapturing = true
+    result.success(ok("屏幕采集已启动 ${width}x$height"))
+  }
+
+  /// RGBA_8888 帧 → JPEG。行跨距含对齐填充，先按 rowStride 建位图再裁到有效宽度。
+  private fun imageToJpeg(image: android.media.Image, width: Int, height: Int): ByteArray? {
+    val plane = image.planes.firstOrNull() ?: return null
+    val buffer = plane.buffer
+    val pixelStride = plane.pixelStride
+    val rowStride = plane.rowStride
+    if (pixelStride <= 0 || rowStride <= 0 || width <= 0 || height <= 0) return null
+    val rowPadding = rowStride - pixelStride * width
+    val paddedWidth = width + if (rowPadding > 0) rowPadding / pixelStride else 0
+    var padded: Bitmap? = null
+    var cropped: Bitmap? = null
+    try {
+      padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+      padded.copyPixelsFromBuffer(buffer)
+      cropped = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height)
+      val out = ByteArrayOutputStream()
+      cropped.compress(Bitmap.CompressFormat.JPEG, VIDEO_FRAME_QUALITY, out)
+      return out.toByteArray()
+    } finally {
+      if (cropped != null && cropped !== padded && !cropped.isRecycled) cropped.recycle()
+      if (padded != null && !padded.isRecycled) padded.recycle()
+    }
+  }
+
+  /// 按长边上限等比缩放，并取偶数（多数编码 / 显示管线对奇数尺寸不友好）。
+  private fun scaledVideoSize(width: Int, height: Int): Pair<Int, Int> {
+    if (width <= 0 || height <= 0) return VIDEO_FRAME_MAX_LONG_SIDE to
+      (VIDEO_FRAME_MAX_LONG_SIDE * 9 / 16)
+    val longSide = maxOf(width, height)
+    if (longSide <= VIDEO_FRAME_MAX_LONG_SIDE) {
+      return (width / 2 * 2).coerceAtLeast(2) to (height / 2 * 2).coerceAtLeast(2)
+    }
+    val scale = VIDEO_FRAME_MAX_LONG_SIDE.toFloat() / longSide
+    val scaledW = (width * scale).toInt() / 2 * 2
+    val scaledH = (height * scale).toInt() / 2 * 2
+    return scaledW.coerceAtLeast(2) to scaledH.coerceAtLeast(2)
+  }
+
+  /// 停止屏幕采集并释放虚拟屏 / 帧读取器 / 投影令牌；重复调用安全。
   private fun stopScreenCapture() {
     screenCapturing = false
+    try {
+      screenVirtualDisplay?.release()
+    } catch (_: Exception) {
+      // 已释放。
+    }
+    screenVirtualDisplay = null
+    try {
+      screenImageReader?.close()
+    } catch (_: Exception) {
+      // 同上。
+    }
+    screenImageReader = null
+    screenThread?.quitSafely()
+    screenThread = null
+    val token = screenProjection
+    screenProjection = null
+    if (token != null) {
+      try {
+        token.stop()
+      } catch (_: Exception) {
+        // 令牌已被系统回收。
+      }
+    }
+    lastVideoFrameAt = 0L
   }
 
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。

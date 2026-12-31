@@ -380,6 +380,12 @@ List<Widget> _peripheralSection(
     final quality = peerId == null ? null : repository.qualityOf(peerId, role);
     final fallback =
         session?.spec?.isFallback ?? session?.videoSpec?.isFallback ?? false;
+    // 视频 sink 会话：Dart 侧直接解码显示最新一帧（MJPEG），不依赖原生渲染。
+    final isVideo = role == PeripheralRole.camera ||
+        role == PeripheralRole.extendedScreen;
+    final frame = (isVideo && peerId != null)
+        ? repository.latestVideoFrameOf(peerId, role)
+        : null;
     return PeripheralCard(
       role: role,
       available: available,
@@ -399,6 +405,14 @@ List<Widget> _peripheralSection(
       onReject: pending
           ? () => repository.rejectInboundPeripheral(peerId!, role)
           : null,
+      preview: frame == null
+          ? null
+          : Image.memory(
+              frame,
+              gaplessPlayback: true,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
       onToggle: available
           ? (on) {
               if (on) {

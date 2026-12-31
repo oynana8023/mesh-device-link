@@ -45,6 +45,10 @@ enum VideoEncoding {
 
   /// 未压缩 YUV 帧，仅用于调试 / 本地预览，码率极高。
   rawYuv,
+
+  /// 逐帧 JPEG（MJPEG）：无需硬件编解码器即可落地，带宽比 YUV 小一个量级，
+  /// 适合投屏 / 摄像头预览这类「看得见布局」的场景；不支持帧间预测。
+  mjpeg,
 }
 
 /// 外设串流会话状态机。
@@ -514,6 +518,8 @@ const List<AudioEncoding> _audioEncodingPreference = [
 const List<VideoEncoding> _videoEncodingPreference = [
   VideoEncoding.h264,
   VideoEncoding.h265,
+  // MJPEG 排在裸 YUV 之前：同为「无硬件编码器也能跑」的档，但它省一个量级带宽。
+  VideoEncoding.mjpeg,
   VideoEncoding.rawYuv,
 ];
 

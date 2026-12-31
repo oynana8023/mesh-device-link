@@ -56,9 +56,17 @@ const Set<DeviceCommand> dangerousCommands = {
   DeviceCommand.capturePhoto,
 };
 
-/// 通道直传可用的裸帧兜底编码；压缩编码（Opus/AAC、H.264/H.265）待编码器落地后补。
+/// 通道直传可用的兜底编码。
+///
+/// 音频仍是 PCM16 裸流（Opus/AAC 待编解码器接入）；视频除了裸 YUV 还多了一档
+/// MJPEG——不需要硬件编解码器就能出画面（Android 用系统 JPEG 编码，桌面端由
+/// Dart 侧 `Image.memory` 直接解码显示），是投屏 / 摄像头预览的第一条真链路。
+/// H.264 / H.265 待编码器落地后再进本清单。
 const Set<AudioEncoding> baselineAudioEncodings = {AudioEncoding.pcm16};
-const Set<VideoEncoding> baselineVideoEncodings = {VideoEncoding.rawYuv};
+const Set<VideoEncoding> baselineVideoEncodings = {
+  VideoEncoding.mjpeg,
+  VideoEncoding.rawYuv,
+};
 
 /// 平台落地目录校验。
 ///

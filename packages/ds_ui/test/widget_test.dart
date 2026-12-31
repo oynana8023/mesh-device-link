@@ -162,6 +162,24 @@ void main() {
     expect(find.textContaining('丢包'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 有预览帧时按 16:10 展示画面，无帧不占位', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      state: PeripheralStreamState.active,
+      preview: SizedBox.expand(key: Key('preview-frame')),
+    )));
+    expect(find.byKey(const Key('preview-frame')), findsOneWidget);
+    final ratio = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+    expect(ratio.aspectRatio, closeTo(16 / 10, 0.001));
+
+    // 无帧：不留空白框（卡片高度不应被撑出一段空预览）。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      state: PeripheralStreamState.active,
+    )));
+    expect(find.byType(AspectRatio), findsNothing);
+  });
+
   testWidgets('PeripheralCard 仅降级会话展示"已降级"提示，未降级不显示', (tester) async {
     await tester.pumpWidget(wrap(const PeripheralCard(
       role: PeripheralRole.camera,

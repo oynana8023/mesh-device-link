@@ -51,6 +51,9 @@ class PeripheralCard extends StatelessWidget {
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
 
+  /// 视频预览（投屏 / 摄像头画面）；无帧时为 null，不占位不留白框。
+  final Widget? preview;
+
   const PeripheralCard({
     super.key,
     required this.role,
@@ -68,6 +71,7 @@ class PeripheralCard extends StatelessWidget {
     this.onToggle,
     this.onAccept,
     this.onReject,
+    this.preview,
   });
 
   /// 状态副标题与配色。
@@ -169,10 +173,8 @@ class PeripheralCard extends StatelessWidget {
     final subtitleColor = pending ? DSTheme.textSecondary : statusColor;
     final qualityLine = _qualityLine(strings);
 
-    return GlassPanel(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
+    final row = Row(
+      children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -239,6 +241,24 @@ class PeripheralCard extends StatelessWidget {
             DSToggle(
               value: active && available,
               onChanged: available ? onToggle : null,
+            ),
+      ],
+    );
+
+    return GlassPanel(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          // 预览横跨整张卡片放在最下方：画面比例随帧变化，不挤右侧控件。
+          if (preview != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: AspectRatio(aspectRatio: 16 / 10, child: preview),
+              ),
             ),
         ],
       ),
