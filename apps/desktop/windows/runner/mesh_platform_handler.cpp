@@ -1332,6 +1332,25 @@ flutter::EncodableList BuildDiagnosticProbes() {
                 : mesh_capture::DesktopCaptureLastError()));
   }
 
+  // 多屏清单：投屏只能抓一块屏，用户得知道自己有几块、序号怎么排（从左到右）。
+  {
+    const int outputs = mesh_capture::DesktopOutputCount();
+    std::string list;
+    for (int i = 0; i < outputs; ++i) {
+      if (!list.empty()) list += " / ";
+      list += "#" + std::to_string(i) + " " +
+              mesh_capture::DesktopOutputGeometry(i);
+    }
+    const bool any = outputs > 0;
+    probes.push_back(ProbeEntry(
+        "video.desktopOutputs", "EnumDisplayMonitors", "HMONITOR",
+        any ? "ok" : "empty",
+        flutter::EncodableValue(
+            std::string(any ? (std::to_string(outputs) + " 块显示器")
+                            : std::string("未枚举到显示器"))),
+        any ? list : std::string("EnumDisplayMonitors 未返回任何屏幕矩形")));
+  }
+
   // 推流期间本机输出是否被静音：为 true 时本机不出声，声音只在对端。
   probes.push_back(ProbeEntry("audio.selfMute", "IAudioEndpointVolume", "SetMute",
       g_self_output_muted.load() ? "ok" : "empty",
@@ -2233,6 +2252,31 @@ void MeshPlatformHandler::HandleMethodCall(
     if (method == "startScreenCapture") {
       mesh_capture::DesktopCaptureOptions options;
       if (const auto* top = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        // 多屏与光标：Dart 侧按会话参数传下来，缺省抓第一块屏 + 合成光标。
+        auto top_int = [&](const char* key) -> std::optional<int> {
+          auto it = top->find(flutter::EncodableValue(key));
+          if (it == top->end()) return std::nullopt;
+          if (const auto* i32 = std::get_if<int32_t>(&it->second)) {
+            return static_cast<int>(*i32);
+          }
+          if (const auto* i64 = std::get_if<int64_t>(&it->second)) {
+            return static_cast<int>(*i64);
+          }
+          if (const auto* d = std::get_if<double>(&it->second)) {
+            return static_cast<int>(*d);
+          }
+          return std::nullopt;
+        };
+        if (const auto monitor = top_int("monitorIndex")) {
+          options.monitor_index = *monitor;
+        }
+        auto cursor_it = top->find(flutter::EncodableValue("includeCursor"));
+        if (cursor_it != top->end()) {
+          if (const auto* b = std::get_if<bool>(&cursor_it->second)) {
+            options.include_cursor = *b;
+          }
+        }
+
         auto spec_it = top->find(flutter::EncodableValue("spec"));
         if (spec_it != top->end()) {
           if (const auto* spec =

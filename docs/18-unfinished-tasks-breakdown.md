@@ -1899,3 +1899,34 @@ analyze 0 issue。
 
 **边界**：反向（电脑操作手机屏幕）仍需 Android 无障碍注入服务，未实现，界面不挂手势；
 双击暂未接线（单击 + 拖拽已覆盖主要场景，双挂在 Flutter 手势仲裁里会互相延迟）。
+
+### 69. 投屏两处「看得见但缺一半」的补齐：多屏选择 + 光标合成
+
+**缺口 1 — 只有一块屏**：59 段写死 `EnumOutputs(0)`，GDI 兜底抓整块虚拟屏。多屏用户想投
+副屏没有办法，虚拟屏横拼后画面被压得更糊。
+
+**缺口 2 — 画面里没有鼠标**：DXGI 桌面复制默认把指针位置放在 `DXGI_OUTDUPL_POINTER_SHAPE_INFO`
+元数据里、不画进纹理；GDI `BitBlt` 也不含光标。结果手机上看得到桌面但看不到鼠标，
+配合 68 段的触摸回传，用户仍然不知道自己点的是哪儿。
+
+**落地**：
+- `DesktopCaptureOptions` 增 `monitor_index`（-1 = 不限）与 `include_cursor`（默认 true）。
+- DXGI：`EnumOutputs(monitor_index > 0 ? index : 0)`，并用 `DXGI_OUTPUT_DESC.DesktopCoordinates`
+  记下采集原点（光标换算用）。
+- GDI：`EnumerateMonitorRects()`（`EnumDisplayMonitors` + 按 `left` 排序）拿屏矩形，
+  指定序号就只抓那一块，否则整块虚拟屏；序号越界时明确报「共 N 块」而不是静默抓错屏。
+- 光标合成：新增 `cursor_dc_` + `CreateDIBSection`（32 位、负高度自上而下，内存自持），
+  `DrawCursorOnSurface()` 用 `GetCursorInfo` + `GetIconInfo` 热点 + `DrawIconEx(DI_NORMAL)`
+  画到合成面。GDI 直接把 BitBlt 目标换成合成面（省掉一次 `GetDIBits` 回读）；DXGI 在
+  回读成 BGRA 之后 `memcpy` 进合成面、画光标、再拷回。
+- 侧车 `startScreenCapture` 读 `monitorIndex` / `includeCursor`；Dart 侧新增
+  `monitorIndexForCapture`（-1）与 `includeCursorInCapture`（true），只在
+  `extendedScreen` source 时下发，Android 侧忽略这两个参数。
+- 诊断暗门新增 `video.desktopOutputs`（`EnumDisplayMonitors` → N 块 + 每块 `1920x1080+x+y`）。
+
+**测试**：`ds_app` **278** 全绿（新增「副屏采集参数带 monitorIndex / includeCursor」，
+覆盖缺省值与改值后重新起会话）。C++ 侧靠 CI `build-desktop`（MSVC `/W4 /WX`）编译验收。
+
+**边界**：光标只在采集帧率上更新（10fps），快速甩动会看到指针略微跳格；指针形状变化
+（I 型 / 手型）能正确跟随，因为每帧都重新取 `GetCursorInfo`。多屏仍未做成 UI 下拉，
+目前靠仓库字段切换，等真机确认序号顺序后再上控件。

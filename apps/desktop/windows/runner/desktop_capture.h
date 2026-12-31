@@ -19,6 +19,12 @@ struct DesktopCaptureOptions {
   int jpeg_quality = 60;
   /// 上行最小间隔（毫秒）；不足则丢帧，避免无线带宽被刷穿。
   int min_interval_ms = 100;
+  /// 抓第几块屏（0 起，按虚拟屏从左到右排）。-1 表示不限：DXGI 取第一块输出，
+  /// GDI 抓整块虚拟屏（多屏横向拼在一起）。
+  int monitor_index = -1;
+  /// 是否把系统鼠标指针合成进画面。桌面复制与 BitBlt 默认都不含光标，
+  /// 不合成的话手机上看不到鼠标，也就不可能「点哪儿是哪儿」。
+  bool include_cursor = true;
 };
 
 /// 帧回调：在采集线程上触发，参数是一整张 JPEG。调用方需自行保证线程安全。
@@ -46,5 +52,11 @@ std::string DesktopCaptureLastError();
 
 /// 当前采集通道：`dxgi`（桌面复制，Win8+）或 `gdi`（BitBlt 兜底，Win7 可用）。
 std::string DesktopCaptureMode();
+
+/// 本机显示器数量（多屏选择用）。非 Windows 返回 0。
+int DesktopOutputCount();
+
+/// 第 [index] 块屏的尺寸与位置描述，如 `1920x1080+0+0`；越界返回空串。
+std::string DesktopOutputGeometry(int index);
 
 }  // namespace mesh_capture

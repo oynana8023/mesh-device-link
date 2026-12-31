@@ -2370,6 +2370,12 @@ class MeshRepository extends ChangeNotifier {
   // 投屏预览 → 远端指针（绝对定位模型）
   // ---------------------------------------------------------------------------
 
+  /// 投屏采集抓第几块屏（0 起，按虚拟屏从左到右排）；-1 = 不限（抓第一块 / 整块虚拟屏）。
+  int monitorIndexForCapture = -1;
+
+  /// 投屏采集是否把系统鼠标指针合成进画面（默认开：否则手机上看不到鼠标）。
+  bool includeCursorInCapture = true;
+
   /// 上一次投屏指针移动的下发时刻，用于 30ms 节流（≈33Hz，屏幕上不会拖影）。
   int _lastPreviewPointerAt = 0;
 
@@ -2830,6 +2836,12 @@ class MeshRepository extends ChangeNotifier {
     // 原生缺省采 loopback 系统回放声；其余采集角色不传端点，由原生缺省。
     if (session.role == PeripheralRole.microphone) {
       args['source'] = 'mic';
+    }
+    // 副屏投屏（Windows 侧车）：抓第几块屏 + 是否把鼠标指针合成进画面。
+    // Android 侧忽略这两个参数（只有一块屏，采集天然含触摸焦点）。
+    if (session.role == PeripheralRole.extendedScreen) {
+      args['monitorIndex'] = monitorIndexForCapture;
+      args['includeCursor'] = includeCursorInCapture;
     }
     Object? reply;
     try {

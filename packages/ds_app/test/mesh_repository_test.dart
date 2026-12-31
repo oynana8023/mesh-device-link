@@ -2981,6 +2981,60 @@ void main() {
     repo.dispose();
   });
 
+  test('副屏采集参数带 monitorIndex / includeCursor，缺省抓第一块屏并合成光标', () async {
+    const channelName = 'devicemesh/bridge-screen-args';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final recorded = <Map<String, dynamic>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      recorded.add({
+        'method': call.method,
+        'args': (call.arguments as Map?)?.cast<String, dynamic>() ?? {},
+      });
+      return true;
+    });
+
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: _StubControlChannel(() => CommandReceipt.ok()),
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+      peerId: 'p1',
+    );
+
+    final start =
+        recorded.firstWhere((e) => e['method'] == 'startScreenCapture');
+    final args = start['args'] as Map<String, dynamic>;
+    expect(args['monitorIndex'], -1);
+    expect(args['includeCursor'], isTrue);
+
+    // 切到第二块屏、关掉光标合成后重新起会话，参数跟着变。
+    repo.monitorIndexForCapture = 1;
+    repo.includeCursorInCapture = false;
+    await repo.stopPeripheral(
+        peerId: 'p1', role: PeripheralRole.extendedScreen);
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+      peerId: 'p1',
+    );
+    final last = recorded
+        .where((e) => e['method'] == 'startScreenCapture')
+        .last['args'] as Map<String, dynamic>;
+    expect(last['monitorIndex'], 1);
+    expect(last['includeCursor'], isFalse);
+    repo.dispose();
+  });
+
   test('投屏预览触摸 → 远端绝对指针：节流、参数与权限门控', () async {
     final control = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(

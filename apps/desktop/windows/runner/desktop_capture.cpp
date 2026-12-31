@@ -40,6 +40,13 @@ std::string DesktopCaptureLastError() { return "桌面采集仅支持 Windows"; 
 
 std::string DesktopCaptureMode() { return std::string(); }
 
+int DesktopOutputCount() { return 0; }
+
+std::string DesktopOutputGeometry(int index) {
+  (void)index;
+  return std::string();
+}
+
 }  // namespace mesh_capture
 
 #else
@@ -51,6 +58,7 @@ std::string DesktopCaptureMode() { return std::string(); }
 #include <dxgi1_2.h>
 #include <wincodec.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -71,6 +79,25 @@ struct DesktopCaptureState {
   std::mutex mode_mutex;
   std::string mode;  // "dxgi" / "gdi" / 空
 };
+
+/// 枚举全部显示器的屏幕矩形，按虚拟屏左边界从左到右排序——序号即「第几块屏」，
+/// 与用户看得见的排列顺序一致，不依赖 HMONITOR 句柄顺序。
+std::vector<RECT> EnumerateMonitorRects() {
+  std::vector<RECT> monitors;
+  EnumDisplayMonitors(
+      nullptr, nullptr,
+      [](HMONITOR, HDC, LPRECT rect, LPARAM data) -> BOOL {
+        if (rect != nullptr && data != 0) {
+          auto* out = reinterpret_cast<std::vector<RECT>*>(data);
+          out->push_back(*rect);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&monitors));
+  std::sort(monitors.begin(), monitors.end(),
+            [](const RECT& a, const RECT& b) { return a.left < b.left; });
+  return monitors;
+}
 
 DesktopCaptureState& State() {
   static DesktopCaptureState state;
@@ -217,10 +244,19 @@ class CaptureWorker {
       return false;
     }
 
-    hr = adapter_->EnumOutputs(0, &output_);
+    // 多屏：monitorIndex 指到第几块屏（0 起）；缺省 -1 走第一块。
+    const UINT output_index =
+        options_.monitor_index > 0 ? static_cast<UINT>(options_.monitor_index)
+                                   : 0u;
+    hr = adapter_->EnumOutputs(output_index, &output_);
     if (FAILED(hr) || output_ == nullptr) {
       SetLastError(DescribeHresult("没有可用的显示输出（EnumOutputs）", hr));
       return false;
+    }
+    DXGI_OUTPUT_DESC output_desc = {};
+    if (SUCCEEDED(output_->GetDesc(&output_desc))) {
+      origin_x_ = output_desc.DesktopCoordinates.left;
+      origin_y_ = output_desc.DesktopCoordinates.top;
     }
 
     IDXGIOutput1* output1 = nullptr;
@@ -354,6 +390,17 @@ class CaptureWorker {
     }
     context_->Unmap(staging_, 0);
 
+    // 光标原本不在桌面复制画面里：合成进像素后再编码，手机上看得到鼠标。
+    if (options_.include_cursor && EnsureCursorSurface(width_, height_)) {
+      std::memcpy(cursor_bits_, pixels_.data(),
+                  static_cast<size_t>(row_bytes_) *
+                      static_cast<size_t>(height_));
+      DrawCursorOnSurface();
+      std::memcpy(pixels_.data(), cursor_bits_,
+                  static_cast<size_t>(row_bytes_) *
+                      static_cast<size_t>(height_));
+    }
+
     if (!writer_) {
       writer_ = std::make_unique<JpegWriter>();
     }
@@ -390,6 +437,86 @@ class CaptureWorker {
     Release(&device_);
   }
 
+  /// 建 / 复用光标合成面：32 位自上而下 DIB，内存由我们持有，画完可直接当像素用。
+  bool EnsureCursorSurface(int w, int h) {
+    if (cursor_dc_ != nullptr && cursor_w_ == w && cursor_h_ == h) {
+      return true;
+    }
+    ReleaseCursorSurface();
+    if (screen_dc_ == nullptr) {
+      screen_dc_ = GetDC(nullptr);
+    }
+    if (screen_dc_ == nullptr) {
+      return false;
+    }
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;  // 负高度 = 自上而下，与像素缓冲区同序
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    cursor_bitmap_ =
+        CreateDIBSection(screen_dc_, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (cursor_bitmap_ == nullptr || bits == nullptr) {
+      ReleaseCursorSurface();
+      return false;
+    }
+    cursor_dc_ = CreateCompatibleDC(screen_dc_);
+    if (cursor_dc_ == nullptr) {
+      ReleaseCursorSurface();
+      return false;
+    }
+    cursor_previous_ = SelectObject(cursor_dc_, cursor_bitmap_);
+    cursor_bits_ = bits;
+    cursor_w_ = w;
+    cursor_h_ = h;
+    return true;
+  }
+
+  void ReleaseCursorSurface() {
+    if (cursor_dc_ != nullptr && cursor_previous_ != nullptr) {
+      SelectObject(cursor_dc_, cursor_previous_);
+    }
+    cursor_previous_ = nullptr;
+    if (cursor_bitmap_ != nullptr) {
+      DeleteObject(cursor_bitmap_);
+    }
+    cursor_bitmap_ = nullptr;
+    cursor_bits_ = nullptr;
+    if (cursor_dc_ != nullptr) {
+      DeleteDC(cursor_dc_);
+    }
+    cursor_dc_ = nullptr;
+    cursor_w_ = 0;
+    cursor_h_ = 0;
+  }
+
+  /// 在合成面当前内容上画系统光标，位置按热点与采集原点换算。
+  ///
+  /// DXGI 桌面复制默认只带「指针形状 + 位置」元数据、不画进画面；GDI BitBlt 也
+  /// 不含光标。手机上看到的画面没有鼠标，用户根本不知道该点哪儿，所以两条通道
+  /// 都在编码前把光标合成进像素。
+  void DrawCursorOnSurface() {
+    CURSORINFO ci = {};
+    ci.cbSize = sizeof(CURSORINFO);
+    if (!GetCursorInfo(&ci)) return;
+    if ((ci.flags & CURSOR_SHOWING) == 0 || ci.hCursor == nullptr) return;
+    int hot_x = 0;
+    int hot_y = 0;
+    ICONINFO ii = {};
+    if (GetIconInfo(ci.hCursor, &ii)) {
+      hot_x = static_cast<int>(ii.xHotspot);
+      hot_y = static_cast<int>(ii.yHotspot);
+      if (ii.hbmMask != nullptr) DeleteObject(ii.hbmMask);
+      if (ii.hbmColor != nullptr) DeleteObject(ii.hbmColor);
+    }
+    const int x = static_cast<int>(ci.ptScreenPos.x) - origin_x_ - hot_x;
+    const int y = static_cast<int>(ci.ptScreenPos.y) - origin_y_ - hot_y;
+    DrawIconEx(cursor_dc_, x, y, ci.hCursor, 0, 0, 0, nullptr, DI_NORMAL);
+  }
+
   void CleanupGdi() {
     if (bitmap_ != nullptr && mem_dc_ != nullptr) {
       SelectObject(mem_dc_, previous_bitmap_);
@@ -400,6 +527,7 @@ class CaptureWorker {
       DeleteDC(mem_dc_);
       mem_dc_ = nullptr;
     }
+    ReleaseCursorSurface();
     if (screen_dc_ != nullptr) {
       ReleaseDC(nullptr, screen_dc_);
       screen_dc_ = nullptr;
@@ -439,6 +567,29 @@ class CaptureWorker {
       *error = "拿不到桌面尺寸";
       return false;
     }
+    origin_x_ = gdi_x_;
+    origin_y_ = gdi_y_;
+
+    // 指定了某一块屏就只抓那一块；否则抓整块虚拟屏（多屏按横向拼在一起）。
+    if (options_.monitor_index >= 0) {
+      const auto monitors = EnumerateMonitorRects();
+      const size_t index = static_cast<size_t>(options_.monitor_index);
+      if (index >= monitors.size()) {
+        *error = "指定的显示器序号超出范围（共 " +
+                 std::to_string(monitors.size()) + " 块）";
+        return false;
+      }
+      gdi_x_ = monitors[index].left;
+      gdi_y_ = monitors[index].top;
+      gdi_width_ = monitors[index].right - monitors[index].left;
+      gdi_height_ = monitors[index].bottom - monitors[index].top;
+      origin_x_ = gdi_x_;
+      origin_y_ = gdi_y_;
+      if (gdi_width_ <= 0 || gdi_height_ <= 0) {
+        *error = "指定的显示器尺寸无效";
+        return false;
+      }
+    }
 
     bitmap_ = CreateCompatibleBitmap(screen_dc_, gdi_width_, gdi_height_);
     if (bitmap_ == nullptr) {
@@ -453,11 +604,18 @@ class CaptureWorker {
   }
 
   void PumpOnceGdi() {
-    if (!BitBlt(mem_dc_, 0, 0, gdi_width_, gdi_height_, screen_dc_, gdi_x_,
+    // 光标合成面可用时直接抓到它上面：省一次 GetDIBits 回读，还能顺手画光标。
+    const bool compose_cursor =
+        options_.include_cursor && EnsureCursorSurface(gdi_width_, gdi_height_);
+    HDC target_dc = compose_cursor ? cursor_dc_ : mem_dc_;
+    if (!BitBlt(target_dc, 0, 0, gdi_width_, gdi_height_, screen_dc_, gdi_x_,
                 gdi_y_, SRCCOPY | CAPTUREBLT)) {
       State().errors.fetch_add(1);
       SetLastError("BitBlt 抓屏失败");
       return;
+    }
+    if (compose_cursor) {
+      DrawCursorOnSurface();
     }
 
     const long long now_ms = NowMs();
@@ -466,18 +624,24 @@ class CaptureWorker {
       return;
     }
 
-    BITMAPINFO info = {};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = gdi_width_;
-    info.bmiHeader.biHeight = -gdi_height_;  // 负高度 = 自上而下，省一次翻转
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    if (GetDIBits(mem_dc_, bitmap_, 0, static_cast<UINT>(gdi_height_),
-                  pixels_.data(), &info, DIB_RGB_COLORS) == 0) {
-      State().errors.fetch_add(1);
-      SetLastError("GetDIBits 回读桌面像素失败");
-      return;
+    if (compose_cursor) {
+      std::memcpy(pixels_.data(), cursor_bits_,
+                  static_cast<size_t>(row_bytes_) *
+                      static_cast<size_t>(gdi_height_));
+    } else {
+      BITMAPINFO info = {};
+      info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+      info.bmiHeader.biWidth = gdi_width_;
+      info.bmiHeader.biHeight = -gdi_height_;  // 负高度 = 自上而下，省一次翻转
+      info.bmiHeader.biPlanes = 1;
+      info.bmiHeader.biBitCount = 32;
+      info.bmiHeader.biCompression = BI_RGB;
+      if (GetDIBits(mem_dc_, bitmap_, 0, static_cast<UINT>(gdi_height_),
+                    pixels_.data(), &info, DIB_RGB_COLORS) == 0) {
+        State().errors.fetch_add(1);
+        SetLastError("GetDIBits 回读桌面像素失败");
+        return;
+      }
     }
 
     if (!writer_) {
@@ -525,6 +689,16 @@ class CaptureWorker {
   HDC mem_dc_ = nullptr;
   HBITMAP bitmap_ = nullptr;
   HGDIOBJ previous_bitmap_ = nullptr;
+  /// 光标合成面：一块自管内存的 DIB，直接映射到像素缓冲区画鼠标指针。
+  HDC cursor_dc_ = nullptr;
+  HBITMAP cursor_bitmap_ = nullptr;
+  HGDIOBJ cursor_previous_ = nullptr;
+  void* cursor_bits_ = nullptr;
+  int cursor_w_ = 0;
+  int cursor_h_ = 0;
+  /// 本次采集左上角在虚拟屏上的坐标（光标换算用）。
+  int origin_x_ = 0;
+  int origin_y_ = 0;
   int gdi_x_ = 0;
   int gdi_y_ = 0;
   int gdi_width_ = 0;
@@ -609,6 +783,21 @@ std::string DesktopCaptureLastError() {
   DesktopCaptureState& state = State();
   std::lock_guard<std::mutex> guard(state.error_mutex);
   return state.last_error;
+}
+
+int DesktopOutputCount() {
+  return static_cast<int>(EnumerateMonitorRects().size());
+}
+
+std::string DesktopOutputGeometry(int index) {
+  const auto monitors = EnumerateMonitorRects();
+  if (index < 0 || static_cast<size_t>(index) >= monitors.size()) {
+    return std::string();
+  }
+  const RECT& r = monitors[static_cast<size_t>(index)];
+  return std::to_string(r.right - r.left) + "x" +
+         std::to_string(r.bottom - r.top) + "+" + std::to_string(r.left) + "+" +
+         std::to_string(r.top);
 }
 
 std::string DesktopCaptureMode() {

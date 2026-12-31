@@ -71,6 +71,8 @@
 | 媒体播放/暂停 `mediaPlayPause` | 已落地目录 | 已落地（WM_APPCOMMAND） |
 | 媒体停止 `mediaStop` | 已落地目录 | 已落地（WM_APPCOMMAND） |
 | 静音切换 `mediaMuteToggle` | 已落地目录 | 已落地（WM_APPCOMMAND） |
+| 投屏多屏选择 | 未落地 | 已落地（`monitorIndex`：DXGI `EnumOutputs(i)` / GDI `EnumDisplayMonitors` 屏矩形；缺省第一块） |
+| 投屏光标合成 | 未落地 | 已落地（`includeCursor` 默认开：DIB 合成面 + `DrawIconEx` 按热点偏移画进像素） |
 | 指针移动 `pointerMove` | 未落地 | 已落地（SendInput / SetCursorPos；`dx/dy` 相对位移 + `x/y` 归一化绝对定位两种模型） |
 | 指针点击 `pointerTap` | 未落地 | 已落地（SendInput 鼠标注入） |
 | 指针滚动 `pointerScroll` | 未落地 | 已落地（SendInput 滚轮注入） |
