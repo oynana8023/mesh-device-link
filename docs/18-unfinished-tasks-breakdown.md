@@ -2092,3 +2092,25 @@ MF），云端拿不到、也不能交叉验证，写了就是没跑过的死代
 丢帧只损失那一帧、不会污染后续。它是 Opus 落地前的实际可用档，不是 Opus 的替代品：
 等原生编码器接入后，同一处 `encodeAudioPayload` / `decodeSinkAudio` 换成 Opus
 即可，协商与降级逻辑不用动。
+
+### 76. 麦克风回声消除 / 降噪（Android 真机落地，设备不支持则如实说明）
+
+**问题**：手机当电脑麦克风时，对端放出来的声音会被手机自己再采一遍，形成啸叫 / 回声。
+这是「手机当麦克风 / 音响」这条链路最刺耳的问题，一直没处理。
+
+**做法**：在同一个 `audioSessionId` 上挂系统音频效果器。
+- `AcousticEchoCanceler.create(sessionId)` + `enabled = true` 做回声消除；
+- `NoiseSuppressor.create(sessionId)` 顺带降风扇 / 键盘底噪；
+- 两者都用 `isAvailable()` 先探。很多机型「有 API 但 HAL 不支持」，这时 create 会返回
+  对象但 `enabled` 仍为 false——所以回执按 **`enabled == true`** 判定，而不是「create 成功」。
+- 启动回执直接写明状态：`麦克风采集已启动（回声消除已开启，降噪已开启）` /
+  `（回声消除不可用，降噪不可用）`，用户不必猜。
+- 停止时先关 effect 再释放录音，避免「释放后仍被 effect 持有」的残音与告警；
+  释放顺序写死在 `stopMicCapture` 里。
+- 诊断暗门新增 `audio.aec` / `audio.noiseSuppressor` 两项 `isAvailable` 自检，
+  回传日志就能看出这台机器到底支不支持。
+
+**边界**：Windows 侧的采集是 WASAPI loopback / 麦克风，系统级 AEC 需要
+`IAudioCaptureClient` 之外的 Voice Capture DSP（要 `AEC` 需 MF Voice DSP 或
+自定义），未接入，保持如实 unsupported；Android 侧也依赖厂商实现，不是软件算法，
+所以效果因机而异——这一点在文档里写清楚，不承诺「一定没有回声」。

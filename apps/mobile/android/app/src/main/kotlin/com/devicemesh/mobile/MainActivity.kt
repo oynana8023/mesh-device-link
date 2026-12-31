@@ -89,6 +89,11 @@ class MainActivity : FlutterActivity() {
   @Volatile
   private var micCapturing = false
 
+  /// 回声消除 / 降噪：设备支持就在同一个 audioSession 上开启，不支持如实回执。
+  /// 这是「手机当电脑麦克风」时自己别再听到自己说话的关键一步。
+  private var micEchoCanceler: android.media.audiofx.AcousticEchoCanceler? = null
+  private var micNoiseSuppressor: android.media.audiofx.NoiseSuppressor? = null
+
   /// 扬声器回放：AudioTrack 实例；未回放为 null。首帧惰性创建。
   private var speakerTrack: AudioTrack? = null
 
@@ -785,6 +790,26 @@ class MainActivity : FlutterActivity() {
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
     val pct = if (level >= 0 && scale > 0) level * 100.0 / scale else null
+    // 音频效果器自检：很多机型「有 API 但设备不支持」，这项直接反映真机情况。
+    val aecAvailable = runCatching {
+      android.media.audiofx.AcousticEchoCanceler.isAvailable()
+    }.getOrDefault(false)
+    val nsAvailable = runCatching {
+      android.media.audiofx.NoiseSuppressor.isAvailable()
+    }.getOrDefault(false)
+    probes += probeEntry(
+      "audio.aec", "AcousticEchoCanceler", "isAvailable",
+      if (aecAvailable) "ok" else "empty",
+      aecAvailable,
+      if (aecAvailable) "麦克风采集时会自动开启" else "本机不支持回声消除",
+    )
+    probes += probeEntry(
+      "audio.noiseSuppressor", "NoiseSuppressor", "isAvailable",
+      if (nsAvailable) "ok" else "empty",
+      nsAvailable,
+      if (nsAvailable) "麦克风采集时会自动开启" else "本机不支持降噪",
+    )
+
     probes += probeEntry("battery.level", "ACTION_BATTERY_CHANGED", "EXTRA_LEVEL",
       if (pct != null) "ok" else "empty", pct)
 
@@ -1136,6 +1161,31 @@ class MainActivity : FlutterActivity() {
       return
     }
 
+    // 回声消除 / 降噪挂在同一个 audioSession 上；一路失败不影响采集本身。
+    val sessionId = record.audioSessionId
+    val aecOn = runCatching {
+      if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+        micEchoCanceler =
+          android.media.audiofx.AcousticEchoCanceler.create(sessionId)?.apply {
+            enabled = true
+          }
+        micEchoCanceler?.enabled == true
+      } else {
+        false
+      }
+    }.getOrDefault(false)
+    val nsOn = runCatching {
+      if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+        micNoiseSuppressor =
+          android.media.audiofx.NoiseSuppressor.create(sessionId)?.apply {
+            enabled = true
+          }
+        micNoiseSuppressor?.enabled == true
+      } else {
+        false
+      }
+    }.getOrDefault(false)
+
     micRecord = record
     micCapturing = true
     record.startRecording()
@@ -1150,7 +1200,11 @@ class MainActivity : FlutterActivity() {
       }
     }
     micThread?.start()
-    result.success(ok("麦克风采集已启动"))
+    val extras = buildList {
+      add(if (aecOn) "回声消除已开启" else "回声消除不可用")
+      add(if (nsOn) "降噪已开启" else "降噪不可用")
+    }
+    result.success(ok("麦克风采集已启动（${extras.joinToString("，")}）"))
   }
 
   /// 停止采集线程并释放 AudioRecord；重复调用安全。
@@ -1158,6 +1212,13 @@ class MainActivity : FlutterActivity() {
     micCapturing = false
     micThread?.join(200)
     micThread = null
+    // 先关效果器再放录音：反过来会出现「释放后仍被 effect 持有」的告警与残音。
+    micEchoCanceler?.enabled = false
+    micEchoCanceler?.release()
+    micEchoCanceler = null
+    micNoiseSuppressor?.enabled = false
+    micNoiseSuppressor?.release()
+    micNoiseSuppressor = null
     micRecord?.stop()
     micRecord?.release()
     micRecord = null
