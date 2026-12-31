@@ -35,7 +35,7 @@
 | 双向音频链路 | 手机 / 电脑互为音响：Android `AudioPlaybackCapture`（MediaProjection 授权）采系统回放声、`AudioTrack` 外放；Windows WASAPI 采 `eRender` loopback 或 `eCapture` 物理麦克风、渲染端点回放；两侧按协商规格做**位深 / 声道 / 采样率转换**，接收侧有**重排闸门**（乱序归一、缺口跳过） |
 | 后台音频保活 | Android 侧 `mediaPlayback` 前台服务 + 部分唤醒锁 + Wi-Fi 锁，锁屏 / 退后台后声音继续走；隐私类采集（麦克风 / 摄像头 / 副屏）退后台即停 |
 | 摄像头（双向） | 电脑：Media Foundation `SourceReader` 出 ARGB32/RGB32 → 共用 `jpeg_encoder.h` 压 JPEG（新增 `camera_capture.cpp`，支持按序号选多摄、回执带设备名）；手机：Camera2 `ImageReader(JPEG)` HAL 直出。两侧同口径长边 ≤960 / 10fps / q60，帧在 Dart 侧直接解码 |
-| 投屏一路（双向） | 手机屏幕 / 电脑主屏都能推给对端，对端卡片内实时预览。手机：Android `MediaProjection` + `VirtualDisplay` + `ImageReader` 真采屏幕；电脑：DXGI `Desktop Duplication` + `CopyResource` 回读 + WIC JPEG（新增 `desktop_capture.cpp`）。两侧同口径：长边 ≤960 / 10fps / JPEG q60，帧在 Dart 侧 `Image.memory` 直接解码（不经原生渲染管线）。H.264 仍未接入，多屏只采主输出 |
+| 投屏一路（双向） | 手机屏幕 / 电脑主屏都能推给对端，对端卡片内实时预览。手机：Android `MediaProjection` + `VirtualDisplay` + `ImageReader` 真采屏幕；电脑：DXGI `Desktop Duplication` + `CopyResource` 回读 + WIC JPEG（新增 `desktop_capture.cpp`）。两侧同口径：长边 ≤960 / 10fps / JPEG q60，帧在 Dart 侧 `Image.memory` 直接解码（不经原生渲染管线）。H.264 仍未接入。电脑侧采集两条通道：DXGI 桌面复制优先，建不起来自动降级 GDI `BitBlt`（Win7 / 远程桌面 / 老显卡可用，CPU 拷贝更吃资源） |
 | 麦克风双向 | 上行：手机 / 电脑麦克风采到对端；下行：对端麦克风的声音从本机输出放出来（电脑侧预热 WASAPI 渲染端点，手机侧走 `AudioTrack`），共用 `playAudioFrame` 与同一套停止释放。手机可以当无线麦，电脑没麦克风也能用 |
 | 借声不出声 | 推流期间静音采集端本机输出（Windows `IAudioEndpointVolume::SetMute`、Android `STREAM_MUSIC` 置 0 并记忆原值），停止推流自动复原——「手机当电脑音响」时电脑不再自己响，反之手机也不再自己响 |
 | 音频低延迟 | 采集 / 回放块按协商规格的声道与位深算到 20ms（此前约 50ms），缓冲留两块吸收线程唤醒抖动；Windows 回放改为**恒定速率渲染线程 + 1 秒环形缓冲**（写满丢最旧、抽空补静音），不再一包一写 |

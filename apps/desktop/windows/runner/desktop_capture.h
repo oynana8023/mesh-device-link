@@ -44,4 +44,7 @@ int DesktopCaptureErrorCount();
 /// 最近一次失败原因（成功启动后为空）。
 std::string DesktopCaptureLastError();
 
+/// 当前采集通道：`dxgi`（桌面复制，Win8+）或 `gdi`（BitBlt 兜底，Win7 可用）。
+std::string DesktopCaptureMode();
+
 }  // namespace mesh_capture

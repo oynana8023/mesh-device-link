@@ -1297,10 +1297,17 @@ flutter::EncodableList BuildDiagnosticProbes() {
   // 「没启动」还是「启动了但取不到帧」。
   {
     const bool running = mesh_capture::DesktopCaptureRunning();
+    const std::string mode = mesh_capture::DesktopCaptureMode();
+    const std::string channel =
+        mode == "gdi" ? std::string("GDI BitBlt")
+                      : (mode == "dxgi" ? std::string("IDXGIOutputDuplication")
+                                        : std::string("未启动"));
     probes.push_back(ProbeEntry(
-        "video.desktopCapture", "DXGI", "IDXGIOutputDuplication",
+        "video.desktopCapture", "DXGI/GDI", channel.c_str(),
         running ? "ok" : "empty",
-        flutter::EncodableValue(std::string(running ? "桌面采集运行中" : "未启动")),
+        flutter::EncodableValue(
+            std::string(running ? ("桌面采集运行中（" + channel + "）")
+                                : "未启动")),
         running ? ("已上行 " + std::to_string(mesh_capture::DesktopCaptureFrameCount()) +
                    " 帧 / 失败 " +
                    std::to_string(mesh_capture::DesktopCaptureErrorCount()) + " 次")

@@ -38,6 +38,8 @@ int DesktopCaptureErrorCount() { return 0; }
 
 std::string DesktopCaptureLastError() { return "桌面采集仅支持 Windows"; }
 
+std::string DesktopCaptureMode() { return std::string(); }
+
 }  // namespace mesh_capture
 
 #else
@@ -66,6 +68,8 @@ struct DesktopCaptureState {
   std::atomic<int> errors{0};
   std::mutex error_mutex;
   std::string last_error;
+  std::mutex mode_mutex;
+  std::string mode;  // "dxgi" / "gdi" / 空
 };
 
 DesktopCaptureState& State() {
@@ -83,6 +87,12 @@ void ClearLastError() {
   DesktopCaptureState& state = State();
   std::lock_guard<std::mutex> guard(state.error_mutex);
   state.last_error.clear();
+}
+
+void SetMode(const std::string& mode) {
+  DesktopCaptureState& state = State();
+  std::lock_guard<std::mutex> guard(state.mode_mutex);
+  state.mode = mode;
 }
 
 std::string DescribeHresult(const char* what, HRESULT hr) {
@@ -134,20 +144,35 @@ class CaptureWorker {
       return;
     }
 
-    if (!OpenDuplication()) {
-      Cleanup();
-      return;
-    }
-    if (!CreateStaging()) {
-      Cleanup();
-      return;
+    // 先试 DXGI 桌面复制（Win8+）；老系统 / RDP / 独占全屏下复制会话建不起来时，
+    // 退化到 GDI BitBlt——慢一些但 Win7 也能用，宁可降级也不整个功能不可用。
+    if (OpenDuplication() && CreateStaging()) {
+      SetMode("dxgi");
+      dxgi_ready_ = true;
+    } else {
+      CleanupDuplication();
+      std::string gdi_error;
+      if (!OpenGdi(&gdi_error)) {
+        const std::string dxgi_error = DesktopCaptureLastError();
+        Fail("桌面采集初始化失败（DXGI: " +
+             (dxgi_error.empty() ? std::string("不可用") : dxgi_error) +
+             "；GDI: " + gdi_error + "）");
+        Cleanup();
+        State().running.store(false);
+        return;
+      }
+      SetMode("gdi");
     }
 
     SetLastError(std::string());
     Notify(true);
 
     while (!State().stop_requested.load()) {
-      PumpOnce();
+      if (dxgi_ready_) {
+        PumpOnce();
+      } else {
+        PumpOnceGdi();
+      }
     }
 
     Cleanup();
@@ -175,40 +200,40 @@ class CaptureWorker {
         nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
         D3D11_SDK_VERSION, &device_, &level, &context_);
     if (FAILED(hr) || device_ == nullptr) {
-      Fail(DescribeHresult("D3D11 设备创建失败", hr));
+      SetLastError(DescribeHresult("D3D11 设备创建失败", hr));
       return false;
     }
 
     IDXGIDevice* dxgi_device = nullptr;
     hr = device_->QueryInterface(IID_PPV_ARGS(&dxgi_device));
     if (FAILED(hr) || dxgi_device == nullptr) {
-      Fail(DescribeHresult("查询 DXGI 设备失败", hr));
+      SetLastError(DescribeHresult("查询 DXGI 设备失败", hr));
       return false;
     }
     hr = dxgi_device->GetAdapter(&adapter_);
     dxgi_device->Release();
     if (FAILED(hr) || adapter_ == nullptr) {
-      Fail(DescribeHresult("获取显示适配器失败", hr));
+      SetLastError(DescribeHresult("获取显示适配器失败", hr));
       return false;
     }
 
     hr = adapter_->EnumOutputs(0, &output_);
     if (FAILED(hr) || output_ == nullptr) {
-      Fail(DescribeHresult("没有可用的显示输出（EnumOutputs）", hr));
+      SetLastError(DescribeHresult("没有可用的显示输出（EnumOutputs）", hr));
       return false;
     }
 
     IDXGIOutput1* output1 = nullptr;
     hr = output_->QueryInterface(IID_PPV_ARGS(&output1));
     if (FAILED(hr) || output1 == nullptr) {
-      Fail(DescribeHresult("显示输出不支持桌面复制（需 Win8+）", hr));
+      SetLastError(DescribeHresult("显示输出不支持桌面复制（需 Win8+）", hr));
       return false;
     }
     hr = output1->DuplicateOutput(device_, &duplication_);
     output1->Release();
     if (FAILED(hr) || duplication_ == nullptr) {
       // DXGI_ERROR_NOT_CURRENTLY_AVAILABLE：已有别的程序（含本程序另一实例）在复制。
-      Fail(DescribeHresult("建立桌面复制会话失败", hr));
+      SetLastError(DescribeHresult("建立桌面复制会话失败", hr));
       return false;
     }
     return true;
@@ -220,7 +245,7 @@ class CaptureWorker {
     IDXGIResource* resource = nullptr;
     HRESULT hr = duplication_->AcquireNextFrame(1000, &info, &resource);
     if (FAILED(hr) || resource == nullptr) {
-      Fail(DescribeHresult("首次取帧失败（可能处于锁屏 / 无桌面）", hr));
+      SetLastError(DescribeHresult("首次取帧失败（可能处于锁屏 / 无桌面）", hr));
       return false;
     }
 
@@ -229,7 +254,7 @@ class CaptureWorker {
     resource->Release();
     duplication_->ReleaseFrame();
     if (FAILED(hr) || desktop == nullptr) {
-      Fail(DescribeHresult("取桌面纹理失败", hr));
+      SetLastError(DescribeHresult("取桌面纹理失败", hr));
       return false;
     }
 
@@ -239,7 +264,7 @@ class CaptureWorker {
     width_ = static_cast<int>(desc.Width);
     height_ = static_cast<int>(desc.Height);
     if (width_ <= 0 || height_ <= 0) {
-      Fail("桌面尺寸无效");
+      SetLastError("桌面尺寸无效");
       return false;
     }
 
@@ -254,7 +279,7 @@ class CaptureWorker {
     staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     hr = device_->CreateTexture2D(&staging_desc, nullptr, &staging_);
     if (FAILED(hr) || staging_ == nullptr) {
-      Fail(DescribeHresult("创建回读纹理失败", hr));
+      SetLastError(DescribeHresult("创建回读纹理失败", hr));
       return false;
     }
     row_bytes_ = width_ * 4;
@@ -356,14 +381,124 @@ class CaptureWorker {
         .count();
   }
 
-  void Cleanup() {
+  void CleanupDuplication() {
     Release(&staging_);
     Release(&duplication_);
     Release(&output_);
     Release(&adapter_);
     Release(&context_);
     Release(&device_);
+  }
+
+  void CleanupGdi() {
+    if (bitmap_ != nullptr && mem_dc_ != nullptr) {
+      SelectObject(mem_dc_, previous_bitmap_);
+      DeleteObject(bitmap_);
+      bitmap_ = nullptr;
+    }
+    if (mem_dc_ != nullptr) {
+      DeleteDC(mem_dc_);
+      mem_dc_ = nullptr;
+    }
+    if (screen_dc_ != nullptr) {
+      ReleaseDC(nullptr, screen_dc_);
+      screen_dc_ = nullptr;
+    }
+  }
+
+  void Cleanup() {
+    CleanupDuplication();
+    CleanupGdi();
     writer_.reset();
+  }
+
+  /// GDI 兜底：整块虚拟屏 BitBlt 到内存位图，再按 32 位 BI_RGB 回读成 BGRA。
+  bool OpenGdi(std::string* error) {
+    screen_dc_ = GetDC(nullptr);
+    if (screen_dc_ == nullptr) {
+      *error = "取屏幕 DC 失败（GDI 兜底不可用）";
+      return false;
+    }
+    mem_dc_ = CreateCompatibleDC(screen_dc_);
+    if (mem_dc_ == nullptr) {
+      *error = "建内存 DC 失败";
+      return false;
+    }
+
+    gdi_x_ = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    gdi_y_ = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    gdi_width_ = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    gdi_height_ = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (gdi_width_ <= 0 || gdi_height_ <= 0) {
+      gdi_width_ = GetSystemMetrics(SM_CXSCREEN);
+      gdi_height_ = GetSystemMetrics(SM_CYSCREEN);
+      gdi_x_ = 0;
+      gdi_y_ = 0;
+    }
+    if (gdi_width_ <= 0 || gdi_height_ <= 0) {
+      *error = "拿不到桌面尺寸";
+      return false;
+    }
+
+    bitmap_ = CreateCompatibleBitmap(screen_dc_, gdi_width_, gdi_height_);
+    if (bitmap_ == nullptr) {
+      *error = "创建离屏位图失败";
+      return false;
+    }
+    previous_bitmap_ = SelectObject(mem_dc_, bitmap_);
+    row_bytes_ = gdi_width_ * 4;
+    pixels_.resize(static_cast<size_t>(row_bytes_) *
+                   static_cast<size_t>(gdi_height_));
+    return true;
+  }
+
+  void PumpOnceGdi() {
+    if (!BitBlt(mem_dc_, 0, 0, gdi_width_, gdi_height_, screen_dc_, gdi_x_,
+                gdi_y_, SRCCOPY | CAPTUREBLT)) {
+      State().errors.fetch_add(1);
+      SetLastError("BitBlt 抓屏失败");
+      return;
+    }
+
+    const long long now_ms = NowMs();
+    if (!mesh_video::ShouldEmitFrame(last_emit_ms_, now_ms,
+                                     options_.min_interval_ms)) {
+      return;
+    }
+
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = gdi_width_;
+    info.bmiHeader.biHeight = -gdi_height_;  // 负高度 = 自上而下，省一次翻转
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    if (GetDIBits(mem_dc_, bitmap_, 0, static_cast<UINT>(gdi_height_),
+                  pixels_.data(), &info, DIB_RGB_COLORS) == 0) {
+      State().errors.fetch_add(1);
+      SetLastError("GetDIBits 回读桌面像素失败");
+      return;
+    }
+
+    if (!writer_) {
+      writer_ = std::make_unique<JpegWriter>();
+    }
+    std::vector<uint8_t> jpeg;
+    if (!writer_->Encode(pixels_.data(), gdi_width_, gdi_height_, row_bytes_,
+                         options_.max_long_side, options_.jpeg_quality, &jpeg,
+                         /*alpha_opaque=*/true)) {
+      State().errors.fetch_add(1);
+      SetLastError("GDI 桌面帧 JPEG 编码失败");
+      return;
+    }
+    if (jpeg.empty()) {
+      return;
+    }
+    last_emit_ms_ = now_ms;
+    State().frames.fetch_add(1);
+    if (on_frame_) {
+      on_frame_(std::move(jpeg));
+    }
   }
 
   DesktopCaptureOptions options_;
@@ -383,6 +518,17 @@ class CaptureWorker {
   int height_ = 0;
   int row_bytes_ = 0;
   long long last_emit_ms_ = 0;
+  bool dxgi_ready_ = false;
+
+  // GDI 兜底资源。
+  HDC screen_dc_ = nullptr;
+  HDC mem_dc_ = nullptr;
+  HBITMAP bitmap_ = nullptr;
+  HGDIOBJ previous_bitmap_ = nullptr;
+  int gdi_x_ = 0;
+  int gdi_y_ = 0;
+  int gdi_width_ = 0;
+  int gdi_height_ = 0;
 };
 
 }  // namespace
@@ -463,6 +609,12 @@ std::string DesktopCaptureLastError() {
   DesktopCaptureState& state = State();
   std::lock_guard<std::mutex> guard(state.error_mutex);
   return state.last_error;
+}
+
+std::string DesktopCaptureMode() {
+  DesktopCaptureState& state = State();
+  std::lock_guard<std::mutex> guard(state.mode_mutex);
+  return state.mode;
 }
 
 }  // namespace mesh_capture

@@ -1742,3 +1742,30 @@ stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
 
 **边界**：不做回声消除（对端喇叭外放时可能回授）；麦克风上下行仍走 PCM16 裸流，
 带宽随采样率线性上升；麦克风 sink 不单独调增益，跟随本机系统音量。
+
+### 62. 桌面采集降级到 GDI：Win7 / RDP / 老显卡也能投屏
+
+**缺口**：59 段只走 DXGI 桌面复制，而 `IDXGIOutput1::DuplicateOutput` 是 Win8+ 才有的
+接口；Win7、远程桌面会话、部分老显卡驱动上直接失败，等于「换个系统就投屏不了」。用户
+反复问过「别人的 Win7 / Win8 怎么办」。
+
+**落地**：
+- `CaptureWorker::Run` 改成两段式：先试 DXGI（`OpenDuplication` + `CreateStaging`），
+  建不起来就 `CleanupDuplication()` 并退到 GDI；两条都失败才报错，错误串里同时带
+  DXGI 与 GDI 的失败原因，便于回传定位。
+- GDI 通道：`GetDC(NULL)` + `CreateCompatibleDC` + `CreateCompatibleBitmap`（整块
+  **虚拟屏**，`SM_XVIRTUALSCREEN` 等，多屏一并覆盖）→ `BitBlt(SRCCOPY | CAPTUREBLT)`
+  → `BITMAPINFO`（`biHeight` 取负 = 自上而下，省一次翻转）→ `GetDIBits` 回读 BGRA。
+- 32 位 BI_RGB 的 alpha 恒为 0，会被 WIC 当透明处理，所以 `JpegWriter::Encode` 增加
+  `alpha_opaque` 开关，GDI 通道按 `GUID_WICPixelFormat32bppBGR` 读。
+- 失败语义收紧：`OpenDuplication` / `CreateStaging` 内部不再直接 `Fail()`（那会把
+  promise 提前置 false），只记 `last_error` 返回 false，最终由 `Run` 决定成功或失败。
+- 诊断表 `video.desktopCapture` 增加通道名：`视频采集（DXGI/GDI）`，值里写明
+  「桌面采集运行中（GDI BitBlt）」或「（IDXGIOutputDuplication）」，回传日志一眼可辨。
+
+**测试**：GDI 与 DXGI 都无法在云端编译，靠 CI `build-desktop`（MSVC /W4 /WX）兜底；
+纯算法部分（缩放 / 节流）已有 `video_frame_util_test` 覆盖。
+
+**边界**：GDI 是 CPU 拷贝，1080p 全屏 10fps 约占用一个核的 10–20%，远不如 DXGI 省；
+独占全屏 DirectX 游戏画面 BitBlt 抓不到（黑屏），这是 Windows 本身限制；
+`CAPTUREBLT` 在某些分层窗口下会让画面闪一下。

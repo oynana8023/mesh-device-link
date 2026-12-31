@@ -30,9 +30,11 @@ class JpegWriter {
  public:
   ~JpegWriter() { Release(&factory_); }
 
+  /// `alpha_opaque`：源数据 alpha 通道不可信（例如 GDI `GetDIBits` 出来的 32 位
+  /// BI_RGB 缓冲 alpha 恒为 0）时置 true，按 32bppBGR 读，避免被当成透明。
   bool Encode(const BYTE* bgra, int width, int height, int stride,
-              int max_long_side, int quality,
-              std::vector<uint8_t>* out) {
+              int max_long_side, int quality, std::vector<uint8_t>* out,
+              bool alpha_opaque = false) {
     if (bgra == nullptr || out == nullptr || width <= 0 || height <= 0 ||
         stride < width * 4) {
       return false;
@@ -47,9 +49,11 @@ class JpegWriter {
     }
 
     IWICBitmap* bitmap = nullptr;
+    const GUID& pixel_format =
+        alpha_opaque ? GUID_WICPixelFormat32bppBGR : GUID_WICPixelFormat32bppBGRA;
     HRESULT hr = factory_->CreateBitmapFromMemory(
-        static_cast<UINT>(width), static_cast<UINT>(height),
-        GUID_WICPixelFormat32bppBGRA, static_cast<UINT>(stride),
+        static_cast<UINT>(width), static_cast<UINT>(height), pixel_format,
+        static_cast<UINT>(stride),
         static_cast<UINT>(stride) * static_cast<UINT>(height),
         const_cast<BYTE*>(bgra), &bitmap);
     if (FAILED(hr) || bitmap == nullptr) {
