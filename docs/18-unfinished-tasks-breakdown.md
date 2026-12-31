@@ -1659,3 +1659,37 @@ Duplication）、摄像头（Camera2 / Media Foundation）、副屏渲染与触�
 
 **边界**：前后摄切换仍靠 `facing` 参数选 id，不做运行中切换；帧率上限 10fps 与投屏共用
 节流变量，相机与投屏不会同时开（两者都是 video source，会话层本就互斥）。
+
+### 59. 电脑屏幕也能推：DXGI 桌面复制 + WIC JPEG，与手机端一路对称
+
+**缺口**：57 段只解决了「手机屏幕 → 对端」。Windows 侧 `startScreenCapture` 一直回
+`unsupported`，等于「电脑当投屏源」根本不存在——用户想让手机看电脑屏幕是做不到的。
+
+**落地**：
+- 新增 `desktop_capture.h/.cpp`（侧车同目录）：`mesh_capture::StartDesktopCapture /
+  StopDesktopCapture / Running / FrameCount / ErrorCount / LastError`。实现是
+  D3D11（`D3D11_CREATE_DEVICE_BGRA_SUPPORT`）→ `IDXGIOutput1::DuplicateOutput` →
+  `AcquireNextFrame` → `CopyResource` 到 STAGING 纹理 → `Map` 逐行拷成紧凑 BGRA →
+  WIC（`IWICImagingFactory`）`CreateBitmapFromMemory` → 可选 `IWICBitmapScaler`
+  （`WICBitmapInterpolationModeFant`）→ JPEG 编码器（`24bppBGR`，质量 60）→ 回调。
+- 采集线程独立，`CoInitializeEx(COINIT_MULTITHREADED)`；启动同步握手（`std::promise`
+  + 5 秒超时），初始化失败同步返回 false 并把原因带回 Dart，绝不「假启动」。
+- 细节口径：`LastPresentTime == 0`（只有鼠标移动）不编不传；`DXGI_ERROR_ACCESS_LOST`
+  （分辨率切换 / 热插拔 / 会话切换）计数 + 结束本次采集，交给上层重启；
+  `DXGI_ERROR_WAIT_TIMEOUT` 属正常空转不计错；帧数 / 失败数进诊断表 `video.desktopCapture`。
+- 规格来自会话协商：`spec.width/height` 决定长边上限（默认 960），`spec.fps` 换算成
+  最小间隔（钳在 66–1000ms），与 Android 侧同口径。
+- 上行用 `EncodableValue(std::vector<uint8_t>)`（StandardMessageCodec 里就是
+  `Uint8List`），不再逐字节塞 int 列表，省约 5 倍编码开销。
+- CMake 追加 `desktop_capture.cpp` 与 `d3d11.lib` / `dxgi.lib` / `windowscodecs.lib`。
+- 平台隔离：非 Windows 编译走同签名空实现（一律 false +「桌面采集仅支持 Windows」），
+  这样云端 Linux 的静态检查不会因缺 DXGI 头文件而红。
+
+**测试**：新增可移植头 `video_frame_util.h`（`mesh_video::FitWithin` / `ShouldEmitFrame`）
+与 `tools/native/video_frame_util_test.cpp`（13 项断言：长边缩放、奇数取偶、竖屏、
+超宽不塌 0、非法输入、1×1 下限、节流边界、时间戳回绕、间隔≤0 不节流），
+`g++ -Wall -Wextra -Werror` 通过并挂进 CI。
+
+**边界**：只采 `EnumOutputs(0)` 主输出（多屏 / 指定屏未做）；不做桌面帧差量编码，
+MJPEG 码率仍高；不做鼠标指针叠加（`DXGI_OUTDUPL_FRAME_INFO` 有指针形状数据，未用）；
+不做触摸回传；H.264 仍未接入。

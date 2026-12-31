@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+/// Windows 桌面画面采集（DXGI Desktop Duplication → WIC JPEG）。
+///
+/// 只负责「把本机主屏画面变成一串 JPEG 帧」，不含网络与协议：帧交给回调，
+/// 由侧车经 `onVideoFrame` 上行，与 Android 侧 `MediaProjection` 一路对称。
+/// 非 Windows 平台（云端 Linux 静态检查）保留空实现，启动一律返回 false。
+namespace mesh_capture {
+
+struct DesktopCaptureOptions {
+  /// 长边上限（像素）；超出的帧等比缩到这个上限。
+  int max_long_side = 960;
+  /// JPEG 质量（0–100）。
+  int jpeg_quality = 60;
+  /// 上行最小间隔（毫秒）；不足则丢帧，避免无线带宽被刷穿。
+  int min_interval_ms = 100;
+};
+
+/// 帧回调：在采集线程上触发，参数是一整张 JPEG。调用方需自行保证线程安全。
+using DesktopFrameCallback = std::function<void(std::vector<uint8_t>)>;
+
+/// 启动采集。同步完成设备 / 输出 / 复制会话初始化，初始化失败返回 false 并填
+/// `error`；成功后帧从回调流出，直到 `Stop()`。
+bool StartDesktopCapture(const DesktopCaptureOptions& options,
+                         DesktopFrameCallback on_frame, std::string* error);
+
+/// 停止采集并释放全部资源；重复调用安全。
+void StopDesktopCapture();
+
+/// 是否正在采集。
+bool DesktopCaptureRunning();
+
+/// 已成功上行的帧数（自上次启动累计）。
+int DesktopCaptureFrameCount();
+
+/// 采集 / 编码失败次数（自上次启动累计；不含正常的「无新帧」超时）。
+int DesktopCaptureErrorCount();
+
+/// 最近一次失败原因（成功启动后为空）。
+std::string DesktopCaptureLastError();
+
+}  // namespace mesh_capture

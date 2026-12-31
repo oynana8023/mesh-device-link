@@ -1,5 +1,7 @@
 #include "mesh_platform_handler.h"
 
+#include "desktop_capture.h"
+
 #include <windows.h>
 #include <tlhelp32.h>
 #include <iphlpapi.h>
@@ -13,6 +15,7 @@
 
 #include <string>
 #include <vector>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -1274,6 +1277,20 @@ flutter::EncodableList BuildDiagnosticProbes() {
                 : "本次未回放对端音频"));
   }
 
+  // 桌面采集（Desktop Duplication + WIC JPEG）运行状态：看投屏到底是
+  // 「没启动」还是「启动了但取不到帧」。
+  {
+    const bool running = mesh_capture::DesktopCaptureRunning();
+    probes.push_back(ProbeEntry(
+        "video.desktopCapture", "DXGI", "IDXGIOutputDuplication",
+        running ? "ok" : "empty",
+        flutter::EncodableValue(std::string(running ? "桌面采集运行中" : "未启动")),
+        running ? ("已上行 " + std::to_string(mesh_capture::DesktopCaptureFrameCount()) +
+                   " 帧 / 失败 " +
+                   std::to_string(mesh_capture::DesktopCaptureErrorCount()) + " 次")
+                : mesh_capture::DesktopCaptureLastError()));
+  }
+
   // 推流期间本机输出是否被静音：为 true 时本机不出声，声音只在对端。
   probes.push_back(ProbeEntry("audio.selfMute", "IAudioEndpointVolume", "SetMute",
       g_self_output_muted.load() ? "ok" : "empty",
@@ -2106,25 +2123,78 @@ void MeshPlatformHandler::HandleMethodCall(
     return;
   }
   if (method == "startScreenCapture" || method == "stopScreenCapture") {
-    // 副屏投屏源：本机屏幕画面采集（Desktop Duplication）未落地前启动回
-    // unsupported，停止无资源可释放即成功。不伪造可运行采集。
-    // TODO(真机): Desktop Duplication 管线——
-    // 1. D3D11CreateDevice 建设备，EnumAdapters/EnumOutputs 取目标输出；
-    // 2. output->DuplicateOutput(device, &duplication) 建复制会话；
-    // 3. AcquireNextFrame(timeout, &frameInfo, &desktopResource) 取帧，
-    //    格式恒为 DXGI_FORMAT_B8G8R8A8_UNORM；脏/移动区域用
-    //    GetFrameDirtyRects / GetFrameMoveRects；帧经 staging 纹理拷回 CPU；
-    // 4. 每帧结束 ReleaseFrame；遇 DXGI_ERROR_ACCESS_LOST 释放并重建会话；
-    // 5. 编码后经 onVideoFrame 上行；析构释放 duplication/output/adapter/device。
+    // 副屏投屏源：DXGI Desktop Duplication 真采主屏画面，WIC 压 JPEG 后经
+    // `onVideoFrame` 上行。分辨率 / 帧率取会话协商规格，长边默认压到 960。
     if (method == "startScreenCapture") {
+      mesh_capture::DesktopCaptureOptions options;
+      if (const auto* top = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        auto spec_it = top->find(flutter::EncodableValue("spec"));
+        if (spec_it != top->end()) {
+          if (const auto* spec =
+                  std::get_if<flutter::EncodableMap>(&spec_it->second)) {
+            auto int_of = [&](const char* key) -> int {
+              auto it = spec->find(flutter::EncodableValue(key));
+              if (it == spec->end()) return 0;
+              if (const auto* i32 = std::get_if<int32_t>(&it->second)) {
+                return static_cast<int>(*i32);
+              }
+              if (const auto* i64 = std::get_if<int64_t>(&it->second)) {
+                return static_cast<int>(*i64);
+              }
+              if (const auto* d = std::get_if<double>(&it->second)) {
+                return static_cast<int>(*d);
+              }
+              return 0;
+            };
+            const int spec_long = int_of("width") > int_of("height")
+                                      ? int_of("width")
+                                      : int_of("height");
+            if (spec_long > 0) {
+              options.max_long_side = spec_long;
+            }
+            const int fps = int_of("fps");
+            if (fps > 0) {
+              int interval = 1000 / fps;
+              if (interval < 66) interval = 66;
+              if (interval > 1000) interval = 1000;
+              options.min_interval_ms = interval;
+            }
+          }
+        }
+      }
+
+      auto channel = channel_.get();
+      std::string error;
+      const bool started = mesh_capture::StartDesktopCapture(
+          options,
+          [channel](std::vector<uint8_t> jpeg) {
+            if (channel == nullptr || jpeg.empty()) return;
+            // 直接传字节数组（StandardMessageCodec 里就是 Uint8List），
+            // 比逐字节塞 int 列表省 5 倍编码开销。
+            channel->InvokeMethod(
+                "onVideoFrame",
+                std::make_unique<flutter::EncodableValue>(std::move(jpeg)));
+          },
+          &error);
+      if (!started) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "unsupported"},
+            {"message", error.empty() ? std::string("桌面采集启动失败") : error},
+        });
+        return;
+      }
       result->Success(flutter::EncodableMap{
-          {"success", false},
-          {"errorCode", "unsupported"},
-          {"message", "Windows 屏幕采集尚未接入（桌面复制待落地）"},
+          {"success", true},
+          {"message",
+           std::string("屏幕采集已启动（长边 ") +
+               std::to_string(options.max_long_side) + "，" +
+               std::to_string(options.min_interval_ms) + "ms 一帧）"},
       });
-    } else {
-      result->Success(flutter::EncodableMap{{"success", true}});
+      return;
     }
+    mesh_capture::StopDesktopCapture();
+    result->Success(flutter::EncodableMap{{"success", true}});
     return;
   }
   if (method == "executeCommand") {
