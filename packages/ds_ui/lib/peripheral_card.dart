@@ -175,73 +175,73 @@ class PeripheralCard extends StatelessWidget {
 
     final row = Row(
       children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(_roleIcon(role), color: accent, size: 22),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(strings.peripheralRoleLabel(role),
-                    style: theme.textTheme.titleMedium),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: subtitleColor),
-                ),
-                _directionLine(strings) ?? const SizedBox.shrink(),
-                qualityLine != null
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: qualityLine,
-                      )
-                    : const SizedBox.shrink(),
-                _fallbackLine(strings) != null
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: _fallbackLine(strings),
-                      )
-                    : const SizedBox.shrink(),
-              ],
-            ),
+          child: Icon(_roleIcon(role), color: accent, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(strings.peripheralRoleLabel(role),
+                  style: theme.textTheme.titleMedium),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style:
+                    theme.textTheme.labelSmall?.copyWith(color: subtitleColor),
+              ),
+              _directionLine(strings) ?? const SizedBox.shrink(),
+              qualityLine != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: qualityLine,
+                    )
+                  : const SizedBox.shrink(),
+              _fallbackLine(strings) != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: _fallbackLine(strings),
+                    )
+                  : const SizedBox.shrink(),
+            ],
           ),
-          if (pending)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton(
-                  onPressed: onAccept,
-                  style: TextButton.styleFrom(
-                    foregroundColor: DSTheme.mint,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    minimumSize: const Size(0, 36),
-                  ),
-                  child: Text(strings.accept),
+        ),
+        if (pending)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: onAccept,
+                style: TextButton.styleFrom(
+                  foregroundColor: DSTheme.mint,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 36),
                 ),
-                TextButton(
-                  onPressed: onReject,
-                  style: TextButton.styleFrom(
-                    foregroundColor: DSTheme.danger,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    minimumSize: const Size(0, 36),
-                  ),
-                  child: Text(strings.decline),
+                child: Text(strings.accept),
+              ),
+              TextButton(
+                onPressed: onReject,
+                style: TextButton.styleFrom(
+                  foregroundColor: DSTheme.danger,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 36),
                 ),
-              ],
-            )
-          else
-            DSToggle(
-              value: active && available,
-              onChanged: available ? onToggle : null,
-            ),
+                child: Text(strings.decline),
+              ),
+            ],
+          )
+        else
+          DSToggle(
+            value: active && available,
+            onChanged: available ? onToggle : null,
+          ),
       ],
     );
 

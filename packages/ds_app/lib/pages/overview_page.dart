@@ -381,8 +381,8 @@ List<Widget> _peripheralSection(
     final fallback =
         session?.spec?.isFallback ?? session?.videoSpec?.isFallback ?? false;
     // 视频 sink 会话：Dart 侧直接解码显示最新一帧（MJPEG），不依赖原生渲染。
-    final isVideo = role == PeripheralRole.camera ||
-        role == PeripheralRole.extendedScreen;
+    final isVideo =
+        role == PeripheralRole.camera || role == PeripheralRole.extendedScreen;
     final frame = (isVideo && peerId != null)
         ? repository.latestVideoFrameOf(peerId, role)
         : null;

@@ -1967,8 +1967,8 @@ class MeshRepository extends ChangeNotifier {
       if (!wasOnline && isOnline) {
         entry.value.restore();
         _streamSamples.remove(entry.key);
-      _latestVideoFrames.remove(entry.key);
-      _lastVideoNotifyAt.remove(entry.key);
+        _latestVideoFrames.remove(entry.key);
+        _lastVideoNotifyAt.remove(entry.key);
       } else if (wasOnline && !isOnline) {
         entry.value.reconnect();
         _streamSamples.remove(entry.key);

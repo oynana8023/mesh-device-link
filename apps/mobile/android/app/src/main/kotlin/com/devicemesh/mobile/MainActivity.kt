@@ -50,6 +50,7 @@ import android.media.Image
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.graphics.ImageFormat
 import android.os.Handler
@@ -113,7 +114,7 @@ class MainActivity : FlutterActivity() {
   private var screenCapturing = false
   /// 屏幕采集的投影令牌 / 虚拟显示器 / 帧读取器 / 回调线程。
   private var screenProjection: MediaProjection? = null
-  private var screenVirtualDisplay: DisplayManager.VirtualDisplay? = null
+  private var screenVirtualDisplay: VirtualDisplay? = null
   private var screenImageReader: ImageReader? = null
   private var screenThread: HandlerThread? = null
   /// 屏幕采集启动请求的回执；等授权弹窗返回后才回。

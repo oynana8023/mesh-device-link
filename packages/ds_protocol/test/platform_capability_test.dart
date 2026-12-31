@@ -62,8 +62,8 @@ void main() {
     test('兜底编码为 PCM16 + MJPEG/裸 YUV，重压缩编码待编码器落地后补', () {
       expect(baselineAudioEncodings, {AudioEncoding.pcm16});
       // MJPEG 进基线：无硬件编解码器也能出画面；H.264/H.265 仍未接入。
-      expect(baselineVideoEncodings,
-          {VideoEncoding.mjpeg, VideoEncoding.rawYuv});
+      expect(
+          baselineVideoEncodings, {VideoEncoding.mjpeg, VideoEncoding.rawYuv});
       expect(baselineVideoEncodings.contains(VideoEncoding.h264), isFalse);
       expect(baselineVideoEncodings.contains(VideoEncoding.h265), isFalse);
     });

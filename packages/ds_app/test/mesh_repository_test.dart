@@ -2918,10 +2918,11 @@ void main() {
     final screen = _StubStreamChannel();
     repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, screen);
 
-    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
-        isNull);
+    expect(
+        repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen), isNull);
 
-    screen.emit(Uint8List.fromList([1, 2, 3]), seq: 0, codec: VideoEncoding.mjpeg);
+    screen.emit(Uint8List.fromList([1, 2, 3]),
+        seq: 0, codec: VideoEncoding.mjpeg);
     await Future<void>.delayed(Duration.zero);
     expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
         Uint8List.fromList([1, 2, 3]));
