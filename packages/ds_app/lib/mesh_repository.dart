@@ -2826,9 +2826,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 角色 → 本机回放（sink）释放原生方法名；帧写入已在 `_wireSinkBridge` 处理。
   ///
-  /// 视频 sink（camera / 副屏）的渲染停止轨道原生尚未落地：这里先预留对称
-  /// 方法名 `stopVideoRender`，原生未实现时返回 notImplemented，被 catchError
-  /// 静默吞掉，不伪造释放成功；原生落地后方法名对齐即自动接通。
+  /// 视频 sink（camera / 副屏）的帧在 Dart 侧直接解码显示，原生没有渲染资源；
+  /// 两侧车都已实现 `stopVideoRender` 作为对称的停止收尾（回「已停止」而不是
+  /// unsupported），这里调用它是为了让停止轨道在两端语义一致。
   String? _sinkStopNativeMethod(PeripheralRole role) => switch (role) {
         PeripheralRole.speaker ||
         PeripheralRole.microphone =>

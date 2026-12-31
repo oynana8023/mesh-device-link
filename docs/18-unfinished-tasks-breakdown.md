@@ -1962,3 +1962,17 @@ mobile 4 全绿；`flutter analyze` 0 issue。Kotlin 编译由 CI `build-android
 
 **边界**：`pointerMove` 不产生可见反馈（没有光标可画），用户需要靠 tap 的效果判断位置；
 一次拖拽只能「落笔—划线—抬笔」，做不了拖到一半停住再看。
+
+### 71. 收尾「预留」：stopVideoRender 双端落地
+
+**缺口**：468 段在 Dart 侧给视频 sink 预留了对称停止方法 `stopVideoRender`，但两侧车都
+没有这条方法名——停止时原生返回 `notImplemented`，被 `catchError` 静默吞掉。功能上
+不影响（帧本来就在 Dart 侧解码、没有原生渲染资源），但语义上是「假装调了一个不存在的
+方法」，属于必须收口的模糊地带。
+
+**落地**：Windows 侧车与 Android 侧车都新增 `stopVideoRender`，如实回
+`{success: true, message: "视频预览已停止"}`，不再落进 unsupported 默认分支；
+`_sinkStopNativeMethod` 的注释同步为「双端已实现」，不再写「预留 / 未实现」。
+
+**测试**：`ds_app` **278** 全绿，用例名从「预留 stopVideoRender，原生未实现不伪造」
+改为「调用 stopVideoRender，双端已实现为对称收尾」，断言不变（仍然检查调用发生）。

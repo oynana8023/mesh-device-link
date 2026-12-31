@@ -2152,6 +2152,15 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(flutter::EncodableMap{{"success", true}});
     return;
   }
+  if (method == "stopVideoRender") {
+    // 视频 sink 的帧在 Dart 侧直接 Image.memory 解码显示，原生没有渲染资源可释放；
+    // 这条方法是「停止」轨道的对称收尾，如实回答「已停止」而不是 unsupported。
+    result->Success(flutter::EncodableMap{
+        {"success", true},
+        {"message", "视频预览已停止"},
+    });
+    return;
+  }
   if (method == "renderVideoFrame") {
     // 对端视频画面解码 / 渲染管线未落地前不显示，返回明确 unsupported，
     // 不伪造渲染成功。视频规格（分辨率 / 帧率 / 编码）由 Dart 会话规范携带。

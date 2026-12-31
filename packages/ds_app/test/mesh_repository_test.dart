@@ -2509,7 +2509,7 @@ void main() {
     expect(speaker.closed, true);
   });
 
-  test('视频 sink 会话停止时预留 stopVideoRender，原生未实现不伪造', () async {
+  test('视频 sink 会话停止时调用 stopVideoRender，双端已实现为对称收尾', () async {
     final control = _StubControlChannel(() => CommandReceipt.ok());
     final messenger = _RecordingMessenger();
     final bridge = MethodChannel(

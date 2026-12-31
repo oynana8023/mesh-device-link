@@ -339,6 +339,12 @@ class MainActivity : FlutterActivity() {
           stopCameraCapture()
           result.success(true)
         }
+        // 视频 sink 的帧在 Dart 侧直接解码显示，原生没有渲染资源；
+        // 这条是对称的「停止」收尾，如实回答已停止。
+        "stopVideoRender" -> result.success(
+          mapOf("success" to true, "message" to "视频预览已停止")
+        )
+
         "renderVideoFrame" -> {
           renderVideoFrame(call.argument<ByteArray>("payload"), result)
         }
