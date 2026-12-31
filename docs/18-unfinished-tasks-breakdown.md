@@ -2114,3 +2114,27 @@ MF），云端拿不到、也不能交叉验证，写了就是没跑过的死代
 `IAudioCaptureClient` 之外的 Voice Capture DSP（要 `AEC` 需 MF Voice DSP 或
 自定义），未接入，保持如实 unsupported；Android 侧也依赖厂商实现，不是软件算法，
 所以效果因机而异——这一点在文档里写清楚，不承诺「一定没有回声」。
+
+### 77. 入站外设授权弹窗（对端要征用本机外设时主动问一句）
+
+**问题**：仓库层早就有 `acceptInboundPeripheral` / `rejectInboundPeripheral`，
+但入口只挂在概览页的外设卡片上——对端发起串流时用户如果不在那一页，
+**什么都不会弹**，会话就干等在那儿。用户提的「手机弹窗问我是否同意」
+一直没能对着点。
+
+**做法**：新增常驻闸门 `InboundConsentGate`，包在两端首页外层。
+- 监听仓库变更，从 `pendingInboundPeripherals`（`consent == pending && peerId != null`）
+  里挑第一条**还没问过**的会话，弹 `AlertDialog`：谁（对端显示名，取不到退化为 ID 前 8 位）
+  想用哪个外设（`外置喇叭 / 外置麦克风 / 外接摄像头 / 收音机 / 扩展屏`）。
+- 点「同意」→ `acceptInboundPeripheral`（激活采集 / 回放 + 挂码流通道）；
+  点「拒绝」→ `rejectInboundPeripheral`（停侧车 + 回 `peripheralStop`，不留半开会话）。
+- 已询问的会话 ID 记在 `_asked` 里，同一会话不重复弹；`_showing` 防重入，
+  避免监听回调里连叠好几个对话框；一条处理完自动接着问下一条。
+- 首帧后补扫一次：监听器只接后续变更，先进来的待决策会话靠
+  `addPostFrameCallback` 捞出来，冷启动时不漏。
+- 筛选逻辑抽成纯函数 `firstPendingInboundSession(sessions, asked)`，
+  6 条用例覆盖空列表 / 多条取首 / 已同意已拒绝跳过 / 问过不重复 /
+  无对端标识跳过 / 混合跳过。
+
+**边界**：同意之后的实际采集与回放仍由原生侧车承接，闸门只负责「问一句 +
+转发决策」；文案进 `AppStrings` + `AppLocalizations` 中英双语。

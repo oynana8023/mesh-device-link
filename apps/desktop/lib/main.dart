@@ -162,9 +162,13 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return MeshHomeScaffold(
+    // 对端要征用本机摄像头 / 麦克风 / 喇叭时，先弹窗问一句再决定。
+    return InboundConsentGate(
       repository: _repo,
-      appTitle: 'DeviceMesh · Windows',
+      child: MeshHomeScaffold(
+        repository: _repo,
+        appTitle: 'DeviceMesh · Windows',
+      ),
     );
   }
 }

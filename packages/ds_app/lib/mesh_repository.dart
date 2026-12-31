@@ -2665,6 +2665,26 @@ class MeshRepository extends ChangeNotifier {
   List<PeripheralStreamSession> get peripheralSessions =>
       _peripheralControllers.values.map((c) => c.session).toList();
 
+  /// 等待本机决策的入站外设会话（对端要征用本机摄像头 / 麦克风 / 喇叭…）。
+  ///
+  /// 概览页会把它们渲染成「允许 / 拒绝」，同时由授权弹窗主动询问用户。
+  List<PeripheralStreamSession> get pendingInboundPeripherals =>
+      _peripheralControllers.values
+          .map((c) => c.session)
+          .where(
+              (s) => s.consent == PeripheralConsent.pending && s.peerId != null)
+          .toList();
+
+  /// 对端可读名字；查不到时退化为设备 ID 前 8 位，不编造名字。
+  String peerLabel(String peerId) {
+    final index = _peers.indexWhere((p) => p.device.deviceId == peerId);
+    if (index >= 0) {
+      final name = _peers[index].device.info.displayName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    return peerId.length <= 8 ? peerId : peerId.substring(0, 8);
+  }
+
   /// 查询指定对端 + 角色的会话；无会话为 null。
   PeripheralStreamSession? peripheralSessionOf(
           String peerId, PeripheralRole role) =>

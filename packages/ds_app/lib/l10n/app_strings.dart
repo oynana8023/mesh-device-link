@@ -296,6 +296,17 @@ abstract final class AppStrings {
   static String localCollectFailed(Object error) => '本机采集失败：$error';
   static String mediaChannelFailed(Object error) => '媒体通道建立失败：$error';
   static const peerStoppedStream = '对端停止串流';
+
+  // ---- 入站外设授权弹窗 ----
+
+  static const inboundConsentTitle = '外设使用请求';
+  static const inboundConsentHint = '同意后，对端的声音 / 画面会经本机输出；随时可在概览页关掉。';
+  static const inboundConsentAccept = '同意';
+  static const inboundConsentReject = '拒绝';
+
+  /// 「谁」请求使用「哪个外设」。
+  static String inboundConsentBody(String peer, String role) =>
+      '$peer 想使用本机的$role';
   static const streamRestarting = '重新发起串流';
   static const userStoppedStream = '用户停止串流';
   static String relayLinkException(int failures, Object error) =>

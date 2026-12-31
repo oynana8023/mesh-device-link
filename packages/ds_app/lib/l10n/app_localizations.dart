@@ -513,6 +513,20 @@ class AppStringsDictionary {
   String get peripheralStartFailed =>
       _isEn ? 'Failed to start peripheral' : AppStrings.peripheralStartFailed;
 
+  String get inboundConsentTitle =>
+      _isEn ? 'Peripheral request' : AppStrings.inboundConsentTitle;
+  String get inboundConsentHint => _isEn
+      ? 'After you allow it, the peer audio / video plays through this device. '
+          'You can stop it from Overview anytime.'
+      : AppStrings.inboundConsentHint;
+  String get inboundConsentAccept =>
+      _isEn ? 'Allow' : AppStrings.inboundConsentAccept;
+  String get inboundConsentReject =>
+      _isEn ? 'Deny' : AppStrings.inboundConsentReject;
+  String inboundConsentBody(String peer, String role) => _isEn
+      ? '$peer wants to use your $role'
+      : AppStrings.inboundConsentBody(peer, role);
+
   // ---- 仓库层：带参模板 ----
 
   String listenStartFailed(Object error) => _isEn

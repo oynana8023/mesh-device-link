@@ -21,5 +21,7 @@ export 'platform_secret_store.dart';
 export 'secret_store.dart';
 export 'settings_store.dart';
 export 'touchpad_screen.dart';
+export 'inbound_consent.dart';
+export 'widgets/inbound_consent_gate.dart';
 export 'l10n/app_strings.dart';
 export 'l10n/app_localizations.dart';
