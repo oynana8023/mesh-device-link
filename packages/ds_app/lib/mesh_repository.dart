@@ -1580,8 +1580,13 @@ class MeshRepository extends ChangeNotifier {
   /// 返回初始化成功的任务；对端离线 / 通道不可用 / 源文件不存在返回 null，
   /// 不伪造任务卡。发送过程中每跨过 256 KiB 更新一次进度，避免每一片都触发
   /// 全量重建界面。
+  /// [remoteName] 用来覆盖对端看到的文件名：发送目录时用它把目录结构拍平成
+  /// `根目录_相对路径`，否则同名文件在接收端会互相覆盖。
   Future<FileTransferTask?> sendFileToPeer(
-      String peerId, String localPath) async {
+    String peerId,
+    String localPath, {
+    String? remoteName,
+  }) async {
     final channel = _channel;
     if (channel == null) return null;
     final session = _sessionOf(peerId);
@@ -1589,7 +1594,7 @@ class MeshRepository extends ChangeNotifier {
     final source = File(localPath);
     if (!await source.exists()) return null;
     final total = await source.length();
-    final name = sanitizeIncomingName(localPath);
+    final name = sanitizeIncomingName(remoteName ?? localPath);
 
     final taskId =
         'tx-${DateTime.now().microsecondsSinceEpoch}-${_randomSuffix()}';

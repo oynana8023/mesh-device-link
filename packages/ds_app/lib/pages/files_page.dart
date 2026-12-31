@@ -4,7 +4,9 @@ import 'package:ds_protocol/ds_protocol.dart'
     show FileTransferTask, TransferCarrier, TransferDirection, TransferStatus;
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
+import '../files/folder_send_plan.dart';
 import '../files/local_file_picker.dart';
+import '../files/local_folder_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import 'page_common.dart';
@@ -19,7 +21,21 @@ class FilesPage extends StatelessWidget {
   final Future<FileTransferTask?> Function(String peerId, String localPath)?
       sendFile;
 
-  const FilesPage({required this.repository, this.sendFile});
+  /// 带自定义文件名的发送实现：目录发送要用它把 `根目录_相对路径` 传给对端。
+  /// 与 [sendFile] 分开是给测试留的接缝——原有单文件测试的回调不用改签名。
+  final Future<FileTransferTask?> Function(
+      String peerId, String localPath, String remoteName)? sendNamed;
+
+  /// 目录扫描实现：默认真实递归 [FolderSendPlan.build]。抽出来是因为 widget
+  /// 测试跑在 fake-async 下，真实磁盘 I/O 的完成回调不会被 pump 推出去，会挂死。
+  final Future<FolderSendPlan> Function(String rootPath)? scanFolder;
+
+  const FilesPage({
+    required this.repository,
+    this.sendFile,
+    this.sendNamed,
+    this.scanFolder,
+  });
 
   Future<void> _sendLocalClipboard(BuildContext context) async {
     final pid = repository.selectedPeer?.device.deviceId;
@@ -57,6 +73,59 @@ class FilesPage extends StatelessWidget {
     if (paths.isEmpty) return; // 用户取消，不打扰
     if (!context.mounted) return;
     await _sendPaths(context, paths);
+  }
+
+  /// 发送整个文件夹：递归展开成本机路径清单，名字拍平成 `根目录_相对路径`，
+  /// 再串行走已有的分片 + CRC + 续传链路。
+  ///
+  /// 目录不能直接"一个文件发过去"：协议只传字节，接收端也只会把内容落进自己
+  /// 的收件箱。所以这里在发送侧就完成展开与命名，接收侧不需要建目录、也不需要
+  /// 新增协议字段；代价是目录层级被拍平，文件名里带上了它原来的位置。
+  Future<void> _pickLocalFolder(BuildContext context) async {
+    final strings = AppLocalizations.of(context).strings;
+    final peerId = repository.selectedPeer?.device.deviceId;
+    if (peerId == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(strings.transferNeedPeer)));
+      return;
+    }
+    String? folder;
+    try {
+      folder = await LocalFolderPicker.pick();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.settingTransferInboxUnsupported)));
+      return;
+    }
+    if (folder == null) return;
+    if (!context.mounted) return;
+
+    final scan = scanFolder ?? FolderSendPlan.build;
+    final plan = await scan(folder);
+    if (!context.mounted) return;
+    if (plan.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings.transferFolderEmpty(plan.rootName))),
+      );
+      return;
+    }
+
+    final named = sendNamed ??
+        (String peerId, String path, String remoteName) =>
+            repository.sendFileToPeer(peerId, path, remoteName: remoteName);
+    var started = 0;
+    for (final entry in plan.entries) {
+      final task = await named(peerId, entry.localPath, entry.remoteName);
+      if (task != null) started += 1;
+      if (!context.mounted) return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(strings.transferFolderStarted(
+            started, plan.skippedCount, plan.truncated)),
+      ),
+    );
   }
 
   /// 批量发送：选了几个就按顺序逐个发，全部走同一条分片 + CRC + 续传链路。
@@ -174,10 +243,20 @@ class FilesPage extends StatelessWidget {
                 )),
           SectionHeader(
             title: strings.sectionTransfer,
-            trailing: TextButton.icon(
-              onPressed: () => _pickLocalFile(context),
-              icon: const Icon(Icons.upload_file, size: 18),
-              label: Text(strings.transferSendFile),
+            trailing: Wrap(
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _pickLocalFolder(context),
+                  icon: const Icon(Icons.drive_folder_upload, size: 18),
+                  label: Text(strings.transferSendFolder),
+                ),
+                TextButton.icon(
+                  onPressed: () => _pickLocalFile(context),
+                  icon: const Icon(Icons.upload_file, size: 18),
+                  label: Text(strings.transferSendFile),
+                ),
+              ],
             ),
           ),
           Padding(

@@ -263,6 +263,20 @@ class AppStringsDictionary {
   String get settingTransferInboxReset => _isEn ? 'Reset' : '恢复默认';
   String get settingTransferInboxUnsupported =>
       _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
+  String get transferSendFolder => _isEn ? 'Send a whole folder' : '发送文件夹';
+  String transferFolderEmpty(String folder) =>
+      _isEn ? 'Nothing to send in $folder' : '$folder 里没有可发送的文件';
+  String transferFolderStarted(int count, int skipped, bool truncated) {
+    if (_isEn) {
+      final base = 'Sending $count files';
+      final extra = skipped > 0 ? ', $skipped skipped' : '';
+      return truncated ? '$base$extra (limit reached)' : '$base$extra';
+    }
+    final base = '已开始发送（$count 个文件）';
+    final extra = skipped > 0 ? '，$skipped 项已跳过' : '';
+    return truncated ? '$base$extra（已达数量上限）' : '$base$extra';
+  }
+
   String get transferCarrierDirect => _isEn ? 'Direct TCP' : '直连 TCP';
   String get transferCarrierSignaling => _isEn ? 'Signaling chunks' : '信令分片';
   String transferStartedCount(int count) =>
