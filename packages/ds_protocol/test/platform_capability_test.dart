@@ -32,6 +32,12 @@ void main() {
           DeviceCommand.mediaMuteToggle,
           DeviceCommand.peripheralStart,
           DeviceCommand.peripheralStop,
+          // 无障碍手势注入：tap / swipe 由 dispatchGesture 落地，
+          // 服务未开启时命令回 denied，仍算「已落地」。
+          DeviceCommand.pointerMove,
+          DeviceCommand.pointerTap,
+          DeviceCommand.pointerDrag,
+          DeviceCommand.pointerScroll,
         }),
       );
     });

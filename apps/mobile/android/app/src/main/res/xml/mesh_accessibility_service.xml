@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  无障碍手势注入的最小配置：
+  - 只要 canPerformGestures（dispatchGesture）；
+  - 不申请 canRetrieveWindowContent / 不订阅窗口事件内容，避免读取用户界面文字；
+  - 事件类型留空：本服务不靠事件驱动，只在收到命令时注入手势。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100" />

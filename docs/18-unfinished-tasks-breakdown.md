@@ -1930,3 +1930,35 @@ analyze 0 issue。
 **边界**：光标只在采集帧率上更新（10fps），快速甩动会看到指针略微跳格；指针形状变化
 （I 型 / 手型）能正确跟随，因为每帧都重新取 `GetCursorInfo`。多屏仍未做成 UI 下拉，
 目前靠仓库字段切换，等真机确认序号顺序后再上控件。
+
+### 70. 反向控制：电脑操作手机屏幕（Android 无障碍手势注入）
+
+**缺口**：68 段让手机能点电脑屏幕，反过来仍不行——Android 侧车的 `executeCommand` 里
+指针四件一律回 `unsupported`。15 段起的「触摸回传」在这一半一直空着。
+
+**为什么不能照搬 Windows 那套**：Android 没有「系统指针」这种全局对象，没有
+`SetCursorPos`，普通应用也不可能往别的应用里塞触摸事件。唯一合法通道是无障碍服务的
+`dispatchGesture`（API 24+），它投的是**手势**（Path + 时长），不是光标。
+
+**落地**：
+- 新增 `MeshAccessibilityService`：`onServiceConnected` 持有单例，`tap(x,y)` 是 1ms 点按、
+  `swipe(...)` 是带时长的划线；事件回调一律空实现、配置里 `canRetrieveWindowContent=false`，
+  不读界面内容（隐私最小化）。`res/xml/mesh_accessibility_service.xml` 只开
+  `canPerformGestures`；manifest 声明 `BIND_ACCESSIBILITY_SERVICE` + `exported=true`。
+- `MainActivity`：新增 `handlePointerCommand`——`pointerMove` 只记落点（Android 无光标，
+  回执直说「落点已记录」）；`pointerTap` 用落点或显式坐标注入 tap；`pointerScroll` 按
+  `dy × 120px` 折算成竖向 swipe（正数向下翻，与桌面一致）；`pointerDrag` 记起点、`move`
+  只更新终点、`end` 一次性划线（Android 无法在一次手势中途续接）。坐标一律从 0–1 归一化
+  按 `WindowMetrics` / `DisplayMetrics` 换算像素，缺参数回 `invalid-arg`、绝不默认点 (0,0)。
+- 服务未开启 → `denied` +「需在系统『无障碍』设置里开启 DeviceMesh 手势控制」；低于
+  API 24 → `unsupported`。都不伪造成功回执。
+- 设置页新增「手势控制」区块（仅 mobile 平台显示）：说明 + 一键跳转系统无障碍设置
+  （原生 `openAccessibilitySettings` / `gestureControlReady`）。
+- `mobileImplementedCommands` 增加指针四件；docs/19 §5 四行由「未落地」改为
+  「已落地（无障碍 `dispatchGesture`；服务未开启回 denied）」，一致性测试期望同步。
+
+**测试**：`ds_protocol` **169**（含目录-侧车-文档三方一致）、`ds_ui` 78、`ds_app` **278**、
+mobile 4 全绿；`flutter analyze` 0 issue。Kotlin 编译由 CI `build-android` 验收。
+
+**边界**：`pointerMove` 不产生可见反馈（没有光标可画），用户需要靠 tap 的效果判断位置；
+一次拖拽只能「落笔—划线—抬笔」，做不了拖到一半停住再看。

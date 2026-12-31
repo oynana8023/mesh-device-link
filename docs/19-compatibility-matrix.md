@@ -73,10 +73,10 @@
 | 静音切换 `mediaMuteToggle` | 已落地目录 | 已落地（WM_APPCOMMAND） |
 | 投屏多屏选择 | 未落地 | 已落地（`monitorIndex`：DXGI `EnumOutputs(i)` / GDI `EnumDisplayMonitors` 屏矩形；缺省第一块） |
 | 投屏光标合成 | 未落地 | 已落地（`includeCursor` 默认开：DIB 合成面 + `DrawIconEx` 按热点偏移画进像素） |
-| 指针移动 `pointerMove` | 未落地 | 已落地（SendInput / SetCursorPos；`dx/dy` 相对位移 + `x/y` 归一化绝对定位两种模型） |
-| 指针点击 `pointerTap` | 未落地 | 已落地（SendInput 鼠标注入） |
-| 指针滚动 `pointerScroll` | 未落地 | 已落地（SendInput 滚轮注入） |
-| 指针拖拽 `pointerDrag` | 未落地 | 已落地（SendInput 按键按住 / 释放） |
+| 指针移动 `pointerMove` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput / SetCursorPos；`dx/dy` 相对位移 + `x/y` 归一化绝对定位两种模型） |
+| 指针点击 `pointerTap` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput 鼠标注入） |
+| 指针滚动 `pointerScroll` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput 滚轮注入） |
+| 指针拖拽 `pointerDrag` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput 按键按住 / 释放） |
 | 组合快捷键 `sendShortcut` | 未落地 | 已落地（SendInput 注入修饰键 + 主键） |
 | 文本输入 `keyText` | 未落地 | 已落地（SendInput UNICODE 注入，不走按键映射） |
 | 外设串流起 `peripheralStart` | 已落地目录（喇叭上行 / 下行、麦克风上行；摄像头 / 收音机 / 副屏回 unsupported） | 已落地（喇叭 sink 预热 WASAPI 渲染端点；喇叭 / 麦克风 source 校验采集端点存在） |

@@ -78,6 +78,21 @@ class AppStringsDictionary {
   // ---- 设置分组 ----
 
   String get sectionGeneral => _isEn ? 'General' : AppStrings.sectionGeneral;
+
+  String get sectionGestureControl =>
+      _isEn ? 'Gesture control' : AppStrings.sectionGestureControl;
+
+  String get settingGestureControl => _isEn
+      ? 'Let paired computers drive this screen'
+      : AppStrings.settingGestureControl;
+
+  String get settingGestureControlSub => _isEn
+      ? 'After enabling the DeviceMesh gesture control in system Accessibility, a paired computer can tap, drag and scroll on this phone screen while mirroring. The service only injects gestures and never reads screen content.'
+      : AppStrings.settingGestureControlSub;
+
+  String get settingOpenAccessibility => _isEn
+      ? 'Open accessibility settings'
+      : AppStrings.settingOpenAccessibility;
   String get sectionMaintain =>
       _isEn ? 'Maintenance' : AppStrings.sectionMaintain;
   String get sectionLanguage => _isEn ? 'Language' : AppStrings.sectionLanguage;

@@ -71,6 +71,39 @@ class SettingsPage extends StatelessWidget {
               repository.updateSettings(settings.copyWith(notifySync: v)),
         ),
         const SizedBox(height: 12),
+        // 手势控制（无障碍）：只有手机端需要，且必须用户自己去系统设置开启。
+        if (repository.platform == AppPlatformKind.mobile) ...[
+          SectionHeader(title: strings.sectionGestureControl),
+          GlassPanel(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  strings.settingGestureControl,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  strings.settingGestureControlSub,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(color: DSTheme.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => repository.openAccessibilitySettings(),
+                    child: Text(strings.settingOpenAccessibility),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         RelayUrlField(
           initialValue: settings.relayBaseUrl,
           tokenInitial: settings.relayToken,

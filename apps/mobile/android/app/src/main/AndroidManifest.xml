@@ -68,6 +68,21 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- 无障碍手势注入：让配对电脑能点按 / 拖动 / 滚动这台手机。
+             必须在系统“无障碍”设置里由用户手动开启，不能静默授权。 -->
+        <service
+            android:name=".MeshAccessibilityService"
+            android:exported="true"
+            android:label="DeviceMesh 手势控制"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mesh_accessibility_service" />
+        </service>
+
         <!-- 通知读取监听服务（只读）；授权在系统“通知使用权”设置中开启 -->
         <service
             android:name=".MeshNotificationListenerService"

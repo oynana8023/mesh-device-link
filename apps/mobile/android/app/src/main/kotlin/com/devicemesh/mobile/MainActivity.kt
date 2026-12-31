@@ -368,6 +368,19 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 手势控制（无障碍）：查询是否已开启 + 直接跳到系统无障碍设置页。
+        // 无障碍服务不能静默授权，只能由用户自己在系统设置里打开。
+        "gestureControlReady" -> result.success(MeshAccessibilityService.isReady())
+
+        "openAccessibilitySettings" -> try {
+          val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          startActivity(intent)
+          result.success(true)
+        } catch (e: Exception) {
+          result.error("settings_failed", e.message, null)
+        }
+
         // 采集：本机静态硬件规格快照（CPU / 内存 / 磁盘 / 网卡 / 系统）
         "getHardwareInfo" -> try {
           result.success(hardwareInfo())
@@ -1936,6 +1949,11 @@ class MainActivity : FlutterActivity() {
         stopSpeakerPlayback()
         ok("外设串流已停止")
       }
+      // 指针注入：Android 没有系统光标，能做的只有无障碍手势注入。
+      // `pointerMove` 只记录「对端以为指针在哪」（tap / scroll 用它作落点），
+      // 真正落点由 tap / 短 swipe 实现，服务未开启时如实回 denied。
+      "pointerMove", "pointerTap", "pointerDrag", "pointerScroll" ->
+        handlePointerCommand(command, args)
       "flashlightToggle" -> {
         val on = args["on"] as? Boolean ?: true
         if (setTorch(on)) ok("闪光灯已${if (on) "开启" else "关闭"}")
@@ -1948,6 +1966,116 @@ class MainActivity : FlutterActivity() {
       }
       else -> unsupported("命令 $command 暂未在 Android 落地")
     }
+  }
+
+  /// 指针类命令的落点记忆：对端先 pointerMove 再 pointerTap，Android 没有光标，
+  /// 只能把「上一次落点」记下来给后续手势用。
+  private var lastPointerX = -1f
+  private var lastPointerY = -1f
+  private var dragStartX = -1f
+  private var dragStartY = -1f
+
+  /// 屏幕像素尺寸（API 30 起走 WindowMetrics，低版本用 DisplayMetrics）。
+  private fun screenSizePx(): Pair<Int, Int> {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val bounds = windowManager.currentWindowMetrics.bounds
+      bounds.width() to bounds.height()
+    } else {
+      val metrics = resources.displayMetrics
+      metrics.widthPixels to metrics.heightPixels
+    }
+  }
+
+  /// 归一化坐标（0–1）→ 屏幕像素；缺参数时返回 null，绝不默认点 (0,0)。
+  private fun pointerPoint(args: Map<String, Any?>): Pair<Float, Float>? {
+    val x = (args["x"] as? Number)?.toDouble()
+    val y = (args["y"] as? Number)?.toDouble()
+    if (x == null || y == null) return null
+    val (width, height) = screenSizePx()
+    if (width <= 0 || height <= 0) return null
+    return (x.coerceIn(0.0, 1.0) * (width - 1)).toFloat() to
+      (y.coerceIn(0.0, 1.0) * (height - 1)).toFloat()
+  }
+
+  private fun handlePointerCommand(
+    command: String,
+    args: Map<String, Any?>,
+  ): Map<String, Any?> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      return unsupported("手势注入需要 Android 7.0 及以上")
+    }
+    val service = MeshAccessibilityService.service()
+    if (service == null || !MeshAccessibilityService.isReady()) {
+      return failed(
+        "denied",
+        "需在系统「无障碍」设置里开启 DeviceMesh 手势控制",
+      )
+    }
+    when (command) {
+      "pointerMove" -> {
+        val point = pointerPoint(args)
+          ?: return failed("invalid-arg", "缺少 x / y")
+        lastPointerX = point.first
+        lastPointerY = point.second
+        return ok("落点已记录（Android 无系统光标）")
+      }
+      "pointerTap" -> {
+        val point = pointerPoint(args)
+        val x = point?.first ?: lastPointerX
+        val y = point?.second ?: lastPointerY
+        if (x < 0 || y < 0) return failed("invalid-arg", "未指定落点")
+        lastPointerX = x
+        lastPointerY = y
+        return if (service.tap(x, y)) ok("已点击") else failed("failed", "手势注入失败")
+      }
+      "pointerScroll" -> {
+        val dy = (args["dy"] as? Number)?.toDouble() ?: 0.0
+        if (dy == 0.0) return failed("invalid-arg", "缺少 dy")
+        val x = if (lastPointerX >= 0) lastPointerX else
+          (screenSizePx().first / 2f)
+        val y = if (lastPointerY >= 0) lastPointerY else
+          (screenSizePx().second / 2f)
+        // 一格滚轮按 120px 折算；方向与桌面一致（dy 正 = 向下翻）。
+        val distance = (dy * 120).toFloat()
+        val ok = service.swipe(x, y, x, (y - distance).coerceAtLeast(0f), 240L)
+        return if (ok) ok("已滚动") else failed("failed", "手势注入失败")
+      }
+      "pointerDrag" -> {
+        val phase = args["phase"] as? String ?: ""
+        val point = pointerPoint(args)
+        when (phase) {
+          "start" -> {
+            val p = point ?: return failed("invalid-arg", "缺少 x / y")
+            dragStartX = p.first
+            dragStartY = p.second
+            lastPointerX = p.first
+            lastPointerY = p.second
+            return ok("拖拽起点已记录")
+          }
+          // move 阶段不注入：Android 无法在一次手势中途续接，等 end 一次性划线。
+          "move" -> {
+            if (point != null) {
+              lastPointerX = point.first
+              lastPointerY = point.second
+            }
+            return ok("拖拽中")
+          }
+          "end" -> {
+            if (dragStartX < 0 || dragStartY < 0) {
+              return failed("invalid-arg", "拖拽未开始")
+            }
+            val ex = if (point != null) point.first else lastPointerX
+            val ey = if (point != null) point.second else lastPointerY
+            val ok = service.swipe(dragStartX, dragStartY, ex, ey, 320L)
+            dragStartX = -1f
+            dragStartY = -1f
+            return if (ok) ok("已拖拽") else failed("failed", "手势注入失败")
+          }
+          else -> return failed("invalid-arg", "拖拽阶段需为 start / move / end")
+        }
+      }
+    }
+    return unsupported("命令 $command 暂未在 Android 落地")
   }
 
   /// 向当前媒体会话发送媒体按键。

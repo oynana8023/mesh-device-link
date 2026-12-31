@@ -2370,6 +2370,28 @@ class MeshRepository extends ChangeNotifier {
   // 投屏预览 → 远端指针（绝对定位模型）
   // ---------------------------------------------------------------------------
 
+  /// 本机手势注入（无障碍）是否可用；非 Android / 未开启 / 通道缺失返回 false。
+  Future<bool> gestureControlReady() async {
+    try {
+      final reply =
+          await _platformBridge?.invokeMethod<Object?>('gestureControlReady');
+      return reply == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 跳到系统无障碍设置页（Android）。返回是否成功拉起设置页。
+  Future<bool> openAccessibilitySettings() async {
+    try {
+      final reply = await _platformBridge
+          ?.invokeMethod<Object?>('openAccessibilitySettings');
+      return reply != false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 投屏采集抓第几块屏（0 起，按虚拟屏从左到右排）；-1 = 不限（抓第一块 / 整块虚拟屏）。
   int monitorIndexForCapture = -1;
 

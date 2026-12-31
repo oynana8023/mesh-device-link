@@ -170,6 +170,11 @@ abstract final class AppStrings {
   // ---- 设置分组 ----
 
   static const sectionGeneral = '通用';
+  static const sectionGestureControl = '手势控制';
+  static const settingGestureControl = '允许配对的电脑操作本机屏幕';
+  static const settingGestureControlSub =
+      '开启系统「无障碍」里的 DeviceMesh 手势控制后，电脑看手机屏幕时可以直接点按 / 拖动 / 滚动；本服务只注入手势，不读取屏幕内容。';
+  static const settingOpenAccessibility = '打开无障碍设置';
   static const sectionLanguage = '语言';
   static const langSystem = '跟随系统';
   static const langZh = '简体中文';
