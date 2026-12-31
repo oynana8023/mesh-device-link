@@ -119,7 +119,11 @@ void main() {
 
       expect(task?.status, TransferStatus.done);
       expect(task?.totalBytes, 0);
-      expect(channel.sent, hasLength(1));
+      // 先探测续传位点，再发那一片零长首末片。
+      final chunks = channel.sent
+          .where((m) => m['kind'] == MeshMessageKind.fileChunk)
+          .toList();
+      expect(chunks, hasLength(1));
     });
 
     test('源文件不存在：返回 null，不留假任务', () async {

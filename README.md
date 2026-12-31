@@ -55,6 +55,7 @@
 - **后台加固**：Android `SessionKeepAliveService`（`dataSync` 前台服务 + `START_STICKY` + 高性能 Wi-Fi 锁）托住通道，回前台自动补齐发现/直连/心跳；设置里可关。
 - **传输体验**：文件页直接显示接收目录；上传失败的任务卡带「重发」，点开自动填好原路径。
 - **文件真的能传了**：文件页「Transfers」右侧可发本机文件，分片经 `fileChunk` 信令通道（8 KiB/片，自带偏移、总长、CRC32），接收端先写 `.part` 收齐再改名，文件名清洗防目录穿越，进度与失败原因都进任务卡。
+- **断点续传真的接得上**：发送前先发 `fileProbe` 问对端「你收到哪了」，对端按 `.part` 长度回 `fileProgress`，发送端从中断偏移起发，前面字节不重传；对端已收满则直接收尾，400 ms 内不回话就按从头发兜底。
 - **文件传输引擎**：分片自带偏移/总长/CRC32，断点续传与坏片重传走状态机（`file_chunk_codec.dart`、`file_transfer_engine.dart`，33 条用例）；通道与文件读写全部注入，二进制直连与信令通道复用同一套逻辑。
 - **电脑 GPU 指标**：占用/显存走系统 PDH `GPU Engine` 计数器（NVIDIA/AMD/Intel 通用、免 SDK），温度/功耗走动态加载的 `nvml.dll`；诊断日志含 `gpu.engine`、`gpu.nvml`、`gpu.source` 三项通路自检。
 - **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。

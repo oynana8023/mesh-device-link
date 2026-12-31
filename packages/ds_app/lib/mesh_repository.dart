@@ -1456,6 +1456,12 @@ class MeshRepository extends ChangeNotifier {
   /// 入站传输会话：taskId → 落盘代理。
   final Map<String, InboundFileSink> _inboundFiles = {};
 
+  /// 续传探测等待器：taskId → 等待对端回报已收字节数。
+  final Map<String, Completer<int>> _resumeWaiters = {};
+
+  /// 续传探测超时：对端没回就按「从头发」处理，不把传输卡住。
+  static const Duration resumeProbeTimeout = Duration(milliseconds: 400);
+
   /// 设置收件目录；置空则回落系统临时目录。
   void configureTransferInbox(String? path) {
     _transferInboxPath = (path == null || path.trim().isEmpty) ? null : path;
@@ -1500,6 +1506,18 @@ class MeshRepository extends ChangeNotifier {
     );
     upsertTransfer(task);
 
+    final startOffset = await _probeResumeOffset(peerId, taskId, name, total);
+    if (startOffset >= total && total > 0) {
+      // 对端其实已经收全了（只是没改名）：直接标记完成，不必再发一遍。
+      task = task.copyWith(
+        transferredBytes: total,
+        status: TransferStatus.done,
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      upsertTransfer(task);
+      return task;
+    }
+
     RandomAccessFile? raf;
     try {
       raf = await source.open();
@@ -1522,12 +1540,14 @@ class MeshRepository extends ChangeNotifier {
           });
         },
       );
-      final sent = await sender.send(onProgress: (bytes) {
-        if (bytes - lastReported < 256 * 1024 && bytes != total) return;
-        lastReported = bytes;
-        task = task.copyWith(transferredBytes: bytes);
-        upsertTransfer(task);
-      });
+      final sent = await sender.send(
+          startOffset: startOffset,
+          onProgress: (bytes) {
+            if (bytes - lastReported < 256 * 1024 && bytes != total) return;
+            lastReported = bytes;
+            task = task.copyWith(transferredBytes: bytes);
+            upsertTransfer(task);
+          });
       task = task.copyWith(
         transferredBytes: sent,
         status: sent >= total ? TransferStatus.done : TransferStatus.canceled,
@@ -1546,6 +1566,95 @@ class MeshRepository extends ChangeNotifier {
     } finally {
       await raf?.close();
     }
+  }
+
+  /// 传输前探测：问对端「这个任务已收到多少字节」。
+  ///
+  /// 断点续传真正落地的地方——重发 / 断线后接着来，都靠这一步拿到真实偏移。
+  /// 对端不回（旧版本、通道忙）就按 0 处理，超时不会把发送卡死。
+  Future<int> _probeResumeOffset(
+      String peerId, String taskId, String name, int total) async {
+    final channel = _channel;
+    if (channel == null) return 0;
+    final completer = Completer<int>();
+    _resumeWaiters[taskId] = completer;
+    try {
+      await channel.sendTo(peerId, MeshMessageKind.fileProbe, {
+        'taskId': taskId,
+        'name': name,
+        'totalBytes': total,
+      });
+    } catch (_) {
+      _resumeWaiters.remove(taskId);
+      return 0;
+    }
+    try {
+      final offset = await completer.future.timeout(resumeProbeTimeout);
+      return offset < 0 ? 0 : (offset > total ? total : offset);
+    } on TimeoutException {
+      return 0;
+    } finally {
+      _resumeWaiters.remove(taskId);
+    }
+  }
+
+  /// 探测应答：唤醒等待中的发送端。
+  void handleFileProgress(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.fileCopy, MeshMessageKind.fileProgress)) {
+      return;
+    }
+    final taskId = payload['taskId'];
+    final received = payload['receivedBytes'];
+    if (taskId is! String || received is! num) return;
+    final waiter = _resumeWaiters[taskId];
+    if (waiter == null || waiter.isCompleted) return;
+    final value = received.toInt();
+    waiter.complete(value < 0 ? 0 : value);
+  }
+
+  /// 对端要发文件前先问「我收到哪了」：按本机 `.part` 长度作答。
+  Future<void> handleFileProbe(
+      String from, Map<String, dynamic> payload) async {
+    if (!_requireViewPermission(
+        from, Permission.fileCopy, MeshMessageKind.fileProbe)) {
+      return;
+    }
+    final channel = _channel;
+    final taskId = payload['taskId'];
+    if (channel == null || taskId is! String || taskId.isEmpty) return;
+    final name =
+        payload['name'] is String ? payload['name'] as String : 'received.bin';
+    final total = payload['totalBytes'] is num
+        ? (payload['totalBytes'] as num).toInt()
+        : null;
+
+    await transferInbox.create(recursive: true);
+    final sink = InboundFileSink(
+      taskId: taskId,
+      name: name,
+      directory: transferInbox,
+      expectedTotalSize: total,
+    );
+    final resume = await sink.prepare(totalSize: total);
+    if (total != null && total > 0 && resume >= total) {
+      // 已经收全了，只是没改名：这次直接收尾，让对端别再发一遍。
+      await File(sink.partPath).rename(sink.finalPath);
+      upsertTransfer(FileTransferTask(
+        taskId: taskId,
+        name: sink.safeName,
+        remotePath: sink.finalPath,
+        direction: TransferDirection.download,
+        status: TransferStatus.done,
+        transferredBytes: total,
+        totalBytes: total,
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    }
+    await channel.sendTo(from, MeshMessageKind.fileProgress, {
+      'taskId': taskId,
+      'receivedBytes': resume,
+    });
   }
 
   String _randomSuffix() {
@@ -1584,14 +1693,21 @@ class MeshRepository extends ChangeNotifier {
         ? (payload['totalBytes'] as num).toInt()
         : null;
 
-    final sink = _inboundFiles[taskId] ??
-        InboundFileSink(
-          taskId: taskId,
-          name: name,
-          directory: transferInbox,
-          expectedTotalSize: total,
-        );
-    _inboundFiles[taskId] = sink;
+    var sink = _inboundFiles[taskId];
+    if (sink == null) {
+      await transferInbox.create(recursive: true);
+      final fresh = InboundFileSink(
+        taskId: taskId,
+        name: name,
+        directory: transferInbox,
+        expectedTotalSize: total,
+      );
+      // 目录里已有同名 `.part`：接上它的长度，别从头覆盖已收到的半截数据。
+      final existingPart = await fresh.prepare(totalSize: total);
+      if (existingPart > 0) fresh.resumeFrom(existingPart);
+      sink = fresh;
+      _inboundFiles[taskId] = sink;
+    }
 
     await transferInbox.create(recursive: true);
     var existing = false;
@@ -1653,6 +1769,15 @@ class MeshRepository extends ChangeNotifier {
         ));
         if (sink.isComplete) _inboundFiles.remove(taskId);
       case ChunkOutcome.outOfOrder:
+        // 偏移对不上：把「我收到哪了」回给对方，它下次按这个偏移重发即可。
+        final channel = _channel;
+        if (channel != null) {
+          await channel.sendTo(from, MeshMessageKind.fileProgress, {
+            'taskId': taskId,
+            'receivedBytes': sink.receivedBytes,
+          });
+        }
+        break;
       case ChunkOutcome.incomplete:
       case ChunkOutcome.checksumMismatch:
       case ChunkOutcome.overflowsFile:
@@ -2089,6 +2214,10 @@ class MeshRepository extends ChangeNotifier {
         _handleFileTransfer(from, payload);
       case MeshMessageKind.fileChunk:
         unawaited(handleInboundFileChunk(from, payload));
+      case MeshMessageKind.fileProbe:
+        unawaited(handleFileProbe(from, payload));
+      case MeshMessageKind.fileProgress:
+        handleFileProgress(from, payload);
       default:
         final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(

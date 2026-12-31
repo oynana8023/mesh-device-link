@@ -32,6 +32,12 @@ class MeshMessageKind {
   /// 跨设备文件传输分片（载荷 base64，分片自带偏移/总长/CRC32）。
   static const fileChunk = 'fileChunk';
 
+  /// 传输前探测：问对端「这个任务你已经收到多少字节」，用于断点续传。
+  static const fileProbe = 'fileProbe';
+
+  /// 探测应答：回「已收字节数」，发送端据此决定从哪个偏移开始发。
+  static const fileProgress = 'fileProgress';
+
   const MeshMessageKind._();
 }
 
