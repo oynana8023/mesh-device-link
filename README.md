@@ -32,14 +32,17 @@
 | 协议与抽象层 | 设备身份、遥测信封、命令枚举、权限位、文件 / 外设 / 能力声明等模型；采集器抽象与组件库 |
 | 双端原生采集 / 控制骨架 | Android `MainActivity.kt`、Windows `mesh_platform_handler.cpp` 已落地采集与命令分发骨架，采集不到的字段留空 |
 | 诊断日志导出 | 汇总本机 / 对端会话 / 告警 / 审计 / 传输 / 通知 / 剪贴板 / 快捷动作 / 外设会话；含原生接口探测表（ok / empty / error + 取值），中继密钥脱敏；设置页弹窗可复制文本，原生落盘钩子预留 |
+| 双向音频链路 | 手机 / 电脑互为音响：Android `AudioPlaybackCapture`（MediaProjection 授权）采系统回放声、`AudioTrack` 外放；Windows WASAPI 采 `eRender` loopback 或 `eCapture` 物理麦克风、渲染端点回放；两侧按协商规格做**位深 / 声道 / 采样率转换**，接收侧有**重排闸门**（乱序归一、缺口跳过） |
+| 后台音频保活 | Android 侧 `mediaPlayback` 前台服务 + 部分唤醒锁 + Wi-Fi 锁，锁屏 / 退后台后声音继续走；隐私类采集（麦克风 / 摄像头 / 副屏）退后台即停 |
 
 ### 骨架就位、待真机 / 原生侧车验收
 
 - **诊断回传**：`getDiagnosticEnv` 机型 / 厂商 / 系统版本 / 架构、版本名与 CPU 厂商派生标签、原生探测表真机核对；`exportDiagnosticLog` 真机落盘路径与文件可读性，导出样本回传后回填读数维度。
 
-- **外设串流**：摄像头 / 麦克风 / 喇叭 / 收音机 / 副屏扩展的真实采集、编码、播放与挂载；副屏渲染与触摸回传。
+- **外设串流**：摄像头 / 收音机 / 副屏扩展的真实采集、编码、渲染与触摸回传（音频两个方向已从「骨架」推进到「代码闭合、待听感验收」）。
+- **音频真机验收**：真实出声 / 出麦、恒定速率渲染线程（避免缓冲欠载导致的轻微断续）、Opus / AAC 压缩编码、时间戳参与回放时钟对齐、各厂商 ROM 的省电白名单表现。
 - **Windows 被控命令**：真实 Win32 执行（音量 / 亮度 / 进程 / 休眠 / 重启 / 锁屏等）、Windows 蓝牙枚举（WinRT / WMI）。
-- **真机闭环**：音频双向、视频解码渲染、弱网自适应与续流、E2EE 握手、原生加密存储（Android Keystore / Windows DPAPI）。
+- **真机闭环**：视频解码渲染、弱网自适应与续流、E2EE 握手、原生加密存储（Android Keystore / Windows DPAPI）。
 - **真机读数核对**：通知 / 剪贴板 / 媒体真机对齐、硬件明细受限项、UDP 发现真机根因。
 
 > 真机勾验清单见 [`docs/20`–`26`](docs/26-real-device-landing-playbook.md)；逐项缺口拆解见 [`docs/18`](docs/18-unfinished-tasks-breakdown.md)。安装与联调步骤见 [USAGE.md](USAGE.md)。
