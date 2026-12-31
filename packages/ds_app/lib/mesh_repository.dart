@@ -19,6 +19,7 @@ import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'file_transfer/inbound_file_sink.dart';
 import 'file_transfer/prefix_crc.dart';
+import 'file_transfer/transfer_history.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
 import 'audio_output.dart';
@@ -72,7 +73,9 @@ class MeshRepository extends ChangeNotifier {
     ErrorReporter? errorReporter,
     Future<ServerSocket> Function(int port)? mediaServerBinder,
     Future<ServerSocket> Function(int port)? fileServerBinder,
+    TransferHistoryStore? transferHistory,
   })  : _channel = channel,
+        _transferHistory = transferHistory,
         _localCollector = localCollector,
         _relay = relay,
         _lan = lan,
@@ -93,6 +96,7 @@ class MeshRepository extends ChangeNotifier {
       if (errorReporter != null) errorReporter,
     ]);
     _bootstrapQuickActions();
+    _historyLoaded = _restoreTransferHistory();
     _platformBridge?.setMethodCallHandler(_handlePlatformCall);
   }
 
@@ -296,6 +300,15 @@ class MeshRepository extends ChangeNotifier {
   final DeviceStateStore _stateStore = DeviceStateStore();
   final InboxLog _inbox = InboxLog();
   final FileTransferStore _fileStore = FileTransferStore();
+
+  /// 传输历史落盘仓；未注入就不落盘（纯内存，测试与轻量宿主用得上）。
+  final TransferHistoryStore? _transferHistory;
+
+  /// 首次历史读取的 future：测试与宿主可以等它，界面不必等。
+  late final Future<void> _historyLoaded;
+
+  /// 历史写入防抖：一次传输收尾会连发好几条 upsert，攒一拍再落盘。
+  Timer? _historySaveTimer;
   final TelemetryStore _telemetry = TelemetryStore();
   final List<QuickAction> _quickActions = [];
 
@@ -544,7 +557,14 @@ class MeshRepository extends ChangeNotifier {
   /// 清空已结束的传输记录，返回清掉条数。有变化才通知界面重建。
   int clearFinishedTransfers() {
     final removed = _fileStore.clearFinishedTransfers();
-    if (removed > 0) notifyListeners();
+    if (removed > 0) {
+      // 清理是用户的明确动作：立刻落盘，别等防抖那一拍（进程可能这就被杀）。
+      _historySaveTimer?.cancel();
+      _historySaveTimer = null;
+      final store = _transferHistory;
+      if (store != null) unawaited(store.save(_fileStore.transfers));
+      notifyListeners();
+    }
     return removed;
   }
 
@@ -1625,7 +1645,34 @@ class MeshRepository extends ChangeNotifier {
 
   void upsertTransfer(FileTransferTask task) {
     _fileStore.upsertTransfer(task);
+    _scheduleHistorySave();
     _notify();
+  }
+
+  /// 历史首次读取完成的 future：测试等它，界面不等（历史晚到一帧不影响操作）。
+  Future<void> get transferHistoryLoaded => _historyLoaded;
+
+  /// 把上次的历史读回内存：只补「还没有同 id 任务」的条目，不覆盖本次会话的实时状态。
+  Future<void> _restoreTransferHistory() async {
+    final store = _transferHistory;
+    if (store == null) return;
+    final saved = await store.load();
+    if (saved.isEmpty || _disposed) return;
+    for (final task in saved) {
+      final existing = _fileStore.transfers.any((t) => t.taskId == task.taskId);
+      if (!existing) _fileStore.upsertTransfer(task);
+    }
+    _notify();
+  }
+
+  /// 攒 600ms 再写一次历史，避免每帧进度都触发磁盘写。
+  void _scheduleHistorySave() {
+    if (_transferHistory == null || _disposed) return;
+    _historySaveTimer?.cancel();
+    _historySaveTimer = Timer(const Duration(milliseconds: 600), () {
+      _historySaveTimer = null;
+      unawaited(_transferHistory.save(_fileStore.transfers));
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -4369,6 +4416,8 @@ class MeshRepository extends ChangeNotifier {
     unawaited(_keepAlive.stop());
     _restoreGlobalHandlers?.call();
     _restoreGlobalHandlers = null;
+    _historySaveTimer?.cancel();
+    _historySaveTimer = null;
     _localTimer?.cancel();
     _relayTimer?.cancel();
     _lanTimer?.cancel();

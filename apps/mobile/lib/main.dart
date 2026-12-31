@@ -85,6 +85,8 @@ Future<void> main() async {
     settings: settings,
     settingsStore: settingsStore,
     platformBridge: const MethodChannel('com.devicemesh/control'),
+    // 传输历史落盘：重启后还能看见上次传过什么，不需要重新传一遍才记得。
+    transferHistory: TransferHistoryStore(),
   );
 
   runApp(DeviceMeshApp(repo: repo));

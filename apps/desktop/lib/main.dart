@@ -83,6 +83,8 @@ Future<void> main() async {
     capability: capability,
     // 被控命令经同一 MethodChannel 交 Windows 侧车；未实现命令回执 unsupported。
     platformBridge: const MethodChannel('com.devicemesh/control'),
+    // 传输历史落盘：重启后还能看见上次传过什么，不需要重新传一遍才记得。
+    transferHistory: TransferHistoryStore(),
     localDisplayName: 'Windows 电脑',
     localType: DeviceType.windows,
     settings: settings,
