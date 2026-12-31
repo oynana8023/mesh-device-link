@@ -688,6 +688,7 @@ class MeshRepository extends ChangeNotifier {
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _audioGates.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _gateTuners.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
       if (k.startsWith('$peerId:')) {
         unawaited(sub.cancel());
@@ -2767,6 +2768,7 @@ class MeshRepository extends ChangeNotifier {
   Future<void> _detachStreamChannel(String key) async {
     final sub = _sinkBridgeSubs.remove(key);
     _audioGates.remove(key);
+    _gateTuners.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
@@ -2918,6 +2920,7 @@ class MeshRepository extends ChangeNotifier {
     _sinkBridgeSubs[key]?.cancel();
     // 重挂桥接即视为新一段码流：清掉旧闸门，期望序号随首帧重新对齐。
     _audioGates.remove(key);
+    _gateTuners.remove(key);
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
         session.direction != PeripheralStreamDirection.sink) {
@@ -2982,10 +2985,31 @@ class MeshRepository extends ChangeNotifier {
     );
     final now = DateTime.now().millisecondsSinceEpoch;
     gate.offer(seq, packet, now);
+    final droppedBefore = gate.dropped;
+    final reorderedBefore = gate.reordered;
     for (final ready in gate.poll(now)) {
       _playSinkAudioFrame(method, spec, ready.payload);
     }
+    // 缺口超时：这一轮 poll 把缺失序号计进了 dropped。
+    final gaveUp = gate.dropped > droppedBefore;
+    final reordered = gate.reordered > reorderedBefore;
+    final tuner = _gateTuners.putIfAbsent(key, audioGateTunerFactory);
+    if (tuner.onEvent(gaveUp: gaveUp, reordered: reordered)) {
+      gate.retune(tuner.waitMs);
+    }
   }
+
+  /// 每路音频的自适应等待调节器：弱网加长、强网收紧（见 ds_control 同名类）。
+  final Map<String, AudioGateTuner> _gateTuners = {};
+
+  /// 调节器工厂：测试可注入更小窗口的实例，生产用默认参数。
+  @visibleForTesting
+  AudioGateTuner Function() audioGateTunerFactory = AudioGateTuner.new;
+
+  /// 当前某路音频会话的缺口等待时长（毫秒）；无会话时返回 null。
+  @visibleForTesting
+  int? audioGateWaitMsOf(String peerId, PeripheralRole role) =>
+      _gateTuners[_peripheralKey(peerId, role)]?.waitMs;
 
   /// 音频重排闸门的缓冲上限与缺口等待上限：12 帧约 1.4 秒，超出直接丢旧帧。
   static const int audioGateMaxFrames = 12;
@@ -3362,6 +3386,7 @@ class MeshRepository extends ChangeNotifier {
     }
     _sinkBridgeSubs.clear();
     _audioGates.clear();
+    _gateTuners.clear();
     _pendingServerChannels.clear();
     unawaited(_mediaServerSub?.cancel());
     unawaited(_mediaServer?.close());

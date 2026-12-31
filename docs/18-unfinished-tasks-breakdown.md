@@ -1976,3 +1976,26 @@ mobile 4 全绿；`flutter analyze` 0 issue。Kotlin 编译由 CI `build-android
 
 **测试**：`ds_app` **278** 全绿，用例名从「预留 stopVideoRender，原生未实现不伪造」
 改为「调用 stopVideoRender，双端已实现为对称收尾」，断言不变（仍然检查调用发生）。
+
+### 72. 音频重排等待不再写死：按缺口超时率自适应
+
+**缺口**：507 段落的闸门参数是固定值——`maxFrames=12`、`maxWaitMs=240`。这个值在两种
+网络下都不对：局域网本来抖动只有几毫秒，等 240ms 纯属「慢半拍」；4G / 弱 Wi-Fi 上
+240ms 又不够，缺口频繁超时被放弃，听感就是破音。
+
+**落地**：
+- `ds_control` 新增 `AudioGateTuner`（纯逻辑、无定时器）：每 `window` 次交付事件结算
+  一次，缺口超时率 > 20% 就 `+stepMs`（上限 600ms），连续 2 个「零超时 + 零乱序」
+  窗口才 `-stepMs`（下限 60ms），避免来回抖；带 `reset()` 做上下限钳位。
+- `JitterBuffer.maxWaitMs` 由 `final` 改为运行期可调，新增 `retune(waitMs)`,已缓存帧
+  与其到达时间不受影响。
+- 仓库在 `_deliverSinkAudio` 里用 `dropped` / `reordered` 的增量判断这一轮是否放弃了
+  缺口，喂给每路会话的调节器；调节器说变了就 `gate.retune(tuner.waitMs)`。三个清理点
+  （停止会话、对端喊停、dispose）同步移除调节器，不跨会话残留。
+
+**测试**：`ds_control` **216** 全绿（新增 4 条：频繁超时加档封顶、干净窗口降档到底、
+偶发超时不加档且乱序打断降档、reset 钳位）；`ds_app` **279** 全绿（新增「弱网下音频
+重排等待自适应加档」，按 300ms 间隔 + 跳号制造真实超时，断言等待时长上抬）。
+
+**边界**：调节粒度是 60ms 一档，切换瞬间会短暂改变延迟；只在 sink 播放侧调，上行采集
+不受影响。

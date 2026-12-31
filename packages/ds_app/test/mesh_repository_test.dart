@@ -2588,6 +2588,41 @@ void main() {
     expect(repo.qualityOf('p1', PeripheralRole.speaker), isNull);
   });
 
+  test('弱网下音频重排等待自适应加档（缺口超时 → 等更久）', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    // 小窗口便于在测试里几次事件就能结算。
+    repo.audioGateTunerFactory = () => AudioGateTuner(window: 2, stepMs: 60);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+    await Future<void>.delayed(Duration.zero);
+
+    // 首帧建立闸门，期望序号从这里开始。
+    speaker.emit(Uint8List.fromList([1]), seq: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(repo.audioGateWaitMsOf('p1', PeripheralRole.speaker), 240);
+
+    // 故意制造缺口：每次隔 300ms 才来一帧，且序号跳一格 → 缺口必然超时被放弃。
+    for (var seq = 2; seq <= 8; seq += 2) {
+      speaker.emit(Uint8List.fromList([seq]), seq: seq);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    // 两次结算都命中「超时率高」→ 加一档。
+    expect(
+      repo.audioGateWaitMsOf('p1', PeripheralRole.speaker)! > 240,
+      isTrue,
+    );
+    repo.dispose();
+  });
+
   test('原生采集帧只送本机采集方（source）会话，sink 会话不参与上行', () async {
     final channel = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: channel);

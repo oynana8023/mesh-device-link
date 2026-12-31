@@ -27,7 +27,9 @@ class JitterBuffer<T> {
   final int maxFrames;
 
   /// 缺口帧最长等待时长（毫秒）；超时后放弃缺失帧，按现有队首交付。
-  final int maxWaitMs;
+  ///
+  /// 运行期可经 [retune] 调整：弱网 / 强网下同一个固定值不可能都对。
+  int maxWaitMs;
 
   final List<_BufferedFrame<T>> _frames = [];
   int _nextSeq;
@@ -99,6 +101,12 @@ class JitterBuffer<T> {
     final leftover = _frames.map((f) => f.payload).toList();
     _frames.clear();
     return leftover;
+  }
+
+  /// 运行期调整缺口等待时长；已缓存帧与其到达时间不受影响。
+  void retune(int waitMs) {
+    if (waitMs <= 0) return;
+    maxWaitMs = waitMs;
   }
 
   /// 重置缓冲并把期望序号回到 [nextSeq]；不改变已丢弃 / 乱序计数。
