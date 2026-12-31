@@ -1476,3 +1476,23 @@
 **验证基线**：七处 Dart analyze 0 issue；ds_app 272 全绿；relay 42 pass。
 
 **边界**：闸门只做顺序与缺口容忍，不做重采样 / 变速播放；时间戳仍未参与对齐（`AudioFrame.timestampMs` 采集侧已带，回放侧尚未用它做时钟同步），断流重建后的时钟漂移仍在待办。
+
+### 50. Windows 音频双方向格式转换（变调 / 噪声根因修复）
+
+**背景**：这是「声音不对」最可能的硬根因，之前一直被当成「编码未接入」含糊带过。事实是：WASAPI 端点混音格式通常是 **48kHz / 32 位浮点 / 立体声**，而会话协商规格是 **44.1kHz / PCM16 / 单声道**；侧车两个方向都在**原样搬运字节**——
+- 采集方向：把 float32@48k 立体声的字节当 PCM16@44.1k 单声道上行，手机按错规格播放 → 变调 + 噪声；
+- 回放方向：把对端 PCM16@44.1k 单声道的字节直接写进要求 float32@48k 立体声的渲染缓冲 → 同样变调 + 爆音。
+
+**本轮落地**：
+- 新增 `AudioConvertState`（namespace 级结构，双向共用）：输入历史 + 重采样相位 + 源 / 目标速率与声道数。
+- 一组转换助手：`MixFormatIsFloat`（按 `wFormatTag` 0x0003 / EXTENSIBLE 子格式 Data1==3 判定浮点，免引入 ksmedia）、`ReadSampleFloat`（float32 / float64 / int16 / int24 / int32 → 归一 float，全程夹到 [-1,1]）、`AppendMixInput`（端点格式 → 目标声道数解交织，立体声降单声道取均值、单声道升立体声复制）、`AppendPcm16Input`（对端 PCM16 入历史）、`ProduceConverted`（按 `dst_rate` 线性重采样，跨包保留相位与一帧输入避免拼接咔哒，输出 float32 或 PCM16）、`ConfigureConvert`。
+- 采集侧：`StartAudioCapture` 接收 `spec_rate` / `spec_channels`，按端点格式 → 协商规格转换；`CaptureLoop` 每包转换后按 PCM16 字节列表上行；`SILENT` 包按全零样点推进相位（不推进会导致恢复出声时错位）。
+- 回放侧：`PlayAudioFrame` 接收 `spec_rate` / `spec_channels`，规格变化即重建转换状态（不沿用旧相位），转换后按端点是否浮点分别写 float32 / PCM16；重采样后不足一整帧时先积累，不写缓冲也不算失败。`ReleaseAudioRenderer` 同步作废转换态。
+- 分发层解析 `spec` 里的 `sampleRate` / `channels`（int32 / int64 / double 三种编码都兼容），传给上述两侧。
+
+**验证基线**：C++ 由 build-desktop 流水线兜底编译；Dart 侧协议与 UI 无需改动（`spec` 本来就随 `playAudioFrame` / 采集启动方法下发）。
+
+**边界 / 待真机**：
+- 线性插值重采样不是高质量算法（无抗混叠低通），48k→44.1k 会有轻微混叠；听感先要「能听懂」，后续可换窗函数 / 多相滤波。
+- 回放侧按包写入，若对端帧节奏不均会出现缓冲欠载（表现为轻微断续），抖动缓冲已在 Dart 侧重排，真正的恒定速率喂数据要靠独立渲染线程，列为后续。
+- 编码仍是 PCM16 裸流，带宽未优化。

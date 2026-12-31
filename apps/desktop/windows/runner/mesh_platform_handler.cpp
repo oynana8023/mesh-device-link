@@ -13,6 +13,7 @@
 
 #include <string>
 #include <vector>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <cmath>
@@ -1266,6 +1267,196 @@ flutter::EncodableList BuildDiagnosticProbes() {
 
 }  // namespace
 
+namespace {
+
+// 音量的安全范围：任何来源的样点先夹到 [-1,1]，避免溢出后写回放缓冲爆音。
+float ClampUnit(float v) {
+  if (v < -1.0f) return -1.0f;
+  if (v > 1.0f) return 1.0f;
+  return v;
+}
+
+// 端点混音格式是否为 32 位浮点。
+// 直接比 wFormatTag / GUID 的 Data1（1=PCM、3=IEEE float），免引入 ksmedia。
+bool MixFormatIsFloat(const WAVEFORMATEX* format) {
+  if (format == nullptr) return false;
+  if (format->wFormatTag == 0x0003) return true;      // WAVE_FORMAT_IEEE_FLOAT
+  if (format->wFormatTag == 0xFFFE) {                 // WAVE_FORMAT_EXTENSIBLE
+    const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(format);
+    return ext->SubFormat.Data1 == 3;
+  }
+  return false;
+}
+
+// 读单个样点归一化为 float：支持 32 位浮点与 16 / 24 / 32 位整型。
+// 未知位宽返回 0，宁可静音也不写错字节。
+float ReadSampleFloat(const BYTE* p, int bytes, bool is_float) {
+  if (p == nullptr || bytes <= 0) return 0.0f;
+  if (is_float) {
+    if (bytes == 4) {
+      float v = 0.0f;
+      std::memcpy(&v, p, 4);
+      return ClampUnit(v);
+    }
+    if (bytes == 8) {
+      double v = 0.0;
+      std::memcpy(&v, p, 8);
+      return ClampUnit(static_cast<float>(v));
+    }
+    return 0.0f;
+  }
+  if (bytes == 2) {
+    short v = 0;
+    std::memcpy(&v, p, 2);
+    return ClampUnit(static_cast<float>(v) / 32768.0f);
+  }
+  if (bytes == 3) {
+    const int v = static_cast<int>(p[0]) | (static_cast<int>(p[1]) << 8) |
+                  (static_cast<int>(static_cast<signed char>(p[2])) << 16);
+    return ClampUnit(static_cast<float>(v) / 8388608.0f);
+  }
+  if (bytes == 4) {
+    int v = 0;
+    std::memcpy(&v, p, 4);
+    return ClampUnit(static_cast<float>(static_cast<double>(v) / 2147483648.0));
+  }
+  return 0.0f;
+}
+
+// 重置转换状态并设定输入 / 输出速率与声道数。
+void ConfigureConvert(AudioConvertState& state, int src_rate, int src_channels,
+                      int dst_rate, int dst_channels) {
+  state.history.clear();
+  state.next_src_pos = 0.0;
+  state.src_rate = src_rate > 0 ? src_rate : 44100;
+  state.dst_rate = dst_rate > 0 ? dst_rate : 44100;
+  state.src_channels = src_channels > 0 ? src_channels : 1;
+  state.dst_channels = dst_channels > 0 ? dst_channels : 1;
+}
+
+// 一包端点原样字节 → 按目标声道数解交织后追加到转换历史。
+// 立体声降单声道取各声道均值；单声道升立体声复制；其余按索引映射。
+void AppendMixInput(const WAVEFORMATEX* format, const BYTE* data, UINT32 frames,
+                    AudioConvertState& state) {
+  if (format == nullptr || data == nullptr || frames == 0) return;
+  const int src_channels = static_cast<int>(format->nChannels);
+  const int dst_channels = state.dst_channels;
+  const int bytes = static_cast<int>(format->wBitsPerSample) / 8;
+  const size_t block_align = format->nBlockAlign;
+  if (src_channels <= 0 || dst_channels <= 0 || bytes <= 0 || block_align == 0) {
+    return;
+  }
+  const bool is_float = MixFormatIsFloat(format);
+  state.history.reserve(state.history.size() +
+                        static_cast<size_t>(frames) * dst_channels);
+  for (UINT32 f = 0; f < frames; ++f) {
+    const BYTE* frame = data + static_cast<size_t>(f) * block_align;
+    if (dst_channels == 1) {
+      float sum = 0.0f;
+      for (int c = 0; c < src_channels; ++c) {
+        sum += ReadSampleFloat(frame + static_cast<size_t>(c) * bytes, bytes,
+                               is_float);
+      }
+      state.history.push_back(sum / static_cast<float>(src_channels));
+    } else {
+      for (int c = 0; c < dst_channels; ++c) {
+        const int src_index = c < src_channels ? c : src_channels - 1;
+        state.history.push_back(ReadSampleFloat(
+            frame + static_cast<size_t>(src_index) * bytes, bytes, is_float));
+      }
+    }
+  }
+}
+
+// 对端 PCM16（会话协商规格）→ 按目标声道数解交织后追加历史。
+void AppendPcm16Input(const BYTE* data, size_t total_bytes, int src_channels,
+                      AudioConvertState& state) {
+  if (data == nullptr || src_channels <= 0 || state.dst_channels <= 0) return;
+  const size_t frame_bytes = static_cast<size_t>(src_channels) * 2;
+  if (frame_bytes == 0) return;
+  const size_t frames = total_bytes / frame_bytes;
+  for (size_t f = 0; f < frames; ++f) {
+    const BYTE* frame = data + f * frame_bytes;
+    if (state.dst_channels == 1) {
+      float sum = 0.0f;
+      for (int c = 0; c < src_channels; ++c) {
+        sum += ReadSampleFloat(frame + static_cast<size_t>(c) * 2, 2, false);
+      }
+      state.history.push_back(sum / static_cast<float>(src_channels));
+    } else {
+      for (int c = 0; c < state.dst_channels; ++c) {
+        const int src_index = c < src_channels ? c : src_channels - 1;
+        state.history.push_back(
+            ReadSampleFloat(frame + static_cast<size_t>(src_index) * 2, 2, false));
+      }
+    }
+  }
+}
+
+// 按 dst_rate 线性重采样历史并编码输出：[out_float] 为真写 32 位浮点，
+// 否则写 PCM16。跨包保留重采样相位与一帧输入，避免拼接处出现咔哒声。
+std::vector<BYTE> ProduceConverted(AudioConvertState& state, bool out_float) {
+  std::vector<BYTE> out;
+  const int dst_channels = state.dst_channels;
+  if (dst_channels <= 0 || state.src_rate <= 0.0 || state.dst_rate <= 0.0) {
+    return out;
+  }
+  const double step = state.src_rate / state.dst_rate;
+  if (step <= 0.0) return out;
+  const int out_bytes = out_float ? 4 : 2;
+  const size_t frames_in = state.history.size() / static_cast<size_t>(dst_channels);
+  while (state.next_src_pos + 1.0 < static_cast<double>(frames_in)) {
+    const size_t i0 = static_cast<size_t>(state.next_src_pos);
+    const float frac =
+        static_cast<float>(state.next_src_pos - static_cast<double>(i0));
+    const size_t base = out.size();
+    out.resize(base + static_cast<size_t>(dst_channels) * out_bytes);
+    for (int c = 0; c < dst_channels; ++c) {
+      const float a = state.history[i0 * dst_channels + static_cast<size_t>(c)];
+      const float b =
+          state.history[(i0 + 1) * dst_channels + static_cast<size_t>(c)];
+      const float v = ClampUnit(a + (b - a) * frac);
+      BYTE* dst = out.data() + base + static_cast<size_t>(c) * out_bytes;
+      if (out_float) {
+        const float sample = v;
+        std::memcpy(dst, &sample, 4);
+      } else {
+        const int scaled = static_cast<int>(v * 32767.0f);
+        const short sample = static_cast<short>(
+            scaled < -32768 ? -32768 : (scaled > 32767 ? 32767 : scaled));
+        std::memcpy(dst, &sample, 2);
+      }
+    }
+    state.next_src_pos += step;
+  }
+  // 裁掉已消费的输入，只保留一帧供下一包插值；历史因此有界，不随会话增长。
+  const size_t consumed = static_cast<size_t>(state.next_src_pos);
+  if (consumed > 0 &&
+      consumed * static_cast<size_t>(dst_channels) <= state.history.size()) {
+    state.history.erase(
+        state.history.begin(),
+        state.history.begin() + consumed * static_cast<size_t>(dst_channels));
+    state.next_src_pos -= static_cast<double>(consumed);
+  }
+  return out;
+}
+
+// 从参数表读整数（Dart 小整数为 int32，也有 int64 / double 两种编码）。
+int ReadEncodableInt(const flutter::EncodableMap& map, const char* key) {
+  auto it = map.find(flutter::EncodableValue(key));
+  if (it == map.end()) return 0;
+  if (const auto* i = std::get_if<int32_t>(&it->second)) return *i;
+  if (const auto* i = std::get_if<int64_t>(&it->second)) {
+    return static_cast<int>(*i);
+  }
+  if (const auto* d = std::get_if<double>(&it->second)) {
+    return static_cast<int>(*d);
+  }
+  return 0;
+}
+
+}  // namespace
+
 bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
   if (audio_ready_) return true;
 
@@ -1337,6 +1528,7 @@ bool MeshPlatformHandler::EnsureAudioRenderer(std::string& message) {
 }
 
 bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
+                                         int spec_rate, int spec_channels,
                                          std::string& message) {
   const auto* list = std::get_if<flutter::EncodableList>(&payload);
   if (list == nullptr || list->empty()) {
@@ -1347,27 +1539,29 @@ bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
   std::lock_guard<std::mutex> lock(audio_mutex_);
   if (!EnsureAudioRenderer(message)) return false;
 
-  const int block_align = audio_format_->nBlockAlign;
-  if (block_align <= 0) {
+  const int device_channels = static_cast<int>(audio_format_->nChannels);
+  const int device_rate = static_cast<int>(audio_format_->nSamplesPerSec);
+  if (device_channels <= 0 || device_rate <= 0) {
     message = "音频帧格式异常";
     return false;
   }
-  const size_t total = list->size();
-  const UINT32 frames = static_cast<UINT32>(
-      total / static_cast<size_t>(block_align));
-  if (frames == 0) {
-    message = "音频帧不足一帧";
-    return false;
+
+  // 对端送的是会话协商规格的 PCM16（常见 44.1kHz 单声道），端点要的是混音
+  // 格式（常见 48kHz 32 位浮点立体声）。规格变化时重建转换状态，不能沿用
+  // 旧相位，否则变调会一直持续到会话结束。
+  const int src_rate = spec_rate > 0 ? spec_rate : 44100;
+  const int src_channels = spec_channels > 0 ? spec_channels : 1;
+  if (render_spec_rate_ != src_rate || render_spec_channels_ != src_channels ||
+      render_convert_.dst_channels != device_channels ||
+      render_convert_.dst_rate != static_cast<double>(device_rate)) {
+    ConfigureConvert(render_convert_, src_rate, src_channels, device_rate,
+                     device_channels);
+    render_spec_rate_ = src_rate;
+    render_spec_channels_ = src_channels;
   }
 
-  BYTE* buffer = nullptr;
-  HRESULT hr = audio_render_->GetBuffer(frames, &buffer);
-  if (FAILED(hr)) {
-    message = "取渲染缓冲失败";
-    return false;
-  }
-
-  size_t copied = 0;
+  std::vector<BYTE> pcm;
+  pcm.reserve(list->size());
   for (const auto& item : *list) {
     int byte = 0;
     if (const auto* i32 = std::get_if<int32_t>(&item)) {
@@ -1377,8 +1571,29 @@ bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
     } else if (const auto* dbl = std::get_if<double>(&item)) {
       byte = static_cast<int>(*dbl) & 0xFF;
     }
-    if (copied < total) buffer[copied++] = static_cast<BYTE>(byte);
+    pcm.push_back(static_cast<BYTE>(byte));
   }
+
+  AppendPcm16Input(pcm.data(), pcm.size(), src_channels, render_convert_);
+  const bool device_float = MixFormatIsFloat(audio_format_);
+  const std::vector<BYTE> converted = ProduceConverted(render_convert_, device_float);
+  const size_t frame_bytes = static_cast<size_t>(device_channels) *
+                             (device_float ? 4u : 2u);
+  const UINT32 frames =
+      static_cast<UINT32>(converted.size() / (frame_bytes == 0 ? 1 : frame_bytes));
+  if (frames == 0) {
+    // 重采样后不足一整帧：本包先积累，不写缓冲也不算失败。
+    return true;
+  }
+
+  BYTE* buffer = nullptr;
+  HRESULT hr = audio_render_->GetBuffer(frames, &buffer);
+  if (FAILED(hr)) {
+    message = "取渲染缓冲失败";
+    return false;
+  }
+  std::memcpy(buffer, converted.data(),
+              static_cast<size_t>(frames) * frame_bytes);
   audio_render_->ReleaseBuffer(frames, 0);
   return true;
 }
@@ -1398,9 +1613,14 @@ void MeshPlatformHandler::ReleaseAudioRenderer() {
     audio_format_ = nullptr;
   }
   audio_ready_ = false;
+  // 回放轨道释放后转换状态一并作废：下次会话重新按首帧规格对齐。
+  render_convert_ = AudioConvertState{};
+  render_spec_rate_ = 0;
+  render_spec_channels_ = 0;
 }
 
 bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
+                                            int spec_rate, int spec_channels,
                                             std::string& message) {
   std::lock_guard<std::mutex> lock(capture_mutex_);
   if (capture_running_) return true;
@@ -1486,6 +1706,14 @@ bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
   audio_capture_ = capture;
   capture_format_ = format;
 
+  // 采集侧转换：端点混音格式（常见 48kHz float32 立体声）→ 会话协商规格
+  // （PCM16 / 采样率 / 声道数）。不转换就直接上行，对端会按错规格播放导致
+  // 变调与噪声。
+  ConfigureConvert(capture_convert_, static_cast<int>(format->nSamplesPerSec),
+                   static_cast<int>(format->nChannels),
+                   spec_rate > 0 ? spec_rate : 44100,
+                   spec_channels > 0 ? spec_channels : 1);
+
   capture_running_ = true;
   enumerator->Release();
 
@@ -1510,20 +1738,31 @@ void MeshPlatformHandler::CaptureLoop() {
                                    nullptr, nullptr);
     if (FAILED(hr)) break;
 
-    if (frames_available > 0 && buffer != nullptr &&
-        (flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0) {
-      const int block_align = capture_format_->nBlockAlign;
-      const size_t bytes =
-          static_cast<size_t>(frames_available) * static_cast<size_t>(block_align);
-      flutter::EncodableList chunk;
-      chunk.reserve(bytes);
-      for (size_t i = 0; i < bytes; ++i) {
-        chunk.push_back(
-            flutter::EncodableValue(static_cast<int32_t>(buffer[i])));
+    if (frames_available > 0 && buffer != nullptr) {
+      // 静音包也要推进重采样相位，否则恢复出声时会有累积错位；
+      // SILENT 标志下 buffer 内容未定义，按全零样点处理。
+      if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
+        const size_t silent_bytes = static_cast<size_t>(frames_available) *
+                                    static_cast<size_t>(capture_format_->nBlockAlign);
+        std::vector<BYTE> zeros(silent_bytes, 0);
+        AppendMixInput(capture_format_, zeros.data(), frames_available,
+                       capture_convert_);
+      } else {
+        AppendMixInput(capture_format_, buffer, frames_available,
+                       capture_convert_);
       }
-      channel_->InvokeMethod(
-          "onAudioFrame",
-          std::make_unique<flutter::EncodableValue>(std::move(chunk)));
+      // 转成协商规格的 PCM16（单声道时已降混），再按字节列表上行。
+      const std::vector<BYTE> pcm = ProduceConverted(capture_convert_, false);
+      if (!pcm.empty()) {
+        flutter::EncodableList chunk;
+        chunk.reserve(pcm.size());
+        for (const BYTE byte : pcm) {
+          chunk.push_back(flutter::EncodableValue(static_cast<int32_t>(byte)));
+        }
+        channel_->InvokeMethod(
+            "onAudioFrame",
+            std::make_unique<flutter::EncodableValue>(std::move(chunk)));
+      }
     }
     audio_capture_->ReleaseBuffer(frames_available);
   }
@@ -1626,14 +1865,25 @@ void MeshPlatformHandler::HandleMethodCall(
     return;
   }
   if (method == "playAudioFrame") {
-    // 对端 PCM 帧经 WASAPI 默认渲染端点外放；编码格式匹配随编码协商阶段收尾。
+    // 对端 PCM16 帧经 WASAPI 默认渲染端点外放；入参 spec 声明对端规格，
+    // 侧车按它转换到端点混音格式后再写，避免变调 / 噪声。
     const flutter::EncodableValue* payload = nullptr;
+    int spec_rate = 0;
+    int spec_channels = 0;
     if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
       auto it = args->find(flutter::EncodableValue("payload"));
       if (it != args->end()) payload = &it->second;
+      auto spec_it = args->find(flutter::EncodableValue("spec"));
+      if (spec_it != args->end()) {
+        if (const auto* spec = std::get_if<flutter::EncodableMap>(&spec_it->second)) {
+          spec_rate = ReadEncodableInt(*spec, "sampleRate");
+          spec_channels = ReadEncodableInt(*spec, "channels");
+        }
+      }
     }
     std::string message;
-    bool ok = payload != nullptr && PlayAudioFrame(*payload, message);
+    bool ok = payload != nullptr &&
+              PlayAudioFrame(*payload, spec_rate, spec_channels, message);
     result->Success(flutter::EncodableMap{
         {"success", ok},
         {"errorCode", ok ? "" : "unsupported"},
@@ -1648,15 +1898,25 @@ void MeshPlatformHandler::HandleMethodCall(
     const bool starting = method == "startSystemAudioCapture" || method == "startMicCapture";
     if (starting) {
       // source 为 "mic" 采物理麦克风；缺省 / 其余值采 loopback 系统回放声。
+      // spec 为会话协商规格，采集侧按它转采样率与声道数。
       std::string source;
+      int spec_rate = 0;
+      int spec_channels = 0;
       if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
         auto it = args->find(flutter::EncodableValue("source"));
         if (it != args->end()) {
           if (const auto* s = std::get_if<std::string>(&it->second)) source = *s;
         }
+        auto spec_it = args->find(flutter::EncodableValue("spec"));
+        if (spec_it != args->end()) {
+          if (const auto* spec = std::get_if<flutter::EncodableMap>(&spec_it->second)) {
+            spec_rate = ReadEncodableInt(*spec, "sampleRate");
+            spec_channels = ReadEncodableInt(*spec, "channels");
+          }
+        }
       }
       std::string message;
-      bool ok = StartAudioCapture(source, message);
+      bool ok = StartAudioCapture(source, spec_rate, spec_channels, message);
       result->Success(flutter::EncodableMap{
           {"success", ok},
           {"errorCode", ok ? "" : "unsupported"},
