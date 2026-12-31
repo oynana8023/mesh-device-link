@@ -2839,6 +2839,98 @@ void main() {
     expect(methods.where((m) => m == 'playAudioFrame'), hasLength(1));
   });
 
+  test('音频 sink 乱序帧按序号归一再回放，序号未知直通', () async {
+    // 网络乱序时直接写回放轨道会出现杂音 / 卡顿：sink 侧先按序号归一。
+    const channelName = 'devicemesh/bridge-audio-reorder';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final played = <int>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      if (call.method == 'playAudioFrame') {
+        final args = call.arguments as Map<Object?, Object?>;
+        played.add((args['payload']! as Uint8List).first);
+      }
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    // 0 先到、2 插队、1 补到：交付顺序必须是 0 → 1 → 2。
+    speaker.emit(Uint8List.fromList([0]), seq: 0);
+    speaker.emit(Uint8List.fromList([2]), seq: 2);
+    speaker.emit(Uint8List.fromList([1]), seq: 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(played, [0, 1, 2]);
+
+    // 非信封通道（无序号）不缓冲，原样直通，宁可多延迟也不吞帧。
+    speaker.emit(Uint8List.fromList([9]));
+    await Future<void>.delayed(Duration.zero);
+    expect(played, [0, 1, 2, 9]);
+    repo.dispose();
+  });
+
+  test('音频缺口超过等待上限后跳过，不把后续声音卡死', () async {
+    const channelName = 'devicemesh/bridge-audio-gap';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final played = <int>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      if (call.method == 'playAudioFrame') {
+        final args = call.arguments as Map<Object?, Object?>;
+        played.add((args['payload']! as Uint8List).first);
+      }
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final speaker = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.speaker, speaker);
+
+    speaker.emit(Uint8List.fromList([0]), seq: 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(played, [0]);
+
+    // 序号 1 丢失：2 到达后等超过上限（240ms），3 到达时跳过缺口。
+    speaker.emit(Uint8List.fromList([2]), seq: 2);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    speaker.emit(Uint8List.fromList([3]), seq: 3);
+    await Future<void>.delayed(Duration.zero);
+    expect(played, [0, 2, 3]);
+    repo.dispose();
+  });
+
   test('停止会话后清理质量采样，重连同角色无旧残留', () async {
     final control = _StubControlChannel(() => CommandReceipt.ok());
     final repo = MeshRepository(localDeviceId: 'local', channel: control);

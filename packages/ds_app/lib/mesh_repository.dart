@@ -362,6 +362,10 @@ class MeshRepository extends ChangeNotifier {
   /// 与会话同 key。
   final Map<String, StreamSubscription<StreamFramePacket>> _sinkBridgeSubs = {};
 
+  /// 音频 sink 的重排闸门（每路会话一条）：对端帧可能乱序到达或短缺口，
+  /// 直接写回放轨道会出现杂音 / 卡顿，先按序号归一再交付。
+  final Map<String, JitterBuffer<StreamFramePacket>> _audioGates = {};
+
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
 
@@ -676,6 +680,7 @@ class MeshRepository extends ChangeNotifier {
     }
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _audioGates.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
       if (k.startsWith('$peerId:')) {
         unawaited(sub.cancel());
@@ -2641,6 +2646,7 @@ class MeshRepository extends ChangeNotifier {
   /// 解绑会话对应的码流通道：取消媒体桥接订阅并关闭通道。
   Future<void> _detachStreamChannel(String key) async {
     final sub = _sinkBridgeSubs.remove(key);
+    _audioGates.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
@@ -2782,6 +2788,8 @@ class MeshRepository extends ChangeNotifier {
   /// 原生未实现 / 桥接缺失时静默忽略，不伪造播放成功。
   void _wireSinkBridge(String key, StreamChannel channel) {
     _sinkBridgeSubs[key]?.cancel();
+    // 重挂桥接即视为新一段码流：清掉旧闸门，期望序号随首帧重新对齐。
+    _audioGates.remove(key);
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
         session.direction != PeripheralStreamDirection.sink) {
@@ -2800,15 +2808,18 @@ class MeshRepository extends ChangeNotifier {
         session.role == PeripheralRole.extendedScreen;
     _sinkBridgeSubs[key] = channel.inboundPackets.listen((packet) {
       _recordStreamFrame(key, packet.payload.length, seq: packet.seq);
+      if (!isVideo) {
+        // 音频：先进重排闸门再按序交付（缺帧容忍窗口 240ms）。
+        _deliverSinkAudio(key, method, spec, packet);
+        return;
+      }
       final args = <String, dynamic>{
         'payload': packet.payload,
         'spec': spec,
       };
-      if (isVideo) {
-        args['codec'] = packet.videoCodec?.name;
-        args['keyFrame'] = packet.keyFrame;
-        args['timestampMs'] = packet.timestampMs;
-      }
+      args['codec'] = packet.videoCodec?.name;
+      args['keyFrame'] = packet.keyFrame;
+      args['timestampMs'] = packet.timestampMs;
       _platformBridge
           ?.invokeMethod<Map<Object?, Object?>>(
             method,
@@ -2816,6 +2827,53 @@ class MeshRepository extends ChangeNotifier {
           )
           .catchError((_) => null);
     });
+  }
+
+  /// 音频 sink 交付：先入重排闸门，按序号顺序推给原生回放。
+  ///
+  /// - 序号可得：进 [JitterBuffer]，乱序帧归位；缺口在 [audioGateWaitMs]
+  ///   内等补齐，超时跳过，避免一帧丢失把后续声音永久卡住。
+  /// - 序号未知（非信封通道）：原样直通，不做缓冲，宁可有延迟也不吞帧。
+  void _deliverSinkAudio(
+    String key,
+    String method,
+    Map<String, dynamic>? spec,
+    StreamFramePacket packet,
+  ) {
+    final seq = packet.seq;
+    if (seq == null) {
+      _playSinkAudioFrame(method, spec, packet.payload);
+      return;
+    }
+    final gate = _audioGates.putIfAbsent(
+      key,
+      () => JitterBuffer<StreamFramePacket>(
+        maxFrames: audioGateMaxFrames,
+        maxWaitMs: audioGateWaitMs,
+        initialNextSeq: seq,
+      ),
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    gate.offer(seq, packet, now);
+    for (final ready in gate.poll(now)) {
+      _playSinkAudioFrame(method, spec, ready.payload);
+    }
+  }
+
+  /// 音频重排闸门的缓冲上限与缺口等待上限：12 帧约 1.4 秒，超出直接丢旧帧。
+  static const int audioGateMaxFrames = 12;
+  static const int audioGateWaitMs = 240;
+
+  /// 把单帧音频写进原生回放轨道；原生缺桥接时静默。
+  void _playSinkAudioFrame(
+    String method,
+    Map<String, dynamic>? spec,
+    Uint8List payload,
+  ) {
+    _platformBridge?.invokeMethod<Map<Object?, Object?>>(
+      method,
+      <String, dynamic>{'payload': payload, 'spec': spec},
+    ).catchError((_) => null);
   }
 
   /// 原生音频采集帧入口：送入本机作为采集方（source）的音频会话通道。
@@ -3134,6 +3192,7 @@ class MeshRepository extends ChangeNotifier {
       unawaited(sub.cancel());
     }
     _sinkBridgeSubs.clear();
+    _audioGates.clear();
     _pendingServerChannels.clear();
     unawaited(_mediaServerSub?.cancel());
     unawaited(_mediaServer?.close());
