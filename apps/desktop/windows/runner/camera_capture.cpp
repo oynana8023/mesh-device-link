@@ -268,8 +268,8 @@ class CameraWorker {
       }
       type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
       type->SetGUID(MF_MT_SUBTYPE, *subtype);
-      hr = reader_->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-                                       nullptr, type);
+      hr = reader_->SetCurrentMediaType(
+          static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, type);
       SafeRelease(&type);
       if (SUCCEEDED(hr)) {
         break;
@@ -278,8 +278,9 @@ class CameraWorker {
     }
 
     IMFMediaType* current = nullptr;
-    if (FAILED(reader_->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-                                           &current)) ||
+    if (FAILED(reader_->GetCurrentMediaType(
+            static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM),
+            &current)) ||
         current == nullptr) {
       Fail(DescribeHresult("读取当前媒体类型失败", last));
       return false;
@@ -309,9 +310,9 @@ class CameraWorker {
     DWORD flags = 0;
     LONGLONG timestamp = 0;
     IMFSample* sample = nullptr;
-    HRESULT hr = reader_->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
-                                    &stream_index, &flags, &timestamp,
-                                    &sample);
+    HRESULT hr = reader_->ReadSample(
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, &stream_index,
+        &flags, &timestamp, &sample);
     if (FAILED(hr)) {
       State().errors.fetch_add(1);
       SetLastError(DescribeHresult("读取摄像头帧失败", hr));
