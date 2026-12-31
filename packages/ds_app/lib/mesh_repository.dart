@@ -1562,6 +1562,12 @@ class MeshRepository extends ChangeNotifier {
       }
     }
     final tcp = link;
+    // 把实际选中的链路记到任务上：界面据此显示"直连 TCP / 信令分片"，不含糊。
+    task = task.copyWith(
+        carrier: tcp != null
+            ? TransferCarrier.directTcp
+            : TransferCarrier.signaling);
+    upsertTransfer(task);
 
     RandomAccessFile? raf;
     try {
@@ -1805,7 +1811,9 @@ class MeshRepository extends ChangeNotifier {
             _fileLinks[chunk.taskId] = link;
           }
           await _ingestChunkFrame(claim.peerId, frame,
-              name: claim.name, total: claim.totalBytes);
+              name: claim.name,
+              total: claim.totalBytes,
+              carrier: TransferCarrier.directTcp);
         }).catchError((Object _) {
           // 单帧出错不影响后续帧：错误已经在任务卡上体现。
         });
@@ -1875,7 +1883,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 分片落盘的核心：信令 base64 与 TCP 直发两条路共用，避免两套校验逻辑走偏。
   Future<void> _ingestChunkFrame(String from, Uint8List frame,
-      {required String name, int? total}) async {
+      {required String name,
+      int? total,
+      TransferCarrier carrier = TransferCarrier.signaling}) async {
     final chunk = decodeFileChunk(frame);
     if (chunk == null) return;
     final taskId = chunk.taskId;
@@ -1911,6 +1921,7 @@ class MeshRepository extends ChangeNotifier {
         remotePath: sink.finalPath,
         direction: TransferDirection.download,
         status: TransferStatus.transferring,
+        carrier: carrier,
         totalBytes: total ?? 0,
         startedAt: DateTime.now().millisecondsSinceEpoch,
       ));
@@ -1948,6 +1959,7 @@ class MeshRepository extends ChangeNotifier {
           status: sink.isComplete
               ? TransferStatus.done
               : TransferStatus.transferring,
+          carrier: carrier,
           transferredBytes: sink.receivedBytes,
           totalBytes: total ?? sink.receivedBytes,
           startedAt: DateTime.now().millisecondsSinceEpoch,

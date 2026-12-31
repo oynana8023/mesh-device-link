@@ -254,6 +254,8 @@ class AppStringsDictionary {
       _isEn ? 'No file to send at this path' : AppStrings.transferSourceMissing;
   String get transferStarted =>
       _isEn ? 'Sending started' : AppStrings.transferStarted;
+  String get transferCarrierDirect => _isEn ? 'Direct TCP' : '直连 TCP';
+  String get transferCarrierSignaling => _isEn ? 'Signaling chunks' : '信令分片';
   String transferStartedCount(int count) =>
       _isEn ? 'Sending $count files' : '已开始发送（$count 个文件）';
   String transferStartedPartial(int started, int missing) => _isEn

@@ -228,4 +228,38 @@ void main() {
     expect(repo.transfers, isEmpty);
     expect(find.byType(SnackBar), findsNothing);
   });
+
+  testWidgets('传输卡标出链路与平均速率，未知链路不瞎标', (tester) async {
+    final repo = _repo(_StubChannel());
+    repo.upsertTransfer(const FileTransferTask(
+      taskId: 'tx-tcp',
+      name: 'movie.mkv',
+      remotePath: '/tmp/movie.mkv',
+      direction: TransferDirection.upload,
+      status: TransferStatus.done,
+      transferredBytes: 4 * 1024 * 1024,
+      totalBytes: 4 * 1024 * 1024,
+      carrier: TransferCarrier.directTcp,
+      startedAt: 1000,
+      finishedAt: 3000,
+    ));
+    repo.upsertTransfer(const FileTransferTask(
+      taskId: 'tx-old',
+      name: 'legacy.bin',
+      remotePath: '/tmp/legacy.bin',
+      direction: TransferDirection.download,
+      status: TransferStatus.transferring,
+      transferredBytes: 1024,
+      totalBytes: 4096,
+    ));
+
+    await _pumpFiles(tester, repo);
+    await tester.pump();
+
+    expect(find.text('直连 TCP'), findsOneWidget);
+    expect(find.textContaining('2.0 MB/s'), findsOneWidget);
+    // 未知链路（旧对端）不显示误导性的标。
+    expect(find.text('信令分片'), findsNothing);
+    expect(find.text('直连 TCP'), findsOneWidget);
+  });
 }

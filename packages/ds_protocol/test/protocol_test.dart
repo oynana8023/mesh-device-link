@@ -279,9 +279,86 @@ void main() {
         totalBytes: 1024,
       );
       final restored = FileTransferTask.fromJson(task.toJson());
+      expect(restored.carrier, TransferCarrier.unknown);
       expect(restored.taskId, task.taskId);
       expect(restored.status, task.status);
       expect(restored.progress, closeTo(0.5, 1e-9));
+    });
+
+    test('文件传输承载方式往返：直连/信令/未知回落', () {
+      for (final carrier in TransferCarrier.values) {
+        final task = FileTransferTask(
+          taskId: 't-\${carrier.name}',
+          name: 'a.bin',
+          remotePath: '/a.bin',
+          direction: TransferDirection.upload,
+          status: TransferStatus.done,
+          carrier: carrier,
+        );
+        expect(FileTransferTask.fromJson(task.toJson()).carrier, carrier);
+      }
+      // 旧版本对端不带这个字段：不能抛，回落 unknown。
+      final legacy = FileTransferTask.fromJson(<String, dynamic>{
+        'taskId': 't-legacy',
+        'name': 'a.bin',
+        'remotePath': '/a.bin',
+      });
+      expect(legacy.carrier, TransferCarrier.unknown);
+      final bogus = FileTransferTask.fromJson(<String, dynamic>{
+        'taskId': 't-bogus',
+        'carrier': 'carrierPigeon',
+      });
+      expect(bogus.carrier, TransferCarrier.unknown);
+    });
+
+    test('平均速率：有起止时间与字节才算，缺一项给 null', () {
+      const done = FileTransferTask(
+        taskId: 't1',
+        name: 'a.bin',
+        remotePath: '/a.bin',
+        direction: TransferDirection.upload,
+        status: TransferStatus.done,
+        transferredBytes: 4 * 1024 * 1024,
+        totalBytes: 4 * 1024 * 1024,
+        startedAt: 1000,
+        finishedAt: 3000,
+      );
+      // 4 MiB / 2 s = 2 MiB/s
+      expect(done.averageBytesPerSecond, closeTo(2 * 1024 * 1024, 1e-6));
+
+      const running = FileTransferTask(
+        taskId: 't2',
+        name: 'a.bin',
+        remotePath: '/a.bin',
+        direction: TransferDirection.upload,
+        status: TransferStatus.transferring,
+        transferredBytes: 1024,
+      );
+      expect(running.averageBytesPerSecond, isNull);
+
+      const empty = FileTransferTask(
+        taskId: 't3',
+        name: 'a.bin',
+        remotePath: '/a.bin',
+        direction: TransferDirection.upload,
+        status: TransferStatus.done,
+        transferredBytes: 0,
+        startedAt: 0,
+        finishedAt: 10,
+      );
+      expect(empty.averageBytesPerSecond, isNull);
+
+      const instant = FileTransferTask(
+        taskId: 't4',
+        name: 'a.bin',
+        remotePath: '/a.bin',
+        direction: TransferDirection.upload,
+        status: TransferStatus.done,
+        transferredBytes: 10,
+        startedAt: 500,
+        finishedAt: 500,
+      );
+      expect(instant.averageBytesPerSecond, isNull);
     });
 
     test('审计条目往返一致', () {

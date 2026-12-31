@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart'
-    show FileTransferTask, TransferDirection, TransferStatus;
+    show FileTransferTask, TransferCarrier, TransferDirection, TransferStatus;
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 
 import '../files/local_file_picker.dart';
@@ -206,10 +206,17 @@ class FilesPage extends StatelessWidget {
                   : t.transferredBytes > 0
                       ? formatBytes(t.transferredBytes)
                       : '';
+              final speed = t.averageBytesPerSecond;
               final meta = <String>[
                 strings.transferDirectionLabel(t.direction),
                 byteText,
+                if (speed != null) '${formatBytes(speed.round())}/s',
               ].where((s) => s.isNotEmpty).join(' · ');
+              final carrierText = switch (t.carrier) {
+                TransferCarrier.directTcp => strings.transferCarrierDirect,
+                TransferCarrier.signaling => strings.transferCarrierSignaling,
+                TransferCarrier.unknown => '',
+              };
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: GlassPanel(
@@ -224,8 +231,22 @@ class FilesPage extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(t.name,
-                                style: Theme.of(context).textTheme.titleMedium),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(t.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium),
+                                ),
+                                if (carrierText.isNotEmpty) ...[
+                                  const SizedBox(width: 8),
+                                  _CarrierBadge(text: carrierText),
+                                ],
+                              ],
+                            ),
                             Text(strings.transferStatusLabel(t.status),
                                 style: Theme.of(context).textTheme.labelSmall),
                             if (meta.isNotEmpty)
@@ -279,6 +300,31 @@ class FilesPage extends StatelessWidget {
                   ),
                 )),
         ],
+      ),
+    );
+  }
+}
+
+/// 传输卡上的链路小标：告诉用户这一份是直连 TCP 还是回落走信令分片。
+class _CarrierBadge extends StatelessWidget {
+  final String text;
+
+  const _CarrierBadge({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: DSTheme.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context)
+            .textTheme
+            .labelSmall
+            ?.copyWith(color: DSTheme.primary),
       ),
     );
   }
