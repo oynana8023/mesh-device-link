@@ -220,13 +220,25 @@ class CameraWorker {
       CoTaskMemFree(friendly_name);
     }
 
+    // 枚举拿到的是 IMFActivate，必须先激活成 IMFMediaSource 才能建读取器。
+    IMFMediaSource* source = nullptr;
+    hr = devices[index]->ActivateObject(IID_PPV_ARGS(&source));
+    if (FAILED(hr) || source == nullptr) {
+      for (UINT32 i = 0; i < device_count; ++i) {
+        SafeRelease(&devices[i]);
+      }
+      CoTaskMemFree(devices);
+      Fail(DescribeHresult("激活摄像头设备失败（可能被其他程序占用）", hr));
+      return false;
+    }
+
     IMFAttributes* reader_attributes = nullptr;
     if (SUCCEEDED(MFCreateAttributes(&reader_attributes, 2))) {
       // 允许读取器做色彩转换（YUV → RGB），否则部分摄像头只出 NV12。
       reader_attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
     }
-    hr = MFCreateSourceReaderFromMediaSource(devices[index], reader_attributes,
-                                            &reader_);
+    hr = MFCreateSourceReaderFromMediaSource(source, reader_attributes, &reader_);
+    SafeRelease(&source);
     SafeRelease(&reader_attributes);
     for (UINT32 i = 0; i < device_count; ++i) {
       SafeRelease(&devices[i]);
@@ -255,7 +267,7 @@ class CameraWorker {
         continue;
       }
       type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-      type->SetGUID(MF_MT_SUB_TYPE, *subtype);
+      type->SetGUID(MF_MT_SUBTYPE, *subtype);
       hr = reader_->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,
                                        nullptr, type);
       SafeRelease(&type);
@@ -276,7 +288,7 @@ class CameraWorker {
     UINT32 height = 0;
     MFGetAttributeSize(current, MF_MT_FRAME_SIZE, &width, &height);
     GUID subtype = GUID_NULL;
-    current->GetGUID(MF_MT_SUB_TYPE, &subtype);
+    current->GetGUID(MF_MT_SUBTYPE, &subtype);
     SafeRelease(&current);
     if (width == 0 || height == 0) {
       Fail("摄像头输出尺寸无效");
