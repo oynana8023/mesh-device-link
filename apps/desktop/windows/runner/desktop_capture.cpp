@@ -44,6 +44,7 @@ std::string DesktopCaptureLastError() { return "桌面采集仅支持 Windows"; 
 #include <windows.h>
 
 #include <d3d11.h>
+#include <ocidl.h>
 #include <dxgi1_2.h>
 #include <wincodec.h>
 
@@ -188,29 +189,43 @@ class JpegWriter {
                       int height, int quality, std::vector<uint8_t>* out) {
     IWICBitmapEncoder* encoder = nullptr;
     IWICBitmapFrameEncode* frame = nullptr;
+    IPropertyBag2* props = nullptr;
     bool ok = false;
 
-    HRESULT hr = factory_->CreateEncoder(GUID_ContainerFormatJpeg, nullptr,
-                                         &encoder);
+    // JPEG 质量走编码器选项包（"ImageQuality"），IWICBitmapFrameEncode 上没有
+    // SetQuality；属性必须在 frame->Initialize 之前写入。
+    double quality_value = static_cast<double>(quality) / 100.0;
+    if (quality_value < 0.0) quality_value = 0.0;
+    if (quality_value > 1.0) quality_value = 1.0;
+
+    HRESULT hr =
+        factory_->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder);
     if (SUCCEEDED(hr) && encoder != nullptr &&
         SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
-        SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) && frame != nullptr &&
-        SUCCEEDED(frame->Initialize(nullptr)) &&
-        SUCCEEDED(frame->SetSize(static_cast<UINT>(width),
-                                static_cast<UINT>(height)))) {
-      WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
-      double quality_value = static_cast<double>(quality) / 100.0;
-      if (quality_value < 0.0) quality_value = 0.0;
-      if (quality_value > 1.0) quality_value = 1.0;
-      if (SUCCEEDED(frame->SetPixelFormat(&format))) {
-        frame->SetQuality(static_cast<FLOAT>(quality_value));
-        if (SUCCEEDED(frame->WriteSource(source, nullptr)) &&
+        SUCCEEDED(encoder->CreateNewFrame(&frame, &props)) && frame != nullptr) {
+      if (props != nullptr) {
+        PROPBAG2 option = {};
+        option.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+        VARIANT value;
+        VariantInit(&value);
+        value.vt = VT_R4;
+        value.fltVal = static_cast<FLOAT>(quality_value);
+        props->Write(1, &option, &value);
+        VariantClear(&value);
+      }
+      if (SUCCEEDED(frame->Initialize(props)) &&
+          SUCCEEDED(frame->SetSize(static_cast<UINT>(width),
+                                   static_cast<UINT>(height)))) {
+        WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+        if (SUCCEEDED(frame->SetPixelFormat(&format)) &&
+            SUCCEEDED(frame->WriteSource(source, nullptr)) &&
             SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit())) {
           ok = ReadStream(stream, out);
         }
       }
     }
 
+    Release(&props);
     Release(&frame);
     Release(&encoder);
     return ok;
