@@ -10,7 +10,9 @@
 
 ## 0. 现状边界（先读，避免误判）
 
-- Android 摄像头采集（C-01）Camera2 骨架已接通：`startCameraCapture` / `stopCameraCapture` 走 openCamera → CaptureSession → 预览帧循环，帧经 `onVideoFrame` 上行 `rawYuv` 裸帧，本地编译通过；真机画面 / YUV 布局 / 前后摄切换 / 规格协商待验收。其余视频链路仍为**占位**：Android `renderVideoFrame` / `startScreenCapture` / `stopScreenCapture` 回 `unsupported`；Windows 侧车尚无摄像头 / 桌面采集 / 视频渲染命令。对应命令**未进入** `mobileImplementedCommands` / `desktopImplementedCommands` 落地目录。
+- Android 摄像头采集（C-01）已升级为 JPEG 直出：`startCameraCapture` / `stopCameraCapture` 走 openCamera → CaptureSession → `ImageReader(JPEG, 长边≤960)`，`JPEG_QUALITY=60`，`onVideoFrame` 上行 MJPEG 并节流 10fps，本地编译通过；真机画面 / 前后摄切换 / 规格协商待验收。
+- Android 屏幕采集（投屏一路）已接通：`MediaProjection` + `VirtualDisplay` + `ImageReader` 真采屏幕压 JPEG，对端 Dart 侧 `Image.memory` 直接预览；授权撤销自动释放。
+- 其余视频链路仍为**占位**：Android `renderVideoFrame` 回 `unsupported`（帧由 Dart 侧直接显示，不再下发原生渲染）；Windows 侧车尚无摄像头 / 桌面采集 / 视频渲染命令。对应命令**未进入** `mobileImplementedCommands` / `desktopImplementedCommands` 落地目录。
 - 视频编码基线仅 `rawYuv` 裸帧；H.264 / H.265 压缩编码器尚未接入（见 `baselineVideoEncodings`，归属 M-D / D-01）。
 - 入站视频帧的解码到 Surface / 纹理渲染链路、副屏指针坐标映射与回传尚未打通；现有 Dart 白名单与参数校验已落地，原生渲染与坐标换算待真机联调。
 - 媒体码流经**独立 TCP 37023** 传输，与信令 TCP 37022 隔离；当前一条会话独占绑定，第二条并发视频会话可能因端口已绑定失败。

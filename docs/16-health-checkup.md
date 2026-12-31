@@ -280,7 +280,7 @@
 
 - 外设复用：外置摄像头、麦克风、喇叭、副屏卡片禁用；原生采集、编码、回放、虚拟设备挂载未接通。
 - Windows 蓝牙枚举返回空列表；Windows 受控命令全部回 `unsupported`。
-- 音视频编码：仅 PCM16 / rawYuv 裸帧；Opus/AAC、H.264/H.265 未落地。
+- 音视频编码：音频 PCM16 裸帧、视频 MJPEG（真链路）+ rawYuv 兜底；Opus/AAC、H.264/H.265 未落地。
 - 端到端加密为透传占位；敏感存储为明文兜底（未接 Keystore/DPAPI）。
 - 不提供远程关机；卸载流程回执 `unsupported`。
 - Android 通知使用权、剪贴板、媒体真机条目待授权后核对。

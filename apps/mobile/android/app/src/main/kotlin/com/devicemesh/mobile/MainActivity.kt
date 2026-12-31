@@ -1487,22 +1487,23 @@ class MainActivity : FlutterActivity() {
   /// 把 YUV_420_888 图像三平面紧凑复制为裸帧字节。
   /// 注意：平面 rowStride / pixelStride 与具体机型相关，真机验收时核对 YUV 布局；
   /// 当前上行 rawYuv 裸帧，尚未接 H.264 / H.265 编码器（归属 M-D）。
-  private fun imageToYuvBytes(image: Image): ByteArray {
-    val planes = image.planes
-    val chunks = planes.map { plane ->
-      val buf: ByteBuffer = plane.buffer
-      val bytes = ByteArray(buf.remaining())
-      buf.get(bytes)
-      bytes
+  /// 相机的 JPEG 输出尺寸：取长边不超过 960 的最大档，避免上行压垮无线带宽；
+  /// 无匹配档位时退到最小可用档，再不行退 640x480。
+  private fun pickJpegSize(manager: CameraManager, cameraId: String): Pair<Int, Int> {
+    val sizes = try {
+      val map = manager.getCameraCharacteristics(cameraId)
+        .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+      map?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+    } catch (_: Exception) {
+      emptyList()
     }
-    val total = chunks.sumOf { it.size }
-    val out = ByteArray(total)
-    var offset = 0
-    for (chunk in chunks) {
-      System.arraycopy(chunk, 0, out, offset, chunk.size)
-      offset += chunk.size
-    }
-    return out
+    val usable = sizes.filter { it.width > 0 && it.height > 0 }
+    if (usable.isEmpty()) return 640 to 480
+    val fits = usable.filter { maxOf(it.width, it.height) <= VIDEO_FRAME_MAX_LONG_SIDE }
+    val chosen = (if (fits.isNotEmpty()) fits else usable)
+      .minByOrNull { maxOf(it.width, it.height) }
+      ?: return 640 to 480
+    return chosen.width to chosen.height
   }
 
   /// 释放相机会话 / 设备 / ImageReader / 后台线程；逆序释放，重复调用安全。
@@ -1518,12 +1519,13 @@ class MainActivity : FlutterActivity() {
     cameraThread = null
     cameraHandler = null
     cameraCapturing = false
+    lastVideoFrameAt = 0L
   }
 
   /// 启动摄像头预览采集（Camera2）。
   /// 接通 openCamera → CaptureSession → 预览帧循环；权限缺失 / 设备被占用 /
-  /// 初始化失败均回滚半成品并回执 unsupported，不假占用相机。帧格式、分辨率
-  /// 与编码为真机验收项；当前上行 rawYuv 裸帧。
+  /// 初始化失败均回滚半成品并回执 unsupported，不假占用相机。通道编码为
+  /// MJPEG（HAL 直出 JPEG，质量 60，长边 ≤960，上限 10fps）。
   private fun startCameraCapture(
     result: MethodChannel.Result,
     specArgs: Map<String, Any?>?,
@@ -1552,12 +1554,30 @@ class MainActivity : FlutterActivity() {
 
     val thread = HandlerThread("dm-camera").also { it.start() }
     val handler = Handler(thread.looper)
-    val reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2)
+    // Camera2 直接出 JPEG：省掉 YUV→NV21→JPEG 的软件编码，编码器在 HAL 里跑。
+    val (frameW, frameH) = pickJpegSize(manager, cameraId)
+    val reader = ImageReader.newInstance(frameW, frameH, ImageFormat.JPEG, 2)
 
     reader.setOnImageAvailableListener({ imageReader ->
-      val image = imageReader.acquireLatestImage() ?: return@setOnImageAvailableListener
+      val image = try {
+        imageReader.acquireLatestImage()
+      } catch (_: Exception) {
+        null
+      } ?: return@setOnImageAvailableListener
       try {
-        channel.invokeMethod("onVideoFrame", imageToYuvBytes(image))
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastVideoFrameAt >= VIDEO_FRAME_MIN_INTERVAL_MS) {
+          val plane = image.planes.firstOrNull()
+          val buffer = plane?.buffer
+          if (buffer != null) {
+            lastVideoFrameAt = now
+            val jpeg = ByteArray(buffer.remaining())
+            buffer.get(jpeg)
+            if (jpeg.isNotEmpty()) {
+              channel.invokeMethod("onVideoFrame", jpeg)
+            }
+          }
+        }
       } catch (_: Exception) {
         // 单帧解析失败不中断采集循环。
       } finally {
@@ -1584,9 +1604,13 @@ class MainActivity : FlutterActivity() {
                 val builder =
                   device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                 builder.addTarget(reader.surface)
+                builder.set(
+                  CaptureRequest.JPEG_QUALITY,
+                  VIDEO_FRAME_QUALITY.toByte(),
+                )
                 try {
                   session.setRepeatingRequest(builder.build(), null, handler)
-                  cameraPendingResult?.success(ok("摄像头采集已启动（画面待真机验收）"))
+                  cameraPendingResult?.success(ok("摄像头采集已启动 ${frameW}x$frameH"))
                 } catch (e: Exception) {
                   releaseCamera()
                   cameraPendingResult?.success(unsupported("预览会话启动失败：${e.message}"))

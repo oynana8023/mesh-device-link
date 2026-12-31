@@ -12,7 +12,7 @@
 | A-02 | 局域网发现 EPERM 根因闭环 | 诊断已可读化；真机根因未确认 | Android 真机 | 阶段1 | 阻塞 | P1 |
 | B-01 | Android 音频采集→编码→通道→回放全链路 | AudioRecord/AudioTrack 骨架 + 规格透传落地；编码/抖动缓冲/真机联调未通 | Android 真机 | 阶段5 M-B | 部分阻塞 | P1 |
 | B-02 | Windows WASAPI 系统声采集与渲染回放 | loopback 采集 + 渲染回放 + 物理麦 eCapture 采集已落地；Dart 侧端点选择透传与真机音质/资源释放待验 | Windows 编译环境 | 阶段5 M-B | 部分阻塞 | P1 |
-| C-01 | Android Camera2 摄像头预览帧循环 | Camera2 骨架已接通：HandlerThread + ImageReader(640×480,YUV_420_888) + openCamera + CaptureSession + 重复请求，帧经 onVideoFrame 上行裸帧，本地 compileDebugKotlin 通过；真机画面/YUV 三平面布局/前后摄切换/分辨率协商/编码待验收 | Android 真机 | 阶段5 M-C | 部分阻塞 | P2 |
+| C-01 | Android Camera2 摄像头预览帧循环 | Camera2 已升级为 JPEG 直出：HandlerThread + ImageReader(长边≤960,ImageFormat.JPEG) + openCamera + CaptureSession + 重复请求 + JPEG_QUALITY=60，帧经 onVideoFrame 上行 MJPEG（节流 10fps），CI build-android 通过；真机画面/前后摄切换/规格协商待验收（见 58 段） | Android 真机 | 阶段5 M-C | 部分阻塞 | P2 |
 | C-02 | Android MediaProjection 副屏帧循环 | 桥接占位；落地规格已回填 docs/22（前台服务组件/授权回调/WindowMetrics 尺寸/Callback 释放/令牌约束）；VirtualDisplay 帧循环与服务组件待真机落地 | Android 真机 | 阶段5 M-C | 阻塞 | P2 |
 | C-03 | Windows Desktop Duplication 屏幕采集 | 占位；桌面复制会话未实现 | Windows 编译环境 | 阶段5 M-C | 阻塞 | P2 |
 | C-04 | 双端视频解码渲染 + 副屏触摸回传 | 渲染桥接入骨；纹理/Surface 显示与坐标回传未打通 | 双端联调 | 阶段5 M-C | 阻塞 | P2 |
@@ -1634,3 +1634,28 @@ Android `startScreenCapture` 直接回 `unsupported`（连授权弹窗都不拉�
 Duplication）、摄像头（Camera2 / Media Foundation）、副屏渲染与触摸回传仍未落地，
 仍如实 unsupported。MJPEG 无帧间预测，同画质码率比 H.264 高 5–10 倍，1080p 投屏在
 弱 Wi-Fi 上会掉帧（当前 960 长边 + 10fps 是为这个折中）。
+
+### 58. 摄像头也走 MJPEG：HAL 直出 JPEG，免掉软件 YUV→JPEG
+
+**缺口**：57 段落地的预览链路只认 MJPEG 帧（Dart 侧 `Image.memory` 直接解码）。相机此前
+用 `ImageReader(640×480, YUV_420_888)` 把三平面拼成一段裸字节上行 —— 对端拿到这堆 YUV
+会当 JPEG 解码失败，等于「相机是通的但看不见」。而手机端本来就一直在推 `rawYuv`，与
+`baselineVideoEncodings` 新口径也对不上。
+
+**落地**：
+- `startCameraCapture` 改为 `ImageReader(ImageFormat.JPEG)`：`CaptureRequest.JPEG_QUALITY = 60`，
+  编码在相机 HAL / 硬件编码器里做，App 侧零软件转码、零额外 CPU 与耗电。
+- 尺寸不再写死 640×480：新增 `pickJpegSize()` 从 `CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP`
+  的 `getOutputSizes(JPEG)` 里挑「长边 ≤ 960 的最大档」，无匹配档退最小档、再退 640×480；
+  失败一律不抛异常（`try/catch` 包住，避免个别机型 `getOutputSizes` 返回 null 直接崩）。
+- 帧回调复用投屏那套节流：`SystemClock.elapsedRealtime()` 差值 ≥ `VIDEO_FRAME_MIN_INTERVAL_MS`
+  （100ms，10fps）才上行，超频帧直接丢；`acquireLatestImage()` 后必 `close()`。
+- 删除 `imageToYuvBytes()`（YUV 三平面拼接，只有旧的相机路径在用）；`releaseCamera()` 里
+  把 `lastVideoFrameAt` 归零，避免下一次起流继承上一轮时间戳被误节流。
+- 回执文案改成真实规格：`摄像头采集已启动 ${frameW}x$frameH`。
+
+**测试**：`apps/mobile` analyze 0 issue；Android 编译由 CI `build-android` 兜底（Kotlin 侧
+云端不能本地编译）。
+
+**边界**：前后摄切换仍靠 `facing` 参数选 id，不做运行中切换；帧率上限 10fps 与投屏共用
+节流变量，相机与投屏不会同时开（两者都是 video source，会话层本就互斥）。

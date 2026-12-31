@@ -29,7 +29,7 @@
 
 | 缺口 | 说明 | 卡点环境 |
 |---|---|---|
-| 真实编码 / 解码 | 编码集合协商、音视频信封与兜底裸帧（PCM16 / rawYuv）骨架已落地；Opus/AAC、H.264/H.265 真实编解码器未接入 | 侧车 + 双端 |
+| 真实编码 / 解码 | 编码集合协商、音视频信封已落地；视频已有 MJPEG 实链路（Android 屏幕 HAL JPEG + 相机 HAL JPEG）+ rawYuv 兜底，音频仍 PCM16 裸帧；Opus/AAC、H.264/H.265 真实编解码器未接入 | 侧车 + 双端 |
 | Windows 音频 | WASAPI loopback 系统声采集、WASAPI 渲染回放未实现 | Windows 编译环境 |
 | Android 视频 | Camera2 `ImageReader` 预览帧循环、MediaProjection `VirtualDisplay` 帧循环未实现 | Android 真机 |
 | Windows 视频 | Desktop Duplication 屏幕采集、解码渲染未实现 | Windows 编译环境 |
