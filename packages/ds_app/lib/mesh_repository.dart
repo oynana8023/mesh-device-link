@@ -105,6 +105,9 @@ class MeshRepository extends ChangeNotifier {
           handleNativeAudioFrame(Uint8List.fromList(args.cast<int>()));
         }
         return null;
+      case 'onClipboardChanged':
+        handleNativeClipboardChanged(call.arguments);
+        return null;
       case 'onVideoFrame':
         final args = call.arguments;
         if (args is List) {
@@ -666,6 +669,7 @@ class MeshRepository extends ChangeNotifier {
     _settingsStore?.save(settings);
     _applyAutoStart(settings.autoStart);
     _applyBackgroundKeepAlive(settings.backgroundKeepAlive);
+    unawaited(_applyClipboardWatch(settings.clipboardSync));
     _notify();
   }
 
@@ -1170,6 +1174,69 @@ class MeshRepository extends ChangeNotifier {
       return null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// 最近一次已同步的剪贴板文本：两端来回弹同一条内容会让剪贴板不停跳。
+  String? _lastClipboardText;
+
+  /// 原生剪贴板变化（Windows 监听线程 / Android 监听器）→ 推给所有允许同步的对端。
+  ///
+  /// 开关关掉、文本为空、与上次同步内容相同都不推；对端没授 `clipboardSync`
+  /// 权限也不推（发送前本地先过一遍，省得对方丢了还记一条 denied 审计）。
+  void handleNativeClipboardChanged(Object? raw) {
+    if (!_settings.clipboardSync) return;
+    if (raw is! Map) return;
+    final text = raw['text'];
+    if (text is! String || text.trim().isEmpty) return;
+    if (text == _lastClipboardText) return;
+    _lastClipboardText = text;
+    final preview = text.length > 60 ? '${text.substring(0, 60)}…' : text;
+    final entry = ClipboardEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      deviceId: localDeviceId,
+      kind: ClipboardKind.text,
+      text: text,
+      preview: preview,
+    );
+    for (final session in _peers) {
+      if (!session.online) continue;
+      if (!session.device.permissions.contains(Permission.clipboardSync)) {
+        continue;
+      }
+      unawaited(sendClipboard(session.device.deviceId, entry));
+    }
+  }
+
+  /// 把文本写进本机剪贴板；桥未挂载 / 原生拒绝时返回 false。
+  Future<bool> writeLocalClipboard(String text) async {
+    final bridge = _platformBridge;
+    if (bridge == null || text.isEmpty) return false;
+    try {
+      final ok =
+          await bridge.invokeMethod<bool>('setClipboard', {'text': text});
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 按开关启停原生剪贴板监听；启动时调一次，设置变更时再调。
+  void bootstrapClipboardSync() {
+    unawaited(_applyClipboardWatch(_settings.clipboardSync));
+  }
+
+  Future<void> _applyClipboardWatch(bool enabled) async {
+    final bridge = _platformBridge;
+    if (bridge == null) return;
+    try {
+      await bridge.invokeMethod<bool>('clipboardWatch', {'enabled': enabled});
+    } on MissingPluginException {
+      return;
+    } catch (_) {
+      return;
     }
   }
 
@@ -2643,6 +2710,13 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     addClipboard(entry.copyWith(deviceId: from));
+    // 同步是双向的：对端复制的内容要真的进本机剪贴板，用户才"能直接粘"。
+    // 写入前记下文本，避免自己的写入被监听当成"用户刚复制"再推回去。
+    final text = entry.text;
+    if (_settings.clipboardSync && text != null && text.trim().isNotEmpty) {
+      _lastClipboardText = text;
+      unawaited(writeLocalClipboard(text));
+    }
   }
 
   void _handleNotification(String from, Map<String, dynamic> payload) {

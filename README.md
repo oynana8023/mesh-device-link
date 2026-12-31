@@ -31,6 +31,7 @@
 | 直连与中继通道 | P2P TCP 直连链路骨架、媒体独立 TCP 端口复用、Node 信令 / 中继服务与 HTTP 客户端 |
 | 协议与抽象层 | 设备身份、遥测信封、命令枚举、权限位、文件 / 外设 / 能力声明等模型；采集器抽象与组件库 |
 | 双端原生采集 / 控制骨架 | Android `MainActivity.kt`、Windows `mesh_platform_handler.cpp` 已落地采集与命令分发骨架，采集不到的字段留空 |
+| 剪贴板双向同步 | 本机复制自动上行、对端内容自动写进本机剪贴板（Windows 序列号监听 400 ms / Android `PrimaryClipChangedListener`），`_lastClipboardText` 回声抑制防两端来回弹；Android 10+ 后台读剪贴板受限已如实标注 |
 | 诊断日志导出 | 汇总本机 / 对端会话 / 告警 / 审计 / 传输 / 通知 / 剪贴板 / 快捷动作 / 外设会话；含原生接口探测表（ok / empty / error + 取值），中继密钥脱敏；设置页弹窗可复制文本，原生落盘钩子预留 |
 | 双向音频链路 | 手机 / 电脑互为音响：Android `AudioPlaybackCapture`（MediaProjection 授权）采系统回放声、`AudioTrack` 外放；Windows WASAPI 采 `eRender` loopback 或 `eCapture` 物理麦克风、渲染端点回放；两侧按协商规格做**位深 / 声道 / 采样率转换**，接收侧有**重排闸门**（乱序归一、缺口跳过） |
 | 后台音频保活 | Android 侧 `mediaPlayback` 前台服务 + 部分唤醒锁 + Wi-Fi 锁，锁屏 / 退后台后声音继续走；隐私类采集（麦克风 / 摄像头 / 副屏）退后台即停 |

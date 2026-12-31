@@ -2541,3 +2541,42 @@ Windows cpp、Android kt 里零命中）。用户以为在传文件，其实在�
 
 **仍欠**：Android 上 SAF 目录（`content://`）不能直接当 `Directory` 用，选到这类
 目录需要走 DocumentsContract 建树；「打开所在文件夹」按钮在两端也还没有。
+
+### 93. 剪贴板双向同步真落地：两端自动上行 + 对端内容真写进本机
+
+**问题**：`clipboardSync` 开关此前只做了两件半事——手动「推送本机剪贴板」能发出去，
+收到对端的内容只进收件箱列表里躺着；本机复制的东西不会自动同步，收件箱里的文本
+也没法直接粘。开关挂在界面上，但真正"两边剪贴板一样"这件事没发生。
+
+**做法**（Windows C++ 侧车 / Android Kotlin / Dart 三层各补一半）：
+
+- Windows 侧车：`WriteClipboard`（`OpenClipboard` 失败重试 5×20 ms，
+  `EmptyClipboard` + `GlobalAlloc(GMEM_MOVEABLE)` + `SetClipboardData(CF_UNICODETEXT)`，
+  handle 交出所有权后置空防重复释放）与 `StartClipboardWatch`/`ClipboardLoop`——
+  每 400 ms 比对 `GetClipboardSequenceNumber`，变了就读文本经 `onClipboardChanged`
+  上行；只推文本，图片 / 文件丢弃（协议没有二进制剪贴板）。写成功后把序列号同步成
+  自己写的那一版，避免"自己写的被当成用户刚复制"弹回对端。监听用序列号轮询而不是
+  `WM_CLIPBOARDUPDATE`：侧车没有自己的窗口，挂个隐藏窗口只为一条通知不值当。
+- Android：`setClipboard` / `clipboardWatch` 两个方法，监听走
+  `ClipboardManager.addPrimaryClipChangedListener`，回调在 UI 线程
+  `channel.invokeMethod("onClipboardChanged", ...)`。Android 10+ 后台读剪贴板受限，
+  代码注释与文档都写明"后台期间可能收不到变化，属系统限制，不做绕过"。
+- Dart 仓库：`writeLocalClipboard`（空文本直接 false，不清剪贴板）、
+  `bootstrapClipboardSync`（启动挂一次）、`_applyClipboardWatch`（设置变更当场生效）、
+  `handleNativeClipboardChanged`（开关关 / 空白 / 与上次相同都不推，对端没授
+  `clipboardSync` 也不推）、`_handleClipboard` 收到即 `writeLocalClipboard` 落本机。
+  两端共用一个 `_lastClipboardText` 做回声抑制：不抑制的话两端会来回把同一条内容
+  推给对方，剪贴板一直跳。
+- 顺带修 bug：`readDiagnosticEnv()` 在拿到原生返回值后紧跟一句 `return null;`，
+  导致诊断日志里的「原生环境」永远为空——现在按 `Map<Object?, Object?> → Map<String, dynamic>`
+  真实返回。
+- 诊断暗门补两条探针：`clipboard.text`（读过文本 ok 并给字节数 / empty + 原因）、
+  `clipboard.watch`（监听线程跑着 ok / 未启动 empty + 「同步开关关闭」）。
+
+**测试**：新增 `clipboard_sync_test.dart` 6 条——写入成功 / 原生拒绝 / 无回值都不假报；
+原生上行去重、无权限对端不推、开关关闭不推；入站内容真调 `setClipboard` 且随后
+同文本不再反弹；开关关闭只入库不写本机；启动与设置变更都调 `clipboardWatch`
+且参数跟开关走。
+
+**仍欠**：剪贴板图片 / 富文本（协议只有纯文本）；Android 后台剪贴板变化（系统限制）；
+iOS / macOS 端。

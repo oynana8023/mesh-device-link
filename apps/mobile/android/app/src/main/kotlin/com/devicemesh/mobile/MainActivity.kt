@@ -77,6 +77,11 @@ class MainActivity : FlutterActivity() {
 
   private lateinit var channel: MethodChannel
 
+  /// 剪贴板变更监听器（未启用为 null）；[lastClipboardText] 用于去重，
+  /// 既避免同一条内容重复推送，也避免我们写进去的内容被当成"用户刚复制"反弹。
+  private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+  private var lastClipboardText: String? = null
+
   /// 局域网广播 / 组播接收锁：Android 默认会限制组播包投递，
   /// 持有锁后才能稳定收到同网段 UDP 宣告包。
   private var multicastLock: WifiManager.MulticastLock? = null
@@ -291,6 +296,13 @@ class MainActivity : FlutterActivity() {
 
         // 剪贴板：读取当前主剪贴板（Android 12+ 后台读取受限）
         "getClipboard" -> result.success(readClipboard())
+
+        // 剪贴板：写入本机剪贴板（对端复制的内容落到本机）
+        "setClipboard" -> result.success(setClipboardText(call.argument<String>("text")))
+
+        // 剪贴板：启停变更监听（变化后主动推给对端）
+        "clipboardWatch" ->
+          result.success(clipboardWatch(call.argument<Boolean>("enabled") ?: false))
 
         // 媒体：读取当前活跃媒体会话状态
         "getMediaState" -> result.success(readMediaState())
@@ -688,6 +700,58 @@ class MainActivity : FlutterActivity() {
       "text" to text,
       "uri" to uri,
     )
+  }
+
+  /// 写入本机剪贴板；空文本或系统拒绝时返回失败原因，不假装成功。
+  private fun setClipboardText(text: String?): Map<String, Any?> {
+    if (text.isNullOrEmpty()) {
+      return mapOf("success" to false, "reason" to "empty")
+    }
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      ?: return mapOf("success" to false, "reason" to "no-service")
+    return try {
+      clipboard.setPrimaryClip(ClipData.newPlainText("DeviceMesh", text))
+      lastClipboardText = text
+      mapOf("success" to true)
+    } catch (e: Exception) {
+      mapOf("success" to false, "reason" to (e.message ?: "error"))
+    }
+  }
+
+  /// 启停剪贴板变更监听：变化时把文本经 `onClipboardChanged` 推给 Dart。
+  ///
+  /// Android 10+ 只有前台应用能读剪贴板，所以后台期间监听器可能收不到变化；
+  /// 这是系统限制，不做绕过，切回前台后新复制的内容照常同步。
+  private fun clipboardWatch(enabled: Boolean): Map<String, Any?> {
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      ?: return mapOf(
+        "success" to false,
+        "watching" to false,
+        "reason" to "no-service",
+      )
+    val existing = clipboardListener
+    if (enabled) {
+      if (existing == null) {
+        val listener = ClipboardManager.OnPrimaryClipChangedListener {
+          val text = readClipboard()["text"] as? String
+          if (!text.isNullOrEmpty() && text != lastClipboardText) {
+            lastClipboardText = text
+            runOnUiThread {
+              channel?.invokeMethod(
+                "onClipboardChanged",
+                mapOf("timestamp" to System.currentTimeMillis(), "text" to text),
+              )
+            }
+          }
+        }
+        clipboardListener = listener
+        clipboard.addPrimaryClipChangedListener(listener)
+      }
+    } else if (existing != null) {
+      clipboard.removePrimaryClipChangedListener(existing)
+      clipboardListener = null
+    }
+    return mapOf("success" to true, "watching" to enabled)
   }
 
   /// 读取当前活跃媒体会话的播放状态与元数据；无会话时返回空映射。

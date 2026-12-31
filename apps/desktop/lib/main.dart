@@ -153,6 +153,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // 熄屏 / 切后台回来要补齐被系统掐断的发现与通道，所以这里挂生命周期观察。
     WidgetsBinding.instance.addObserver(this);
     _repo.bootstrapBackgroundKeepAlive();
+    _repo.bootstrapClipboardSync();
     unawaited(_repo.bootstrapLocalHardware());
     _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();

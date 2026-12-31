@@ -90,6 +90,17 @@ class MeshPlatformHandler {
   /// 渲染线程主循环：按 padding 抽数据，空则补静音；引擎失效即退出。
   void RenderLoop();
 
+  // —— 剪贴板双向同步 ——
+  // 监听线程：轮询剪贴板序列号，变化时读文本经 `onClipboardChanged` 回传 Dart。
+  // 用序列号轮询而不是 WM_CLIPBOARDUPDATE：本侧车没有自己的窗口，挂隐藏窗口
+  // 只为一个通知不值当；序列号是内核维护的版本号，轮询开销只有一次系统调用。
+  std::thread clipboard_thread_;
+  std::atomic<bool> clipboard_running_{false};
+  /// 最近一次已知的剪贴板序列号；自己写入后同步更新，避免回环重复推送。
+  std::atomic<uint32_t> clipboard_seq_{0};
+  void ClipboardLoop();
+  void StopClipboardWatch();
+
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -104,6 +115,12 @@ class MeshPlatformHandler {
   flutter::EncodableValue ReadDiagnosticEnv();
   // 诊断：把日志文本写到临时目录，回传窄串路径；失败返回 false。
   bool ExportDiagnosticLog(const std::string& text, std::string& out_path);
+
+  // 写入本机剪贴板（CF_UNICODETEXT）；成功返回 true。
+  bool WriteClipboard(const std::string& utf8);
+  // 启停剪贴板监听线程；重复调用安全。
+  void StartClipboardWatch();
+  bool ClipboardWatchRunning() const { return clipboard_running_.load(); }
 
   // 写/删 HKCU Run 自启动注册表项；失败回填 message 并返回 false。
   bool SetAutoStart(bool enabled, std::string& message);

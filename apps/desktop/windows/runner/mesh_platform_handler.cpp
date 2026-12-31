@@ -1384,7 +1384,8 @@ std::string DescribeConvert(const ConvertSnapshot& snapshot) {
          (snapshot.dst_float ? "float32" : "PCM16");
 }
 
-flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu) {
+flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
+                                            bool clipboardWatching) {
   flutter::EncodableList probes;
 
   // —— 不经 WMI 的原生 API ——
@@ -1427,6 +1428,28 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu) {
     probes.push_back(ProbeEntry("audio.volume", "IMMDeviceEnumerator",
         "GetMasterVolumeLevelScalar", "error", flutter::EncodableValue(),
         "默认渲染端点不可用"));
+  }
+
+  // 剪贴板：能不能读到文本，是「剪贴板同步」真正可用的前提。
+  {
+    auto clip = ReadClipboard();
+    auto it = clip.find(flutter::EncodableValue("text"));
+    const auto* text = it == clip.end()
+                           ? nullptr
+                           : std::get_if<std::string>(&it->second);
+    if (text != nullptr && !text->empty()) {
+      probes.push_back(ProbeEntry("clipboard.text",
+          "OpenClipboard/GetClipboardData(CF_UNICODETEXT)", "读文本", "ok",
+          static_cast<int64_t>(text->size()), ""));
+    } else {
+      probes.push_back(ProbeEntry("clipboard.text",
+          "OpenClipboard/GetClipboardData(CF_UNICODETEXT)", "读文本", "empty",
+          flutter::EncodableValue(), "当前剪贴板没有文本"));
+    }
+    probes.push_back(ProbeEntry("clipboard.watch", "GetClipboardSequenceNumber",
+        "监听线程", clipboardWatching ? "ok" : "empty",
+        flutter::EncodableValue(), clipboardWatching ? ""
+                                                     : "监听未启动（同步开关关闭）"));
   }
 
   // 录音端点（麦克风）：默认 eCapture 端点能否被 WASAPI 打开，并记录混音格式。
@@ -2254,8 +2277,89 @@ MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
 }
 
 MeshPlatformHandler::~MeshPlatformHandler() {
+  StopClipboardWatch();
   StopAudioCapture();
   ReleaseAudioRenderer();
+}
+
+namespace {
+
+/// 把 UTF-8 文本写进剪贴板（CF_UNICODETEXT）；失败返回 false 并保留原剪贴板。
+bool WriteClipboardText(const std::string& utf8) {
+  if (utf8.empty()) return false;
+  const std::wstring wide = Utf8ToWide(utf8);
+  if (wide.empty()) return false;
+  // OpenClipboard 会被别的进程短暂占用，重试几次再放弃，比一次失败就丢文本好。
+  bool opened = false;
+  for (int attempt = 0; attempt < 5 && !opened; ++attempt) {
+    opened = OpenClipboard(nullptr) != 0;
+    if (!opened) Sleep(20);
+  }
+  if (!opened) return false;
+
+  bool ok = false;
+  if (EmptyClipboard()) {
+    const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+    HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (handle != nullptr) {
+      void* locked = GlobalLock(handle);
+      if (locked != nullptr) {
+        memcpy(locked, wide.c_str(), bytes);
+        GlobalUnlock(handle);
+        if (SetClipboardData(CF_UNICODETEXT, handle) != nullptr) {
+          ok = true;
+          handle = nullptr;  // 所有权已交给剪贴板，不能再释放
+        }
+      }
+      if (handle != nullptr) GlobalFree(handle);
+    }
+  }
+  CloseClipboard();
+  return ok;
+}
+
+}  // namespace
+
+bool MeshPlatformHandler::WriteClipboard(const std::string& utf8) {
+  const bool ok = WriteClipboardText(utf8);
+  if (ok) {
+    // 自己写进去的内容不要再当成"用户刚复制"推回对端，否则两端来回弹。
+    clipboard_seq_.store(GetClipboardSequenceNumber());
+  }
+  return ok;
+}
+
+void MeshPlatformHandler::StartClipboardWatch() {
+  if (clipboard_running_.exchange(true)) return;
+  clipboard_seq_.store(GetClipboardSequenceNumber());
+  clipboard_thread_ = std::thread([this]() { ClipboardLoop(); });
+}
+
+void MeshPlatformHandler::StopClipboardWatch() {
+  if (!clipboard_running_.exchange(false)) return;
+  if (clipboard_thread_.joinable()) clipboard_thread_.join();
+}
+
+void MeshPlatformHandler::ClipboardLoop() {
+  while (clipboard_running_.load()) {
+    Sleep(400);
+    if (!clipboard_running_.load()) break;
+    const uint32_t seq = GetClipboardSequenceNumber();
+    if (seq == 0 || seq == clipboard_seq_.load()) continue;
+    auto clip = ReadClipboard();
+    auto it = clip.find(flutter::EncodableValue("text"));
+    if (it == clip.end()) continue;  // 图片 / 文件等非文本内容不推
+    const auto* text = std::get_if<std::string>(&it->second);
+    if (text == nullptr || text->empty()) continue;
+    clipboard_seq_.store(seq);
+    auto channel = channel_.get();
+    if (channel == nullptr) continue;
+    flutter::EncodableMap payload;
+    payload.emplace("timestamp", clip.at(flutter::EncodableValue("timestamp")));
+    payload.emplace("text", *text);
+    channel->InvokeMethod("onClipboardChanged",
+                          std::make_unique<flutter::EncodableValue>(payload));
+  }
 }
 
 void MeshPlatformHandler::HandleMethodCall(
@@ -2297,6 +2401,36 @@ void MeshPlatformHandler::HandleMethodCall(
   }
   if (method == "getClipboard") {
     result->Success(ReadClipboard());
+    return;
+  }
+  if (method == "setClipboard") {
+    std::string text;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("text"));
+      if (it != args->end()) {
+        if (const auto* s = std::get_if<std::string>(&it->second)) text = *s;
+      }
+    }
+    result->Success(WriteClipboard(text));
+    return;
+  }
+  if (method == "clipboardWatch") {
+    bool enabled = false;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("enabled"));
+      if (it != args->end()) {
+        if (const auto* b = std::get_if<bool>(&it->second)) enabled = *b;
+      }
+    }
+    if (enabled) {
+      StartClipboardWatch();
+    } else {
+      StopClipboardWatch();
+    }
+    result->Success(flutter::EncodableMap{
+        {"success", true},
+        {"watching", ClipboardWatchRunning()},
+    });
     return;
   }
   if (method == "setAutoStart") {
@@ -3086,7 +3220,9 @@ flutter::EncodableValue MeshPlatformHandler::ReadDiagnosticEnv() {
               static_cast<int64_t>(system_info.wProcessorArchitecture));
 
   // 诊断暗门：本机各原生接口的实测探测结果（ok / empty / error + 取值 / 备注）。
-  out.emplace("probes", flutter::EncodableValue(BuildDiagnosticProbes(&gpu_telemetry_)));
+  out.emplace("probes", flutter::EncodableValue(
+                            BuildDiagnosticProbes(&gpu_telemetry_,
+                                                  ClipboardWatchRunning())));
 
   return flutter::EncodableValue(std::move(out));
 }
