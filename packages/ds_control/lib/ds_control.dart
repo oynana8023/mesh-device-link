@@ -20,6 +20,8 @@ export 'adpcm_frame_codec.dart';
 export 'audio_gate_tuner.dart';
 export 'video_quality_governor.dart';
 export 'jitter_buffer.dart';
+export 'file_chunk_codec.dart';
+export 'file_transfer_engine.dart';
 export 'adaptive_quality.dart';
 export 'aes_gcm_cipher.dart';
 export 'e2ee_key_exchange.dart';

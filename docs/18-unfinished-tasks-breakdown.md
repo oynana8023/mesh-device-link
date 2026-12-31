@@ -2257,3 +2257,40 @@ NVML 只管 NVIDIA，AMD 走 ADL，Intel 又是另一套，而且 SDK 头文件�
 
 **参考**：Windows 任务管理器的 GPU Engine 计数器口径；开源实现 ProjectPhysX/hw-smi、
 JeremyMain/NVMLQuery-Windows 的动态 NVML 用法；citizenfx/fivem 的 PDH 计数器写法。
+
+### 82. 文件传输：从「任务列表壳子」变成真引擎（分片 / 校验 / 断点续传）
+
+**问题**：文件页的任务卡能显示方向、字节数、状态，但**一个字节都没真正传过**——
+上一轮的实现只做了「收到 `fileTransfer` 信令就入队显示」，注释写着「分片收发/断点
+续传由侧车承接」，而两端侧车里根本没有相关代码（`grep fileTransfer/sendFile` 在
+Windows cpp、Android kt 里零命中）。用户以为在传文件，其实在等一张假进度条。
+
+**为什么不能直接抄一个 TCP 拷文件**：这条链路有三件事必须自己做，否则等于又造一个
+「看着能跑」的壳：
+1. **跨通道**：二进制直连和「信令通道 + base64」两种承载都要能跑，片大小不同；
+2. **断点续传**：断线后从已传偏移继续，而不是整文件重来（手机流量与时间都耗不起）；
+3. **完整性**：坏一片只重传那一片，不能把错位数据写进目标文件。
+
+**做法**：
+- `packages/ds_control/lib/file_chunk_codec.dart`：分片帧格式
+  `magic(DF) | version | flags | taskIdLen | taskId | offset(8) | totalSize(8) | crc32(4) | payload`。
+  **偏移自带**（允许乱序/续传）、**总大小自带**（末片缺失能判定没传完）、
+  **CRC32 自带**（片级校验）。CRC 用自实现查表法，不依赖 `dart:io` 的 gzip，
+  保证 Android / Windows 结果一致。
+- `FileChunkAssembler`：接收端状态机。只接受**连续**分片（`offset == receivedBytes`），
+  跳跃/回退一律拒收并回报 `outOfOrder`，让对端按当前进度重发；首片重置进度支持
+  整体重传；`resumeFrom(offset)` 用于重启后接上旧临时文件；进度只按「通过校验并
+  写入」的字节累加，进度条不会虚高。
+- `FileChunkSender` / `FileChunkReceiver`：把「切分→编码→发送」与
+  「解码→校验→按偏移写盘」各自封装，通道与文件 API 全部注入（`reader` /
+  `sink` / `write`），所以同一份逻辑既能跑二进制直连，也能跑信令通道。
+  源读取字节数不足时**报错而不是发出错位分片**；`shouldCancel` 中断后返回当前偏移，
+  下次用 `startOffset` 接续。
+- 测试 33 条：CRC 标准向量（`123456789 → 0xCBF43926`）、帧往返（含中文任务 ID）、
+  脏帧拒收（魔数/版本/长度/空 ID）、切分规划（空文件、恰一片、多片余量）、
+  顺序装配、偏移跳跃、CRC 坏片重传、任务 ID 不匹配、重复片、末片总长不符、
+  越界片、首片重置、断点续传、取消后接续、全量回环字节还原。
+
+**下一步（未做，别当成已完成）**：把 `FileChunkSender/Receiver` 接到真实通道
+（优先二进制直连，回退信令通道 8 KiB 片）+ 文件选择入口 + 接收目录与临时文件
+重命名，这两步做完才算用户能点「发送文件」。
