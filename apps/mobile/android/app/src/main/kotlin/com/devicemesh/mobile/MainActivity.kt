@@ -30,6 +30,7 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Looper
+import android.os.PowerManager
 import android.media.MediaMetadata
 import android.media.RingtoneManager
 import android.media.session.MediaController
@@ -122,6 +123,11 @@ class MainActivity : FlutterActivity() {
 
   /// 等待授权期间暂存的采集规格；授权通过后按此规格建轨道。
   private var pendingSystemAudioSpec: AudioSpecConfig = AudioSpecConfig(44100, 1, 16)
+
+  /// 后台音频保活的唤醒锁 / Wi-Fi 锁：熄屏后 CPU 与无线收发不被挂起，
+  /// 对端声音才能持续播下去。只在有喇叭会话时持有，会话结束即释放。
+  private var audioWakeLock: PowerManager.WakeLock? = null
+  private var audioWifiLock: WifiManager.WifiLock? = null
 
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
@@ -268,6 +274,13 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 后台音频保活：有活跃喇叭会话时挂前台服务 + 唤醒锁，让声音在
+        // 后台 / 熄屏后继续走；会话结束立即释放，不留常驻耗电。
+        "setBackgroundAudio" -> {
+          setBackgroundAudio(call.argument<Boolean>("enabled") ?: false)
+          result.success(true)
+        }
+
         // 扬声器回放：对端推来的 PCM 块写入 AudioTrack 外放；停止时释放
         "playAudioFrame" -> {
           playAudioFrame(
@@ -398,14 +411,12 @@ class MainActivity : FlutterActivity() {
 
   override fun onPause() {
     releaseMulticastLock()
+    // 麦克风 / 摄像头 / 副屏采集涉隐私，退到后台即收尾；
+    // 喇叭回放与系统声采集属于「当音响」场景，交给后台音频前台服务 +
+    // 唤醒锁继续跑（由 setBackgroundAudio 拉起 / 释放），不在这里掐断。
     stopMicCapture()
-    stopSpeakerPlayback()
     stopCameraCapture()
     stopScreenCapture()
-    // 系统声采集随界面退到后台一起收尾：码流全靠 Dart 侧编码上行，
-    // 界面不可见后 Dart 不再出帧，留着采集只会白占麦克风/录屏指示。
-    // 后台常驻播采需前台服务 + 原生直连码流，列为待落地项。
-    stopSystemAudioCapture()
     super.onPause()
   }
 
@@ -416,6 +427,7 @@ class MainActivity : FlutterActivity() {
     stopCameraCapture()
     stopScreenCapture()
     stopSystemAudioCapture()
+    setBackgroundAudio(false)
     super.onDestroy()
   }
 
@@ -1227,6 +1239,49 @@ class MainActivity : FlutterActivity() {
       }
     }
     MediaProjectionService.stop(this)
+  }
+
+  /// 后台音频保活开关：开则挂 mediaPlayback 前台服务并持有唤醒锁 / Wi-Fi 锁，
+  /// 关则全部释放。重复调用安全（幂等），不重复获取锁。
+  private fun setBackgroundAudio(enabled: Boolean) {
+    if (enabled) {
+      AudioPlaybackService.start(this)
+      acquireAudioLocks()
+    } else {
+      releaseAudioLocks()
+      AudioPlaybackService.stop(this)
+    }
+  }
+
+  /// 获取部分唤醒锁与高性能 Wi-Fi 锁：熄屏后 CPU 不睡、无线不被省电策略挂起。
+  /// 唤醒锁带 6 小时上限兜底，避免异常退出后永久耗电。
+  private fun acquireAudioLocks() {
+    if (audioWakeLock == null) {
+      val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      audioWakeLock = power
+        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "devicemesh:audio")
+        ?.apply {
+          setReferenceCounted(false)
+          acquire(6 * 60 * 60 * 1000L)
+        }
+    }
+    if (audioWifiLock == null) {
+      val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+      audioWifiLock = wifi
+        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "devicemesh:audio")
+        ?.apply {
+          setReferenceCounted(false)
+          acquire()
+        }
+    }
+  }
+
+  /// 释放唤醒锁与 Wi-Fi 锁；未持有时安全跳过。
+  private fun releaseAudioLocks() {
+    audioWakeLock?.let { if (it.isHeld) it.release() }
+    audioWakeLock = null
+    audioWifiLock?.let { if (it.isHeld) it.release() }
+    audioWifiLock = null
   }
 
   /// 惰性创建扬声器 AudioTrack：按协商规格（缺省 44.1kHz 单声道 16-bit）配置。

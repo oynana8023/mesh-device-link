@@ -2758,6 +2758,49 @@ void main() {
     repo.dispose();
   });
 
+  test('喇叭会话激活时拉起后台音频保活，停止后释放且不重复下发', () async {
+    // 把手机当电脑音响时屏幕会熄、App 会退后台：仓库必须在喇叭会话活跃期间
+    // 让原生挂前台服务 + 唤醒锁，会话结束后立刻释放，且状态未翻转不重复调用。
+    const channelName = 'devicemesh/bridge-bg-audio';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final enabled = <bool>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      if (call.method == 'setBackgroundAudio') {
+        final args = call.arguments as Map<Object?, Object?>;
+        enabled.add(args['enabled'] == true);
+        return const StandardMethodCodec().encodeSuccessEnvelope(true);
+      }
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    expect(enabled, [true]);
+
+    // 幂等：状态已经是“开”，再次对齐不应重复下发。
+    repo.syncBackgroundAudio();
+    expect(enabled, [true]);
+
+    await repo.stopPeripheral(peerId: 'p1', role: PeripheralRole.speaker);
+    expect(enabled, [true, false]);
+    repo.dispose();
+  });
+
   test('通道先挂载时，发起 sink 会话激活后重挂回放桥接', () async {
     const channelName = 'devicemesh/bridge-order';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());

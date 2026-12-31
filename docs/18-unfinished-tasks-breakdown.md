@@ -1443,3 +1443,21 @@
 **验证基线**：C++ 由 build-desktop 流水线兜底编译；Dart 侧协议 / UI 无需改动（`display.brightness` 键沿用）。
 
 **边界**：DDC/CI 需要显示器菜单里打开 DDC/CI 且线材支持（HDMI/DP 一般可以，部分转接器不行）；笔记本内置屏走 WMI 那条，不受影响；亮度写与读可能因显示器固件延迟而不完全同步，属硬件特性。
+
+### 48. 后台音频保活（前台服务 + 唤醒锁 + 生命周期口径修正）
+
+**背景**：45/46 段让系统声采集真的能跑，但「手机当电脑音响」还有一个致命断点：`onPause` 里原本把 `stopSpeakerPlayback()` 和系统声采集一起掐掉，用户一锁屏、一切到别的 App，声音立刻没了。而这两个场景本来就要求手机放在一边当音箱，界面必然退到后台。
+
+**本轮落地**：
+- 新增 `AudioPlaybackService.kt`（前台服务，`foregroundServiceType="mediaPlayback"`，通知通道 `devicemesh_audio_playback`），Manifest 补 `<service>` 与 `FOREGROUND_SERVICE_MEDIA_PLAYBACK` 权限。
+- Android 分发表补 `setBackgroundAudio`：点亮时拉起 `mediaPlayback` 前台服务 + `PARTIAL_WAKE_LOCK`（6 小时上限兜底）+ `WIFI_MODE_FULL_HIGH_PERF` Wi-Fi 锁；关闭时全部释放并停服务。幂等，重复开不重复取锁。
+- 生命周期口径修正：`onPause` 只停麦克风 / 摄像头 / 副屏（隐私类），喇叭回放与系统声采集交给后台保活继续跑；`onDestroy` 统一收尾并 `setBackgroundAudio(false)`。
+- Dart 仓库新增 `syncBackgroundAudio()`（`@visibleForTesting`）：存在活跃喇叭会话（source 或 sink）→ `setBackgroundAudio(true)`，无 → `false`；状态未翻转不跨平台调用。挂在 `_notify()` 上，任何会话状态变化都会自动对齐，无需每个入口手写调用。
+- 补 ds_app 单测：喇叭 sink 会话激活后 `enabled=true`；重复 `syncBackgroundAudio()` 不重复下发；`stopPeripheral` 后补一次 `enabled=false`。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_app 270 全绿；relay 42 pass；Kotlin 由 build-android 兜底编译。
+
+**边界 / 待真机**：
+- 保活只是「不被系统挂起」的必要条件，不是充分条件：不同厂商 ROM 的省电策略仍可能杀进程（小米/华为/OPPO 需在电池设置里允许后台活动）。真机若出现「锁屏半分钟断」，先查 ROM 电池白名单，再查 Dart 出帧线程是否被冻结。
+- Windows 端本就没有随窗口收起的收尾逻辑（C++ 采集 / 回放独立于窗口状态），最小化后仍在跑；本轮不涉及。
+- 编码仍为 pcm16 裸流，后台长时间跑会持续占带宽与电量，Opus/AAC 与静音帧抑制仍在待办。

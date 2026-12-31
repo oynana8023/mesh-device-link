@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
@@ -295,8 +295,38 @@ class MeshRepository extends ChangeNotifier {
   void Function()? _restoreGlobalHandlers;
 
   /// 通知监听者；已释放后不再回调，避免对已 dispose 的 ChangeNotifier 触发通知。
+  ///
+  /// 每次状态变化顺手对齐一次原生后台音频保活：喇叭会话一活跃就要挂前台服务 +
+  /// 唤醒锁，会话结束立刻释放（见 [syncBackgroundAudio]）。
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    syncBackgroundAudio();
+    notifyListeners();
+  }
+
+  /// 后台音频保活当前是否已拉起；只有翻转时才下发原生调用。
+  bool _backgroundAudioOn = false;
+
+  /// 对齐原生后台音频保活：存在活跃喇叭会话时开，否则关。
+  ///
+  /// 场景：把手机当电脑音响时，用户不会盯着界面——屏幕会熄、App 会退到后台。
+  /// 这条开关让原生挂 `mediaPlayback` 前台服务并持有唤醒锁 / Wi-Fi 锁，
+  /// 声音才能继续走；没有活跃喇叭会话就立刻释放，不留常驻耗电。
+  /// 幂等：状态未翻转不跨平台调用。
+  @visibleForTesting
+  void syncBackgroundAudio() {
+    if (_disposed) return;
+    final wanted = _peripheralControllers.values.any(
+      (controller) =>
+          controller.isActive &&
+          controller.session.role == PeripheralRole.speaker,
+    );
+    if (wanted == _backgroundAudioOn) return;
+    _backgroundAudioOn = wanted;
+    _platformBridge
+        ?.invokeMethod<Object?>('setBackgroundAudio', <String, dynamic>{
+      'enabled': wanted,
+    }).catchError((_) => null);
   }
 
   /// 周期任务防重入：上一轮未返回时跳过本轮，避免长轮询 / 采集并发堆积。
