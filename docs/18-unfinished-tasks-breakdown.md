@@ -1693,3 +1693,30 @@ Duplication）、摄像头（Camera2 / Media Foundation）、副屏渲染与触�
 **边界**：只采 `EnumOutputs(0)` 主输出（多屏 / 指定屏未做）；不做桌面帧差量编码，
 MJPEG 码率仍高；不做鼠标指针叠加（`DXGI_OUTDUPL_FRAME_INFO` 有指针形状数据，未用）；
 不做触摸回传；H.264 仍未接入。
+
+### 60. 电脑摄像头也能推：Media Foundation SourceReader + 共用 WIC JPEG
+
+**缺口**：C-01 只在 Android 落地。Windows 侧 `startCameraCapture` 原本直接回
+`unsupported`，于是「电脑摄像头 → 手机看」这条路根本不存在。
+
+**落地**：
+- 新增 `camera_capture.h/.cpp`：`mesh_camera::StartCameraCapture / StopCameraCapture /
+  Running / FrameCount / ErrorCount / LastError / DeviceName`。管线是
+  `MFStartup` → `MFCreateAttributes` + `MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP` →
+  `MFEnumDeviceSources` 选第 N 路（越界回 0）→ 读 `MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME`
+  → `MFCreateSourceReaderFromMediaSource`（带 `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING`，
+  让 YUV 摄像头也能出 RGB）→ `SetCurrentMediaType` 优先 `ARGB32`（自上而下 BGRA，
+  正好对上 WIC `32bppBGRA`），失败退 `RGB32`（自下而上，回读时翻行）→ 循环
+  `ReadSample` → `ConvertToContiguousBuffer` → `Lock` 逐行拷进紧凑 BGRA → WIC JPEG 60。
+- 启动同步握手（`promise` + 8 秒超时；枚举/打开慢的机型留了余量），失败把真实原因
+  （被别的程序占用、无设备、HRESULT）带回 Dart，绝不假启动。
+- 编码器抽出 `jpeg_encoder.h`（`mesh_capture::JpegWriter`），桌面复制与摄像头共用同一份，
+  质量走编码器属性包 `ImageQuality`（`IWICBitmapFrameEncode` 上并没有 `SetQuality`）。
+- 诊断表新增 `video.camera`：运行中 / 设备名 / 已上行帧数 / 失败次数 / 最近失败原因。
+- 通用 `startVideoCapture` 语义未定（摄像头有独立方法），保持 `unsupported` 并说明该走哪个。
+
+**测试**：`DS_Protocol` 一致性测试不变（这是方法通道名，不进命令目录）；C++ 编译由
+CI `build-desktop` 兜底。
+
+**边界**：只做「选第 N 路摄像头」与固定输出类型，不做运行中切换 / 分辨率协商 /
+采集参数（曝光、对焦）控制；不做摄像头音频；多摄枚举顺序依赖系统，未做按名匹配。

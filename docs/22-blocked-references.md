@@ -68,6 +68,8 @@
 3. 构建 `CaptureSession`，把 `ImageReader.Surface` 加入目标，`setRepeatingRequest` 启动预览帧循环。
 4. 帧数据经编码格式转换后交编码器上行（当前：相机/屏幕都由 HAL 直出 JPEG，免掉软件 YUV→JPEG）。
 
+**Windows 侧（已落地，60 段）**：`camera_capture.cpp` 走 MF SourceReader（`MFCreateSourceReaderFromMediaSource` + `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING`），输出 ARGB32 优先、RGB32 退底并翻行，复用 `jpeg_encoder.h` 压 JPEG。
+
 **当前落地状态**：第 1–3 步已接通并升级为 JPEG 直出（`HandlerThread` + `ImageReader(长边≤960, ImageFormat.JPEG)` + `openCamera` + `CaptureSession` + 重复请求 + `JPEG_QUALITY=60`，帧经 `onVideoFrame` 上行 MJPEG，节流 10fps；断开 / 出错 / 配置失败逆序回滚并回执 `unsupported`），本地 `compileDebugKotlin` 通过。真机画面、YUV 三平面 `rowStride`/`pixelStride` 布局、前后摄切换、分辨率 / 帧率协商、H.264 / H.265 编码待验收（编码归属 M-D / D-01）。
 
 **生命周期与释放顺序**（停止 / 解绑 / 销毁时逆序）：

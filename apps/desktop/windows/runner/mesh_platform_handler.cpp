@@ -1,5 +1,6 @@
 #include "mesh_platform_handler.h"
 
+#include "camera_capture.h"
 #include "desktop_capture.h"
 
 #include <windows.h>
@@ -1277,6 +1278,21 @@ flutter::EncodableList BuildDiagnosticProbes() {
                 : "本次未回放对端音频"));
   }
 
+  // 摄像头采集（Media Foundation SourceReader + WIC JPEG）运行状态。
+  {
+    const bool running = mesh_camera::CameraCaptureRunning();
+    const std::string name = mesh_camera::CameraCaptureDeviceName();
+    probes.push_back(ProbeEntry(
+        "video.camera", "MediaFoundation", "IMFSourceReader",
+        running ? "ok" : "empty",
+        flutter::EncodableValue(name.empty() ? std::string(running ? "运行中" : "未启动")
+                                             : name),
+        running ? ("已上行 " + std::to_string(mesh_camera::CameraCaptureFrameCount()) +
+                   " 帧 / 失败 " +
+                   std::to_string(mesh_camera::CameraCaptureErrorCount()) + " 次")
+                : mesh_camera::CameraCaptureLastError()));
+  }
+
   // 桌面采集（Desktop Duplication + WIC JPEG）运行状态：看投屏到底是
   // 「没启动」还是「启动了但取不到帧」。
   {
@@ -2102,24 +2118,88 @@ void MeshPlatformHandler::HandleMethodCall(
     });
     return;
   }
-  if (method == "startVideoCapture" || method == "stopVideoCapture" ||
-      method == "startCameraCapture" || method == "stopCameraCapture") {
-    // 电脑侧摄像头 / 桌面画面采集未落地前启动回 unsupported，停止无资源可释放
-    // 即成功。不伪造可运行采集。
-    // TODO(真机): 摄像头走 Media Foundation——MFStartup → MFEnumDeviceSources
-    // 取采集源 → IMFMediaSession 建拓扑（sample grabber 或渲染器）→ 异步回调
-    // 取 IMFSample/IMFMediaBuffer 拷像素；停止 Shutdown 释放。桌面捕获见
-    // startScreenCapture 分支的 Desktop Duplication 流程。
-    const bool starting = method == "startVideoCapture" || method == "startCameraCapture";
-    if (starting) {
+  if (method == "startVideoCapture" || method == "stopVideoCapture") {
+    // 「通用视频采集」没有对端约定的语义（摄像头有独立方法），保持 unsupported。
+    if (method == "startVideoCapture") {
       result->Success(flutter::EncodableMap{
           {"success", false},
           {"errorCode", "unsupported"},
-          {"message", "Windows 视频采集尚未接入（摄像头 / 桌面捕获待落地）"},
+          {"message", "通用视频采集未接入；摄像头请走 startCameraCapture"},
       });
     } else {
       result->Success(flutter::EncodableMap{{"success", true}});
     }
+    return;
+  }
+  if (method == "startCameraCapture" || method == "stopCameraCapture") {
+    // 摄像头 → Media Foundation SourceReader → WIC JPEG → `onVideoFrame`。
+    if (method == "startCameraCapture") {
+      mesh_camera::CameraCaptureOptions options;
+      if (const auto* top = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        auto spec_it = top->find(flutter::EncodableValue("spec"));
+        if (spec_it != top->end()) {
+          if (const auto* spec =
+                  std::get_if<flutter::EncodableMap>(&spec_it->second)) {
+            auto int_of = [&](const char* key) -> int {
+              auto it = spec->find(flutter::EncodableValue(key));
+              if (it == spec->end()) return 0;
+              if (const auto* i32 = std::get_if<int32_t>(&it->second)) {
+                return static_cast<int>(*i32);
+              }
+              if (const auto* i64 = std::get_if<int64_t>(&it->second)) {
+                return static_cast<int>(*i64);
+              }
+              if (const auto* d = std::get_if<double>(&it->second)) {
+                return static_cast<int>(*d);
+              }
+              return 0;
+            };
+            const int spec_long = int_of("width") > int_of("height")
+                                      ? int_of("width")
+                                      : int_of("height");
+            if (spec_long > 0) {
+              options.max_long_side = spec_long;
+            }
+            const int fps = int_of("fps");
+            if (fps > 0) {
+              int interval = 1000 / fps;
+              if (interval < 66) interval = 66;
+              if (interval > 1000) interval = 1000;
+              options.min_interval_ms = interval;
+            }
+          }
+        }
+      }
+
+      auto channel = channel_.get();
+      std::string error;
+      const bool started = mesh_camera::StartCameraCapture(
+          options,
+          [channel](std::vector<uint8_t> jpeg) {
+            if (channel == nullptr || jpeg.empty()) return;
+            channel->InvokeMethod(
+                "onVideoFrame",
+                std::make_unique<flutter::EncodableValue>(std::move(jpeg)));
+          },
+          &error);
+      if (!started) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "unsupported"},
+            {"message", error.empty() ? std::string("摄像头采集启动失败") : error},
+        });
+        return;
+      }
+      const std::string name = mesh_camera::CameraCaptureDeviceName();
+      result->Success(flutter::EncodableMap{
+          {"success", true},
+          {"message", name.empty() ? std::string("摄像头采集已启动")
+                                   : ("摄像头采集已启动：" + name)},
+      });
+      return;
+    }
+    mesh_camera::StopCameraCapture();
+    result->Success(flutter::EncodableMap{{"success", true}});
     return;
   }
   if (method == "startScreenCapture" || method == "stopScreenCapture") {
