@@ -15,7 +15,9 @@ import 'android_sensor_collector.dart';
 /// 时仅走局域网发现与本机真实状态，不回填演示数据。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final settingsStore = const SettingsStore();
+  // 敏感标识（设备 ID / 中继令牌）走原生加密后端：Windows DPAPI、Android Keystore；
+  // 原生不可用时自动回退明文，不丢值。
+  final settingsStore = SettingsStore(secretStore: PlatformSecretStore());
   final settings = await settingsStore.load();
   final deviceId = await settingsStore.loadDeviceId();
 

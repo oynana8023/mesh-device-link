@@ -14,7 +14,9 @@ import 'desktop_sensor_collector.dart';
 /// 设置页配置中继 / 信令服务地址。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final settingsStore = const SettingsStore();
+  // 敏感标识（设备 ID / 中继令牌）走原生加密后端：Windows DPAPI、Android Keystore；
+  // 原生不可用时自动回退明文，不丢值。
+  final settingsStore = SettingsStore(secretStore: PlatformSecretStore());
   final settings = await settingsStore.load();
   final deviceId = await settingsStore.loadDeviceId();
 

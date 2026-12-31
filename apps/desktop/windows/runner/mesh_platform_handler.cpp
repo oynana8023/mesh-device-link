@@ -4,6 +4,8 @@
 #include "desktop_capture.h"
 
 #include <windows.h>
+#include <dpapi.h>
+#include <winbase.h>
 #include <tlhelp32.h>
 #include <iphlpapi.h>
 #include <mmdeviceapi.h>
@@ -476,6 +478,77 @@ bool MapMouseButton(const std::string& button, DWORD& down, DWORD& up) {
     return true;
   }
   return false;
+}
+
+// ---- DPAPI：把敏感字符串加密成 Base64（当前用户作用域） ----
+
+bool DpapiCrypt(const std::string& input, bool protect, std::string* out,
+                std::string* error) {
+  DATA_BLOB in_blob = {};
+  in_blob.pbData = reinterpret_cast<BYTE*>(
+      const_cast<char*>(input.data()));
+  in_blob.cbData = static_cast<DWORD>(input.size());
+  DATA_BLOB out_blob = {};
+  const DWORD flags = CRYPTPROTECT_UI_FORBIDDEN;
+  const BOOL ok = protect
+                      ? CryptProtectData(&in_blob, L"DeviceMesh secret", nullptr,
+                                         nullptr, nullptr, flags, &out_blob)
+                      : CryptUnprotectData(&in_blob, nullptr, nullptr, nullptr,
+                                           nullptr, flags, &out_blob);
+  if (!ok) {
+    *error = protect ? "DPAPI 加密失败" : "DPAPI 解密失败（可能换了用户或机器）";
+    return false;
+  }
+  // 二进制 → Base64（无换行）
+  DWORD chars = 0;
+  if (!CryptBinaryToStringA(out_blob.pbData, out_blob.cbData,
+                            CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr,
+                            &chars)) {
+    LocalFree(out_blob.pbData);
+    *error = "Base64 编码失败";
+    return false;
+  }
+  std::string encoded(chars, '\0');
+  if (!CryptBinaryToStringA(out_blob.pbData, out_blob.cbData,
+                            CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF,
+                            encoded.data(), &chars)) {
+    LocalFree(out_blob.pbData);
+    *error = "Base64 编码失败";
+    return false;
+  }
+  LocalFree(out_blob.pbData);
+  encoded.resize(chars);
+  while (!encoded.empty() &&
+         (encoded.back() == '\n' || encoded.back() == '\r' ||
+          encoded.back() == '\0')) {
+    encoded.pop_back();
+  }
+  *out = encoded;
+  return true;
+}
+
+bool DpapiProtect(const std::string& plain, std::string* out,
+                  std::string* error) {
+  return DpapiCrypt(plain, /*protect=*/true, out, error);
+}
+
+bool DpapiUnprotect(const std::string& encoded, std::string* out,
+                    std::string* error) {
+  // Base64 → 二进制，再交给 DPAPI 解密。
+  DWORD bytes = 0;
+  if (!CryptStringToBinaryA(encoded.c_str(), 0, CRYPT_STRING_BASE64, nullptr,
+                            &bytes, nullptr, nullptr)) {
+    *error = "Base64 解码失败";
+    return false;
+  }
+  std::vector<BYTE> buffer(bytes);
+  if (!CryptStringToBinaryA(encoded.c_str(), 0, CRYPT_STRING_BASE64,
+                            buffer.data(), &bytes, nullptr, nullptr)) {
+    *error = "Base64 解码失败";
+    return false;
+  }
+  std::string binary(reinterpret_cast<char*>(buffer.data()), bytes);
+  return DpapiCrypt(binary, /*protect=*/false, out, error);
 }
 
 void InjectMouseEvent(DWORD flags, DWORD mouseData) {
@@ -1222,6 +1295,24 @@ flutter::EncodableList BuildDiagnosticProbes() {
   GetSystemInfo(&sys_info);
   probes.push_back(ProbeEntry("system.arch", "GetSystemInfo", "wProcessorArchitecture",
       "ok", static_cast<int64_t>(sys_info.wProcessorArchitecture), ""));
+
+  // DPAPI 自检：加密一个探针串，能过就说明原生加密后端可用（设置里的
+  // 中继令牌、设备 ID 就走这条路落盘）。
+  {
+    std::string sealed;
+    std::string plain;
+    std::string error;
+    if (DpapiProtect("devicemesh-probe", &sealed, &error) &&
+        DpapiUnprotect(sealed, &plain, &error) &&
+        plain == "devicemesh-probe") {
+      probes.push_back(ProbeEntry("secret.dpapi", "CryptProtectData",
+          "当前用户作用域", "ok", "roundtrip", ""));
+    } else {
+      probes.push_back(ProbeEntry("secret.dpapi", "CryptProtectData",
+          "当前用户作用域", "error", 0,
+          error.empty() ? "往返校验失败" : error));
+    }
+  }
 
   auto mem = MemoryStatus();
   if (mem.count("memory.total")) {
@@ -2152,6 +2243,42 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(flutter::EncodableMap{{"success", true}});
     return;
   }
+  // 敏感值加密：走 Windows DPAPI（当前用户账户派生密钥），应用自己不保管密钥。
+  // 失败一律回 success:false + 空串，Dart 侧据此回退明文，不丢值。
+  if (method == "protectSecret" || method == "unprotectSecret") {
+    std::string value;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("value"));
+      if (it != args->end()) {
+        if (const auto* str = std::get_if<std::string>(&it->second)) {
+          value = *str;
+        }
+      }
+    }
+    if (value.empty()) {
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "invalid-arg"},
+          {"message", "缺少 value"},
+          {"value", std::string()},
+      });
+      return;
+    }
+    std::string out;
+    std::string error;
+    const bool protect = method == "protectSecret";
+    const bool ok = protect ? DpapiProtect(value, &out, &error)
+                            : DpapiUnprotect(value, &out, &error);
+    result->Success(flutter::EncodableMap{
+        {"success", ok},
+        {"errorCode", ok ? "" : "failed"},
+        {"message", ok ? (protect ? std::string("已加密") : std::string("已解密"))
+                       : error},
+        {"value", ok ? out : std::string()},
+    });
+    return;
+  }
+
   if (method == "stopVideoRender") {
     // 视频 sink 的帧在 Dart 侧直接 Image.memory 解码显示，原生没有渲染资源可释放；
     // 这条方法是「停止」轨道的对称收尾，如实回答「已停止」而不是 unsupported。

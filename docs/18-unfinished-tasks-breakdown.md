@@ -1999,3 +1999,31 @@ mobile 4 全绿；`flutter analyze` 0 issue。Kotlin 编译由 CI `build-android
 
 **边界**：调节粒度是 60ms 一档，切换瞬间会短暂改变延迟；只在 sink 播放侧调，上行采集
 不受影响。
+
+### 73. 敏感值原生加密存储：Windows DPAPI + Android Keystore
+
+**问题**：设备 ID、中继令牌一直以明文躺在 `SharedPreferences` 里，Dart 侧的
+`EncryptedSecretStore` 只是包装，密钥本身仍得存在某处——等于把明文挪了个位置。
+应用自己保管密钥在端上不存在安全的存法。
+
+**做法**：把「加密」这件事交给平台，应用不碰密钥。
+- Windows：`protectSecret` / `unprotectSecret` 两个方法通道走 **DPAPI**
+  （`CryptProtectData` / `CryptUnprotectData`，`CRYPTPROTECT_UI_FORBIDDEN`），
+  密钥由当前用户账户派生；密文用 `CryptBinaryToStringA` 转 Base64 无换行再交回 Dart。
+- Android：**AndroidKeyStore** 里生成 AES-256-GCM 对称密钥
+  （`KeyGenParameterSpec` + `setBlockModes(GCM)` + `ENCRYPTION_PADDING_NONE`，
+  密钥在 TEE / StrongBox，不导出），密文按 `base64(iv[12] || cipherText || tag)` 回传。
+  低于 API 23 没有 Keystore 对称密钥，如实回失败。
+- Dart：新增 `PlatformSecretStore`。加密成功的值带 `encv1:` 前缀落盘；原生不可用、
+  加密失败、解密失败一律**回退明文或当作没有**，绝不因为「加密失败」把用户令牌弄丢；
+  旧版本写下的无前缀明文照旧读得出来，完成无痛迁移。
+- 两端 `main.dart` 从 `const SettingsStore()` 换成
+  `SettingsStore(secretStore: PlatformSecretStore())`，上层模型零改动。
+- 诊断暗门新增 `secret.dpapi` 自检项：加密一个探针串再解回来，往返成功记 `ok`，
+  否则记 `error` + 原因，用户回传日志即可确认加密后端是否真的可用。
+
+**测试**：`ds_app` 新增 3 条（加密可用时落盘带前缀、解密后读回明文；原生失败回退
+明文且旧明文仍可读；解密失败返回 null 不抛异常）。
+
+**边界**：DPAPI 是「当前用户 + 当前机器」作用域，换用户或重装系统后旧密文解不开，
+此时按「没有值」处理（重新配对即可），不做假成功；Keystore 密钥随卸载清除，同理。

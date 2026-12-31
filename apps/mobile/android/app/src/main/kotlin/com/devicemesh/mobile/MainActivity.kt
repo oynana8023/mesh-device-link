@@ -374,6 +374,33 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
+        // 敏感值加密：Android Keystore 里的 AES-256-GCM（密钥在 TEE / StrongBox，
+        // 应用不保管密钥）。低于 API 23 没有 Keystore 对称密钥，如实回失败，
+        // Dart 侧会回退明文而不丢值。
+        "protectSecret" -> {
+          val value = call.argument<String>("value")
+          val sealed = if (value.isNullOrEmpty()) null else protectSecret(value)
+          result.success(
+            mapOf(
+              "success" to (sealed != null),
+              "value" to (sealed ?: ""),
+              "message" to if (sealed != null) "已加密" else "Keystore 加密不可用",
+            )
+          )
+        }
+
+        "unprotectSecret" -> {
+          val value = call.argument<String>("value")
+          val plain = if (value.isNullOrEmpty()) null else unprotectSecret(value)
+          result.success(
+            mapOf(
+              "success" to (plain != null),
+              "value" to (plain ?: ""),
+              "message" to if (plain != null) "已解密" else "Keystore 解密失败",
+            )
+          )
+        }
+
         // 手势控制（无障碍）：查询是否已开启 + 直接跳到系统无障碍设置页。
         // 无障碍服务不能静默授权，只能由用户自己在系统设置里打开。
         "gestureControlReady" -> result.success(MeshAccessibilityService.isReady())
@@ -1971,6 +1998,70 @@ class MainActivity : FlutterActivity() {
         ok("媒体键已发送")
       }
       else -> unsupported("命令 $command 暂未在 Android 落地")
+    }
+  }
+
+  /// Keystore 里的对称密钥别名（首次加密时生成，之后复用）。
+  private val secretKeyAlias = "devicemesh_secret_v1"
+
+  /// 取（或首次生成）Keystore AES-256-GCM 密钥；API < 23 返回 null。
+  private fun secretKey(): java.security.Key? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+    keyStore.load(null)
+    (keyStore.getEntry(secretKeyAlias, null) as? java.security.KeyStore.SecretKeyEntry)
+      ?.let { return it.secretKey }
+    val generator = javax.crypto.KeyGenerator.getInstance(
+      android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+      "AndroidKeyStore",
+    )
+    val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+      secretKeyAlias,
+      android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+        android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+    )
+      .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(
+        android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE,
+      )
+      .setKeySize(256)
+      .build()
+    generator.init(spec)
+    return generator.generateKey()
+  }
+
+  /// 加密成 `base64(iv || cipherText)`；任何异常返回 null（调用方回退明文）。
+  private fun protectSecret(plain: String): String? {
+    return try {
+      val key = secretKey() ?: return null
+      val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+      val iv = cipher.iv
+      val sealed = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+      android.util.Base64.encodeToString(iv + sealed, android.util.Base64.NO_WRAP)
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  /// 解密 `base64(iv || cipherText)`；格式非法 / 密钥丢失返回 null。
+  private fun unprotectSecret(encoded: String): String? {
+    return try {
+      val key = secretKey() ?: return null
+      val raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+      // GCM 的 IV 固定 12 字节，其余是密文 + 16 字节 tag。
+      if (raw.size <= 12) return null
+      val iv = raw.copyOfRange(0, 12)
+      val sealed = raw.copyOfRange(12, raw.size)
+      val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(
+        javax.crypto.Cipher.DECRYPT_MODE,
+        key,
+        javax.crypto.spec.GCMParameterSpec(128, iv),
+      )
+      String(cipher.doFinal(sealed), Charsets.UTF_8)
+    } catch (e: Exception) {
+      null
     }
   }
 

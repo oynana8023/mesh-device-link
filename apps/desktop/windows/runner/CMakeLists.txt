@@ -41,8 +41,9 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # dxva2.lib: DDC/CI 外接屏亮度（VESA MCCS）；advapi32.lib: 注册表自启动项读写；
 # iphlpapi.lib: IP Helper 网络接口字节计数（上下行速率）；user32.lib: 活动显示器枚举与分辨率；
 # d3d11/dxgi: 桌面复制（Desktop Duplication）采集；windowscodecs: WIC JPEG 编码；
-# mfplat/mfreadwrite/mfuuid + mf: Media Foundation 摄像头采集（SourceReader / MFEnumDeviceSources）。
-target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib")
+# mfplat/mfreadwrite/mfuuid + mf: Media Foundation 摄像头采集（SourceReader / MFEnumDeviceSources）；
+# crypt32.lib: DPAPI（CryptProtectData / CryptUnprotectData）加密落盘中继令牌。
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "wbemuuid.lib" "ole32.lib" "oleaut32.lib" "dxva2.lib" "advapi32.lib" "iphlpapi.lib" "user32.lib" "d3d11.lib" "dxgi.lib" "windowscodecs.lib" "mfplat.lib" "mf.lib" "mfreadwrite.lib" "mfuuid.lib" "crypt32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

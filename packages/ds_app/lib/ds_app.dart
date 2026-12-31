@@ -17,6 +17,7 @@ export 'pages/quick_action_dialog.dart';
 export 'mesh_repository.dart';
 export 'diagnostics/diagnostic_collector.dart';
 export 'error_reporting.dart';
+export 'platform_secret_store.dart';
 export 'secret_store.dart';
 export 'settings_store.dart';
 export 'touchpad_screen.dart';
