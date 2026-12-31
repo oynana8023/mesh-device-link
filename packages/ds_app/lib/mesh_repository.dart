@@ -70,6 +70,7 @@ class MeshRepository extends ChangeNotifier {
     PairingGuard? pairingGuard,
     ErrorReporter? errorReporter,
     Future<ServerSocket> Function(int port)? mediaServerBinder,
+    Future<ServerSocket> Function(int port)? fileServerBinder,
   })  : _channel = channel,
         _localCollector = localCollector,
         _relay = relay,
@@ -81,6 +82,7 @@ class MeshRepository extends ChangeNotifier {
         _settingsStore = settingsStore,
         _localExecutor = localExecutor,
         _mediaServerBinder = mediaServerBinder,
+        _fileServerBinder = fileServerBinder,
         _cipher = cipher ?? const PlainCipher(),
         _pairingGuard = pairingGuard ?? PairingGuard(),
         _settings = settings ?? const AppSettings() {
@@ -170,6 +172,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 媒体监听套接字工厂；测试注入桩以复用并断言 bind 次数，默认真实绑定。
   final Future<ServerSocket> Function(int port)? _mediaServerBinder;
+
+  /// 文件 TCP 监听的 bind 实现（测试注入；真机默认绑 [fileTcpPort]）。
+  final Future<ServerSocket> Function(int port)? _fileServerBinder;
 
   /// 端到端加解密实现；默认透传，接入真实加密后端后注入替换。
   final SecureCipher _cipher;
@@ -411,6 +416,20 @@ class MeshRepository extends ChangeNotifier {
   /// await bind 释放事件循环间隙被第二次进入判定为未绑定而重复 bind。
   Future<ServerSocket>? _mediaServerReady;
 
+  /// 文件 TCP 监听：按需启动，bind 的就绪 Future 缓存复用，避免重复 bind。
+  ServerSocket? _fileServer;
+  StreamSubscription<Socket>? _fileServerSub;
+  Future<ServerSocket>? _fileServerReady;
+
+  /// 已声明的入站文件任务：taskId → 发起方与文件元信息。
+  ///
+  /// TCP 连接本身不带身份，所以只接受「刚刚用 fileProbe 声明过这个 taskId」的
+  /// 连接：没声明过的帧一律不认，避免同网段任意主机往收件箱里塞东西。
+  final Map<String, _InboundFileClaim> _fileClaims = {};
+
+  /// 在途文件 TCP 链路：连接断开时统一收尾（按 taskId 记录）。
+  final Map<String, FileTcpLink> _fileLinks = {};
+
   String _peripheralKey(String peerId, PeripheralRole role) => '$peerId:$role';
 
   /// 该对端是否有在途命令。
@@ -518,6 +537,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 独立媒体 TCP 端口：音视频码流与信令 JSON 帧隔离，不复用信令连接混帧。
   static const int mediaTcpPort = 37023;
+
+  /// 文件传输专用 TCP 端口：64 KiB 分片直发，不比信令通道多套一层 base64。
+  static const int fileTcpPort = 37024;
 
   /// 启动常驻局域网 TCP 监听，接受同网段对端主动连入。
   ///
@@ -1456,8 +1478,14 @@ class MeshRepository extends ChangeNotifier {
   /// 入站传输会话：taskId → 落盘代理。
   final Map<String, InboundFileSink> _inboundFiles = {};
 
-  /// 续传探测等待器：taskId → 等待对端回报已收字节数。
-  final Map<String, Completer<int>> _resumeWaiters = {};
+  /// 续传探测等待器：taskId → 等待对端回报「已收字节数 + 文件端口」。
+  final Map<String, Completer<_ProbeReply>> _resumeWaiters = {};
+
+  /// 收发完成确认等待器：TCP 直发后等对端回「收齐了」。
+  final Map<String, Completer<int>> _completionWaiters = {};
+
+  /// 等对端确认收齐的超时；超时即判失败（可重发，续传会接着走）。
+  static const Duration fileAckTimeout = Duration(seconds: 6);
 
   /// 续传探测超时：对端没回就按「从头发」处理，不把传输卡住。
   static const Duration resumeProbeTimeout = Duration(milliseconds: 400);
@@ -1506,7 +1534,8 @@ class MeshRepository extends ChangeNotifier {
     );
     upsertTransfer(task);
 
-    final startOffset = await _probeResumeOffset(peerId, taskId, name, total);
+    final probe = await _probeResumeOffset(peerId, taskId, name, total);
+    final startOffset = probe.offset;
     if (startOffset >= total && total > 0) {
       // 对端其实已经收全了（只是没改名）：直接标记完成，不必再发一遍。
       task = task.copyWith(
@@ -1518,6 +1547,22 @@ class MeshRepository extends ChangeNotifier {
       return task;
     }
 
+    // 对端回了文件端口就直连过去：64 KiB 一片、不经 base64，吞吐比信令通道高一个量级。
+    FileTcpLink? link;
+    final hostPort = splitHostPort(_sessionOf(peerId)?.device.address);
+    if (probe.tcpPort != null && hostPort != null) {
+      try {
+        link = await FileTcpLink.connect(
+          host: hostPort.$1,
+          port: probe.tcpPort!,
+          timeout: const Duration(seconds: 3),
+        );
+      } catch (_) {
+        link = null; // 连不上就回落信令分片，不把任务直接判死
+      }
+    }
+    final tcp = link;
+
     RandomAccessFile? raf;
     try {
       raf = await source.open();
@@ -1526,12 +1571,16 @@ class MeshRepository extends ChangeNotifier {
       final sender = FileChunkSender(
         taskId: taskId,
         totalSize: total,
-        chunkBytes: transferChunkBytes,
+        chunkBytes: tcp != null ? maxFileChunkBytes : transferChunkBytes,
         reader: (offset, length) async {
           await reader.setPosition(offset);
           return reader.read(length);
         },
         sink: (frame) async {
+          if (tcp != null) {
+            await tcp.sendFrame(frame);
+            return;
+          }
           await channel.sendTo(peerId, MeshMessageKind.fileChunk, {
             'taskId': taskId,
             'name': name,
@@ -1548,6 +1597,22 @@ class MeshRepository extends ChangeNotifier {
             task = task.copyWith(transferredBytes: bytes);
             upsertTransfer(task);
           });
+      if (tcp != null) {
+        // 帧发完不等于对端收齐：等它回「done」再判完成，否则如实报未确认。
+        await tcp.close();
+        final acked =
+            sent >= total ? await _awaitFileAck(taskId, total) : false;
+        task = task.copyWith(
+          transferredBytes: sent,
+          status: sent < total
+              ? TransferStatus.canceled
+              : (acked ? TransferStatus.done : TransferStatus.failed),
+          error: sent >= total && !acked ? '对端未确认收齐，可重发续传' : null,
+          finishedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+        upsertTransfer(task);
+        return task;
+      }
       task = task.copyWith(
         transferredBytes: sent,
         status: sent >= total ? TransferStatus.done : TransferStatus.canceled,
@@ -1572,11 +1637,11 @@ class MeshRepository extends ChangeNotifier {
   ///
   /// 断点续传真正落地的地方——重发 / 断线后接着来，都靠这一步拿到真实偏移。
   /// 对端不回（旧版本、通道忙）就按 0 处理，超时不会把发送卡死。
-  Future<int> _probeResumeOffset(
+  Future<_ProbeReply> _probeResumeOffset(
       String peerId, String taskId, String name, int total) async {
     final channel = _channel;
-    if (channel == null) return 0;
-    final completer = Completer<int>();
+    if (channel == null) return const _ProbeReply(0, null);
+    final completer = Completer<_ProbeReply>();
     _resumeWaiters[taskId] = completer;
     try {
       await channel.sendTo(peerId, MeshMessageKind.fileProbe, {
@@ -1586,13 +1651,15 @@ class MeshRepository extends ChangeNotifier {
       });
     } catch (_) {
       _resumeWaiters.remove(taskId);
-      return 0;
+      return const _ProbeReply(0, null);
     }
     try {
-      final offset = await completer.future.timeout(resumeProbeTimeout);
-      return offset < 0 ? 0 : (offset > total ? total : offset);
+      final reply = await completer.future.timeout(resumeProbeTimeout);
+      final offset =
+          reply.offset < 0 ? 0 : (reply.offset > total ? total : reply.offset);
+      return _ProbeReply(offset, reply.tcpPort);
     } on TimeoutException {
-      return 0;
+      return const _ProbeReply(0, null);
     } finally {
       _resumeWaiters.remove(taskId);
     }
@@ -1607,10 +1674,18 @@ class MeshRepository extends ChangeNotifier {
     final taskId = payload['taskId'];
     final received = payload['receivedBytes'];
     if (taskId is! String || received is! num) return;
+    final value = received.toInt();
+    final port =
+        payload['tcpPort'] is num ? (payload['tcpPort'] as num).toInt() : null;
+    if (payload['done'] == true) {
+      final doneWaiter = _completionWaiters.remove(taskId);
+      if (doneWaiter != null && !doneWaiter.isCompleted) {
+        doneWaiter.complete(value < 0 ? 0 : value);
+      }
+    }
     final waiter = _resumeWaiters[taskId];
     if (waiter == null || waiter.isCompleted) return;
-    final value = received.toInt();
-    waiter.complete(value < 0 ? 0 : value);
+    waiter.complete(_ProbeReply(value < 0 ? 0 : value, port));
   }
 
   /// 对端要发文件前先问「我收到哪了」：按本机 `.part` 长度作答。
@@ -1651,10 +1726,113 @@ class MeshRepository extends ChangeNotifier {
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       ));
     }
+    // 受理这次声明：接下来只有「声明过这个 taskId」的 TCP 连接才被认。
+    _fileClaims[taskId] = _InboundFileClaim(
+      peerId: from,
+      name: sink.safeName,
+      totalBytes: total,
+      expiresAt: DateTime.now().add(_fileClaimTtl),
+    );
+    _purgeExpiredFileClaims();
+
+    // 起文件监听并把真实端口回给对端；起不来就只回报偏移，对端走信令分片。
+    int? tcpPort;
+    try {
+      final server = await _ensureFileServer();
+      tcpPort = server.port;
+    } catch (_) {
+      tcpPort = null;
+    }
     await channel.sendTo(from, MeshMessageKind.fileProgress, {
       'taskId': taskId,
       'receivedBytes': resume,
+      if (tcpPort != null) 'tcpPort': tcpPort,
     });
+  }
+
+  /// 声明有效期：超过这个时间还没连过来就作废，别让旧 taskId 一直可写。
+  static const Duration _fileClaimTtl = Duration(minutes: 10);
+
+  void _purgeExpiredFileClaims() {
+    final now = DateTime.now();
+    _fileClaims.removeWhere((_, claim) => claim.expiresAt.isBefore(now));
+  }
+
+  /// 懒启动文件 TCP 监听；bind 结果缓存，重复调用复用同一 socket。
+  Future<ServerSocket> _ensureFileServer() {
+    final ready = _fileServerReady;
+    if (ready != null) return ready;
+    final binder = _fileServerBinder;
+    final next = (binder != null
+            ? binder(fileTcpPort)
+            : ServerSocket.bind(
+                InternetAddress.anyIPv4,
+                fileTcpPort,
+                shared: true,
+              ))
+        .then((server) {
+      _fileServer = server;
+      _fileServerSub = server.listen(_acceptInboundFileSocket);
+      return server;
+    });
+    _fileServerReady = next;
+    return next;
+  }
+
+  /// 受理入站文件连接：只认已声明过的 taskId，其余连接读完即关闭。
+  void _acceptInboundFileSocket(Socket socket) {
+    _purgeExpiredFileClaims();
+    final link = FileTcpLink.fromSocket(socket);
+    final taskIdRef = <String>[];
+    // 分片必须严格串行落盘：异步回调并发执行会让写入偏移乱序，半路就被判失败。
+    // 这里用一条 Future 链把每帧排队，帧序即落盘序，与信令通道那条路一致。
+    var queue = Future<void>.value();
+    late final StreamSubscription<Uint8List> sub;
+    sub = link.frames.listen(
+      (frame) {
+        queue = queue.then((_) async {
+          final chunk = decodeFileChunk(frame);
+          if (chunk == null) return; // 脏帧跳过，不中断整条链路
+          final claim = _fileClaims[chunk.taskId];
+          if (claim == null) {
+            // 没声明过：不落盘、不建任务卡，直接断链。
+            await sub.cancel();
+            await link.close();
+            return;
+          }
+          if (taskIdRef.isEmpty) {
+            taskIdRef.add(chunk.taskId);
+            _fileLinks[chunk.taskId] = link;
+          }
+          await _ingestChunkFrame(claim.peerId, frame,
+              name: claim.name, total: claim.totalBytes);
+        }).catchError((Object _) {
+          // 单帧出错不影响后续帧：错误已经在任务卡上体现。
+        });
+      },
+      onError: (Object _) {},
+      onDone: () {
+        unawaited(queue.then((_) async {
+          final id = taskIdRef.isEmpty ? null : taskIdRef.first;
+          if (id != null) _fileClaims.remove(id);
+          await link.close();
+        }));
+      },
+    );
+  }
+
+  /// 等对端回「收齐了」。
+  Future<bool> _awaitFileAck(String taskId, int total) async {
+    final completer = Completer<int>();
+    _completionWaiters[taskId] = completer;
+    try {
+      final acked = await completer.future.timeout(fileAckTimeout);
+      return acked >= total;
+    } on TimeoutException {
+      return false;
+    } finally {
+      _completionWaiters.remove(taskId);
+    }
   }
 
   String _randomSuffix() {
@@ -1692,6 +1870,15 @@ class MeshRepository extends ChangeNotifier {
     final total = payload['totalBytes'] is num
         ? (payload['totalBytes'] as num).toInt()
         : null;
+    await _ingestChunkFrame(from, frame, name: name, total: total);
+  }
+
+  /// 分片落盘的核心：信令 base64 与 TCP 直发两条路共用，避免两套校验逻辑走偏。
+  Future<void> _ingestChunkFrame(String from, Uint8List frame,
+      {required String name, int? total}) async {
+    final chunk = decodeFileChunk(frame);
+    if (chunk == null) return;
+    final taskId = chunk.taskId;
 
     var sink = _inboundFiles[taskId];
     if (sink == null) {
@@ -1767,7 +1954,20 @@ class MeshRepository extends ChangeNotifier {
           finishedAt:
               sink.isComplete ? DateTime.now().millisecondsSinceEpoch : null,
         ));
-        if (sink.isComplete) _inboundFiles.remove(taskId);
+        if (sink.isComplete) {
+          _inboundFiles.remove(taskId);
+          _fileClaims.remove(taskId);
+          // 告诉发送端「真收齐了」：TCP 直发的任务靠这条回执才判完成。
+          final channel = _channel;
+          final received = total ?? sink.receivedBytes;
+          if (channel != null) {
+            await channel.sendTo(from, MeshMessageKind.fileProgress, {
+              'taskId': taskId,
+              'receivedBytes': received,
+              'done': true,
+            });
+          }
+        }
       case ChunkOutcome.outOfOrder:
         // 偏移对不上：把「我收到哪了」回给对方，它下次按这个偏移重发即可。
         final channel = _channel;
@@ -3930,6 +4130,18 @@ class MeshRepository extends ChangeNotifier {
       timer.cancel();
     }
     _pendingTimers.clear();
+    for (final link in _fileLinks.values) {
+      unawaited(link.close());
+    }
+    _fileLinks.clear();
+    _fileClaims.clear();
+    _fileServerSub?.cancel();
+    _fileServerSub = null;
+    _fileServer?.close();
+    _fileServer = null;
+    _fileServerReady = null;
+    _completionWaiters.clear();
+    _resumeWaiters.clear();
     _relay?.dispose();
     _lan?.dispose();
     _directLink?.dispose();
@@ -4055,4 +4267,27 @@ class _FrameSample {
       updatedAt: now,
     );
   }
+}
+
+/// 续传探测应答：对端已收字节数 + 它的文件 TCP 端口（未起监听时为 null）。
+class _ProbeReply {
+  const _ProbeReply(this.offset, this.tcpPort);
+
+  final int offset;
+  final int? tcpPort;
+}
+
+/// 已受理的入站文件声明：TCP 连接不带身份，靠它把连接认回到具体对端。
+class _InboundFileClaim {
+  const _InboundFileClaim({
+    required this.peerId,
+    required this.name,
+    required this.totalBytes,
+    required this.expiresAt,
+  });
+
+  final String peerId;
+  final String name;
+  final int? totalBytes;
+  final DateTime expiresAt;
 }

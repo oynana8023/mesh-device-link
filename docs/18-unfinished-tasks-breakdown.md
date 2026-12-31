@@ -2426,3 +2426,49 @@ Windows cpp、Android kt 里零命中）。用户以为在传文件，其实在�
 **边界**：选择器只选"一个文件"，多选与整目录发送未做；选中的是内容 URI 的平台
 （Android SAF 的 `content://`）目前拿到的是 `file_selector` 给的缓存路径，超大文件
 会被拷一份到缓存目录——这一点在台账里如实记着，后续要改成流式读取。
+
+### 89. 文件传输走独立 TCP 直连：64 KiB 一片，不再挤信令通道
+
+**问题**：§83–87 的分片一直搭在信令通道上——base64 之后单片只能给 8 KiB，
+每片还要走一遍 JSON 信封，传一个 100 MB 的文件要切一万多片，速度被信令通道
+的往返节奏锁死。播放/控制信令也会被文件流量挤在后面。
+
+**做法**（新链路只换"运载"，分片语义与校验完全不动）：
+- 新增 `packages/ds_control/lib/file_tcp_link.dart`：`FileTcpLink` 用「4 字节大端长度
+  前缀 + 原始分片帧」的定界协议，`connect` / `fromSocket` / `frames` / `sendFrame` /
+  `close`；半包留缓冲、粘包按边界拆；空帧与超长帧在发送侧直接拒绝；`maxFrameBytes`
+  默认 4 MiB，防止伪造长度前缀把内存吃掉；`close()` 先 flush 再 destroy，避免末尾
+  分片丢在发送缓冲里。
+- 仓库侧新增 `fileTcpPort = 37024`、`fileServerBinder` 注入点（真机 `ServerSocket.bind`
+  `anyIPv4` + `shared: true`，与媒体端口同样的复用姿势，测试注入随机端口）。
+- **受理声明**：`fileProbe` 应答时把 `tcpPort` 一起回给对端，同时在 `_fileClaims` 里
+  登记 `taskId → {peerId, name, totalBytes}`（TTL 10 分钟）。入站连接只有读到已声明
+  的 `taskId` 才落盘；没声明过的连接不建任务卡、不写一个字节，直接断开。
+- 发送侧：探测拿到端口就直连（3 s 超时），成功则 `chunkBytes = 64 KiB` 走
+  `sendFrame`；连不上就**回落**信令 base64 分片，任务不判死。发完先 `close()` 再等
+  对端 `fileProgress{done: true}` 回执（6 s），回执到了才算 `done`，超时如实标
+  `failed` + 「对端未确认收齐，可重发续传」——不伪造成功。
+- 接收侧：`handleInboundFileChunk` 与 TCP 路共用一套 `_ingestChunkFrame`，校验、
+  `.part` 落盘、`fileProgress` 回执只有一份实现，两条路不会走偏。
+
+**踩到的坑（值得记）**：
+- **入站分片必须串行落盘**。第一版直接在 `listen` 里 `await _ingestChunkFrame`，
+  Dart 的异步回调是并发执行的：600 KiB 的第 3 片还没写完，第 4 片就进来了，
+  追加写偏移对不上 → `StateError`，接收端只落了 2 片（131072 字节）就作废，
+  发送端等 6 s 回执超时判失败。改成一条 `Future` 链把每帧排队（帧序即落盘序），
+  `onDone` 也排在同一条链后面再收尾，问题消失。
+- **测试桥接里的 `from` 必须是发送方自己**。第一版把 `sendTo(peerId)` 的**目标**
+  当成 `from` 转发，接收端查权限时找不到这个 ID，`handleFileProbe` 静默返回，
+  探测 400 ms 超时后回落信令——现象是"文件传完了但收件箱是空的"。桥接改成
+  「每侧持有对端仓库引用，投递时 `from` 用自己的 ID」后正常。
+- `PeerDevice` 的可达地址在 `PeerDevice.address`（`DeviceInfo` 没有这个字段），
+  端到端测试里给对端指定地址要写在 `PeerSession.device` 那一层。
+
+**测试**：`file_tcp_link_test.dart` 5 条（70000 字节单帧往返、连续 5 帧粘包顺序、
+超长/空帧被挡、已关闭拒发、连不上抛 `SocketException`）；`file_tcp_e2e_test.dart`
+2 条端到端——①600 KiB + 7 字节走 TCP：信令通道里**没有**任何 `fileChunk`，
+收件箱拿到逐字节一致的文件且无 `.part` 残留；②对端监听起不来时回落信令分片，
+文件照样落到收件箱。原有断点续传 6 条 + 传输接线 11 条回归全绿。
+
+**仍欠**：多选与整目录发送、Android SAF `content://` 流式读取、接收目录配到用户
+可见的下载目录，以及真机（同网段 Windows ↔ Android）实测吞吐。
