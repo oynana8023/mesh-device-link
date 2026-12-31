@@ -2987,6 +2987,10 @@ class MeshRepository extends ChangeNotifier {
     if (command == DeviceCommand.peripheralStop) {
       final removed = _peripheralControllers.remove(key);
       removed?.stop(_dict.peerStoppedStream);
+      // 对端喊停也立刻清画面与采样窗口，别让最后一帧继续挂在卡片上。
+      _streamSamples.remove(key);
+      _latestVideoFrames.remove(key);
+      _lastVideoNotifyAt.remove(key);
       _notify();
       return;
     }
@@ -3188,6 +3192,10 @@ class MeshRepository extends ChangeNotifier {
       await _detachStreamChannel(entry.key);
       // 清掉旧采样窗口，避免重连同角色时残留上一段会话的字节 / 帧数。
       _streamSamples.remove(entry.key);
+      // 同时丢掉最后一帧：否则刚停掉的投屏 / 摄像头还会在卡片上挂到过期
+      // （3 秒），看起来像「已经停了但画面还在动」。
+      _latestVideoFrames.remove(entry.key);
+      _lastVideoNotifyAt.remove(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
         'sessionId': controller.session.sessionId,

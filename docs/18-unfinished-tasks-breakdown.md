@@ -1837,3 +1837,18 @@ stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
 
 **边界**：`maxHeight: 260` 是固定值，小屏手机上卡片会略高；要做更细需按可用高度
 自适应，暂未做。
+
+### 66. 会话停止就清最后一帧：不留 3 秒残影
+
+**缺口**：视频预览靠 `_latestVideoFrames` 缓存最后一帧 + 3 秒过期兜底。可一旦用户
+点了「停止」、或对端发来 `peripheralStop`，缓存并没有被清——卡片上画面还挂着最多
+3 秒，看起来像「已经停了但还在推」，是误导性反馈。
+
+**落地**：三处停止路径统一清 `_streamSamples` / `_latestVideoFrames` /
+`_lastVideoNotifyAt`：本机 `stopPeripheral`、对端 `peripheralStop` 入站分支、
+链路离线→恢复时的会话复位（第 65 段之前已有）。
+
+**测试**：`ds_app` **276** 全绿（新增「停掉视频会话时立刻丢弃最后一帧，不留残影」，
+断言 `stopPeripheral` 后 `latestVideoFrameOf` 当场为 null，不依赖 3 秒窗口）。
+
+**边界**：只清帧不清状态——卡片仍停在「已停止」并在终止原因里写清是谁停的。

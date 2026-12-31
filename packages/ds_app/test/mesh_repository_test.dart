@@ -2981,6 +2981,43 @@ void main() {
     repo.dispose();
   });
 
+  test('停掉视频会话时立刻丢弃最后一帧，不留残影', () async {
+    const channelName = 'devicemesh/bridge-video-stop';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.extendedScreen,
+      direction: PeripheralStreamDirection.source,
+      videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+      peerId: 'p1',
+    );
+    repo.attachStreamChannel(
+        'p1', PeripheralRole.extendedScreen, _StubStreamChannel());
+
+    repo.handleNativeVideoFrame(Uint8List.fromList([9, 9, 9]));
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen),
+        isNotNull);
+
+    await repo.stopPeripheral(
+        peerId: 'p1', role: PeripheralRole.extendedScreen);
+
+    // 不等 3 秒过期窗口：停会话当场就该看不到画面。
+    expect(
+        repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen), isNull);
+    repo.dispose();
+  });
+
   test('视频 sink 帧留在 Dart 侧供预览，不再下发给原生渲染', () async {
     // MJPEG 是完整帧，Dart 用 Image.memory 直接解码；原生 renderVideoFrame
     // 仍返回 unsupported，下发只会白跑一趟，所以这条路必须不走原生。
