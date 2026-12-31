@@ -2719,7 +2719,9 @@ class MeshRepository extends ChangeNotifier {
   /// 方法名 `stopVideoRender`，原生未实现时返回 notImplemented，被 catchError
   /// 静默吞掉，不伪造释放成功；原生落地后方法名对齐即自动接通。
   String? _sinkStopNativeMethod(PeripheralRole role) => switch (role) {
-        PeripheralRole.speaker => 'stopSpeakerPlayback',
+        PeripheralRole.speaker ||
+        PeripheralRole.microphone =>
+          'stopSpeakerPlayback',
         PeripheralRole.camera ||
         PeripheralRole.extendedScreen =>
           'stopVideoRender',
@@ -2805,7 +2807,10 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     final (method, spec) = switch (session.role) {
+      // 喇叭与麦克风的 sink 都是「把对端的声音放出来」：喇叭是系统声，
+      // 麦克风是对方说话的实时回放（手机当无线麦时电脑这边就是听筒/音箱）。
       PeripheralRole.speaker => ('playAudioFrame', session.spec?.toJson()),
+      PeripheralRole.microphone => ('playAudioFrame', session.spec?.toJson()),
       PeripheralRole.camera || PeripheralRole.extendedScreen => (
           'renderVideoFrame',
           session.videoSpec?.toJson()

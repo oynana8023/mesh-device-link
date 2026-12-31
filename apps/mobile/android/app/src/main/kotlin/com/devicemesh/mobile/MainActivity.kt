@@ -1906,7 +1906,7 @@ class MainActivity : FlutterActivity() {
             if (granted) ok("麦克风上行已就绪（对端同意后开始采集）")
             else failed("denied", "录音权限未授予：请先允许录音")
           } else {
-            unsupported("麦克风只支持上行（本机麦克风给对端），不支持下行回放")
+            ok("麦克风下行已就绪（对端麦克风声音从本机输出播放，等待推流）")
           }
           "camera" -> unsupported("摄像头管线尚未接入")
           "radio" -> unsupported("收音机管线尚未接入")

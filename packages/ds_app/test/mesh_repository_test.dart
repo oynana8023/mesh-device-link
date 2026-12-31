@@ -2886,6 +2886,56 @@ void main() {
     repo.dispose();
   });
 
+  test('麦克风 sink 用 playAudioFrame 回放：手机当无线麦时电脑侧出声', () async {
+    // 手机麦克风上行，电脑侧收到的对端人声要从本机输出放出来，
+    // 与喇叭 sink 共用同一条回放轨道（playAudioFrame），不再回 unsupported。
+    const channelName = 'devicemesh/bridge-mic-sink-playback';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final calls = <String>[];
+    final played = <int>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      calls.add(call.method);
+      if (call.method == 'playAudioFrame') {
+        final args = call.arguments as Map<Object?, Object?>;
+        played.add((args['payload']! as Uint8List).first);
+      }
+      return null;
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.microphone,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+    final mic = _StubStreamChannel();
+    repo.attachStreamChannel('p1', PeripheralRole.microphone, mic);
+
+    mic.emit(Uint8List.fromList([7]));
+    await Future<void>.delayed(Duration.zero);
+    expect(played, [7]);
+
+    // 停止时同一套释放方法（stopSpeakerPlayback），不泄漏回放客户端。
+    await repo.stopPeripheral(
+      role: PeripheralRole.microphone,
+      peerId: 'p1',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, contains('stopSpeakerPlayback'));
+    repo.dispose();
+  });
+
   test('视频 sink 帧留在 Dart 侧供预览，不再下发给原生渲染', () async {
     // MJPEG 是完整帧，Dart 用 Image.memory 直接解码；原生 renderVideoFrame
     // 仍返回 unsupported，下发只会白跑一趟，所以这条路必须不走原生。

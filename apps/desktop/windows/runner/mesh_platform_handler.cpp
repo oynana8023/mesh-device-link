@@ -2380,20 +2380,16 @@ void MeshPlatformHandler::HandleMethodCall(
         });
         return;
       }
-      if (role == "microphone" && direction == "sink") {
-        result->Success(flutter::EncodableMap{
-            {"success", false},
-            {"errorCode", "unsupported"},
-            {"message", "麦克风只支持上行（本机麦克风给对端），不支持下行回放"},
-        });
-        return;
-      }
       std::string message;
       bool ready = false;
-      if (role == "speaker" && direction == "sink") {
+      if ((role == "speaker" || role == "microphone") && direction == "sink") {
         // 下行：预热 WASAPI 渲染端点，端点不可用当场报错。
         ready = EnsureAudioRenderer(message);
-        if (ready) message = "本机喇叭已就绪，等待对端推流";
+        if (ready) {
+          message = role == "microphone"
+                        ? "本机输出已就绪，对端麦克风声音将从这里播放"
+                        : "本机喇叭已就绪，等待对端推流";
+        }
       } else {
         // 上行：确认采集端点存在；真采集在对端同意后由 startSystemAudioCapture 启动。
         ready = HasDefaultAudioEndpoint(role == "microphone", message);

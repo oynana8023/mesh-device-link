@@ -1720,3 +1720,25 @@ CI `build-desktop` 兜底。
 
 **边界**：只做「选第 N 路摄像头」与固定输出类型，不做运行中切换 / 分辨率协商 /
 采集参数（曝光、对焦）控制；不做摄像头音频；多摄枚举顺序依赖系统，未做按名匹配。
+
+### 61. 麦克风也能当「下行输出」：手机当无线麦，电脑侧真的出声
+
+**缺口**：麦克风此前只支持上行（本机麦 → 对端），sink 方向两端都直接回
+`unsupported`。这等于「把手机当无线麦克风、声音从电脑音箱出来」这个最常用场景做不了
+——用户提过「我的手机不够响 / 我电脑没麦克风」，正是这条。
+
+**落地**：
+- Dart：`_wireSinkBridge` 把 `PeripheralRole.microphone` 的 sink 也映射到
+  `playAudioFrame`（与喇叭 sink 共用同一条回放轨道），`_sinkStopNativeMethod` 让
+  麦克风的停止也走 `stopSpeakerPlayback`，不留悬空回放客户端。
+- Windows：`peripheralStart` 的麦克风 sink 闸门改为 `EnsureAudioRenderer` 预热并回
+  「本机输出已就绪，对端麦克风声音将从这里播放」；真正回放走既有 `PlayAudioFrame`
+  （含位深 / 声道 / 采样率转换与恒定速率渲染线程）。
+- Android：同位置改为 `ok("麦克风下行已就绪…")`，回放复用 `playAudioFrame` 的
+  `AudioTrack`；`peripheralStop` 里 `stopSpeakerPlayback()` 一并释放。
+
+**测试**：`ds_app` 274 全绿（新增「麦克风 sink 用 playAudioFrame 回放 + 停止走
+stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
+
+**边界**：不做回声消除（对端喇叭外放时可能回授）；麦克风上下行仍走 PCM16 裸流，
+带宽随采样率线性上升；麦克风 sink 不单独调增益，跟随本机系统音量。
