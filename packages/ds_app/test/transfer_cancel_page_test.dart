@@ -87,7 +87,37 @@ void main() {
     await tester.tap(find.text('取消'));
     await _settle(tester);
 
-    expect(find.textContaining('下一个分片边界停下'), findsOneWidget);
+    expect(find.textContaining('上传停在分片边界'), findsOneWidget);
+    repo.dispose();
+  });
+
+  testWidgets('下载中的任务也能「取消」：不再只给上传开这一刀', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = _repo();
+    repo.upsertTransfer(FileTransferTask(
+      taskId: 'dl-1',
+      name: 'receiving.bin',
+      remotePath: '/tmp/receiving.bin',
+      direction: TransferDirection.download,
+      status: TransferStatus.transferring,
+      totalBytes: 100,
+      transferredBytes: 30,
+    ));
+
+    await tester.pumpWidget(_app(repo));
+    await _settle(tester);
+
+    expect(find.text('取消'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+
+    expect(find.textContaining('下载会叫停对端'), findsOneWidget);
+    final task = repo.transfers.single;
+    expect(task.status, TransferStatus.canceled);
     repo.dispose();
   });
 

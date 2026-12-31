@@ -227,7 +227,8 @@ class FilesPage extends StatelessWidget {
     );
   }
 
-  /// 请求取消正在发的那条上传：在下一个分片边界停下，已发字节保留、可续传。
+  /// 请求取消正在传的那条：上传在下个分片边界停下，下载则叫停对端；
+  /// 两种都保留已传字节，重发即续传。
   void _cancelTransfer(BuildContext context, String taskId) {
     final strings = AppLocalizations.of(context).strings;
     final ok = repository.cancelTransfer(taskId);
@@ -394,8 +395,7 @@ class FilesPage extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (t.status == TransferStatus.transferring &&
-                          t.direction == TransferDirection.upload)
+                      if (t.status == TransferStatus.transferring)
                         TextButton(
                           onPressed: () => _cancelTransfer(context, t.taskId),
                           child: Text(strings.transferCancel),

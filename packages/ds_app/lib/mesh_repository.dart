@@ -475,11 +475,18 @@ class MeshRepository extends ChangeNotifier {
   /// 已请求取消的任务：发送循环在每个分片边界检查，命中就停手。
   final Set<String> _cancelRequested = <String>{};
 
-  /// 请求取消一条上传任务。
+  /// 已由本机叫停的入站任务：晚到的分片直接丢弃，不把任务从 canceled 复活。
+  final Set<String> _canceledInbound = <String>{};
+
+  /// 入站任务的对端：下载方向取消时要按它回发 `fileCancel`。
+  final Map<String, String> _inboundPeer = <String, String>{};
+
+  /// 请求取消一条传输任务（上传 / 下载都支持）。
   ///
-  /// 已经结束的任务返回 false（没什么可取消的）；正在发的那条会在下一个分片
-  /// 边界停下，状态落到 `canceled`、已发字节保留，对端的 `.part` 也保留，
-  /// 之后点重发就是续传而不是从头再来。
+  /// 已经结束的任务返回 false（没什么可取消的）。上传方向：在下一个分片边界
+  /// 停下，状态落到 `canceled`、已发字节保留，对端的 `.part` 也保留，之后点重发
+  /// 就是续传。下载方向：反过来叫停对端（发 `fileCancel`），本地立刻落 `canceled`
+  /// 并释放写句柄，`.part` 同样保留，对端重发时按已收字节续传。
   bool cancelTransfer(String taskId) {
     final task = _fileStore.transfers
         .where((t) => t.taskId == taskId)
@@ -490,8 +497,47 @@ class MeshRepository extends ChangeNotifier {
         task.status != TransferStatus.queued) {
       return false;
     }
-    _cancelRequested.add(taskId);
+    if (task.direction == TransferDirection.upload) {
+      _cancelRequested.add(taskId);
+      return true;
+    }
+    _cancelDownload(task);
     return true;
+  }
+
+  /// 下载方向取消：通知对端停发 + 本地落 canceled + 关句柄保留 `.part`。
+  void _cancelDownload(FileTransferTask task) {
+    final taskId = task.taskId;
+    // 记下来：对端没收到通知、后续分片继续飘过来时，直接丢弃，不把任务复活。
+    _canceledInbound.add(taskId);
+    while (_canceledInbound.length > 256) {
+      _canceledInbound.remove(_canceledInbound.first);
+    }
+    final sink = _inboundFiles.remove(taskId);
+    if (sink != null) unawaited(sink.abort());
+    _fileClaims.remove(taskId);
+    upsertTransfer(task.copyWith(
+      status: TransferStatus.canceled,
+      finishedAt: DateTime.now().millisecondsSinceEpoch,
+    ));
+    final peerId = _inboundPeer[taskId];
+    final channel = _channel;
+    if (peerId != null && channel != null) {
+      unawaited(channel.sendTo(peerId, MeshMessageKind.fileCancel, {
+        'taskId': taskId,
+      }));
+    }
+  }
+
+  /// 对端叫停：把它记进取消集合，发送循环在下一个分片边界收手。
+  void _handleFileCancel(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.fileCopy, MeshMessageKind.fileCancel)) {
+      return;
+    }
+    final taskId = asStringOrNull(payload['taskId']);
+    if (taskId == null || taskId.isEmpty) return;
+    _cancelRequested.add(taskId);
   }
 
   /// 清空已结束的传输记录，返回清掉条数。有变化才通知界面重建。
@@ -2032,6 +2078,8 @@ class MeshRepository extends ChangeNotifier {
     final chunk = decodeFileChunk(frame);
     if (chunk == null) return;
     final taskId = chunk.taskId;
+    // 本机已经叫停这条：对端可能还在路上的分片一律丢弃，别把取消变成假象。
+    if (_canceledInbound.contains(taskId)) return;
 
     var sink = _inboundFiles[taskId];
     if (sink == null) {
@@ -2048,6 +2096,7 @@ class MeshRepository extends ChangeNotifier {
       if (existingPart > 0) fresh.resumeFrom(existingPart);
       sink = fresh;
       _inboundFiles[taskId] = sink;
+      _inboundPeer[taskId] = from;
     }
 
     await transferInbox.create(recursive: true);
@@ -2113,6 +2162,7 @@ class MeshRepository extends ChangeNotifier {
         if (sink.isComplete) {
           _inboundFiles.remove(taskId);
           _fileClaims.remove(taskId);
+          _inboundPeer.remove(taskId);
           // 告诉发送端「真收齐了」：TCP 直发的任务靠这条回执才判完成。
           final channel = _channel;
           final received = total ?? sink.receivedBytes;
@@ -2574,6 +2624,8 @@ class MeshRepository extends ChangeNotifier {
         unawaited(handleFileProbe(from, payload));
       case MeshMessageKind.fileProgress:
         handleFileProgress(from, payload);
+      case MeshMessageKind.fileCancel:
+        _handleFileCancel(from, payload);
       default:
         final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(

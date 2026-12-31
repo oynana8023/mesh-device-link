@@ -264,8 +264,9 @@ class AppStringsDictionary {
   String get settingTransferInboxUnsupported =>
       _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
   String get transferCancel => _isEn ? 'Cancel' : '取消';
-  String get transferCancelHint =>
-      _isEn ? 'Stops at the next chunk; retry resumes' : '下一个分片边界停下，重发会续传';
+  String get transferCancelHint => _isEn
+      ? 'Upload stops at the next chunk, download stops the sender; retry resumes'
+      : '上传停在分片边界、下载会叫停对端；已传字节保留，重发即续传';
   String get transferClearFinished => _isEn ? 'Clear finished' : '清理已完成';
   String transferClearedCount(int count) =>
       _isEn ? 'Cleared $count records' : '已清理 $count 条记录';

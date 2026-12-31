@@ -38,6 +38,9 @@ class MeshMessageKind {
   /// 探测应答：回「已收字节数」，发送端据此决定从哪个偏移开始发。
   static const fileProgress = 'fileProgress';
 
+  /// 接收端叫停：载荷带 `taskId`，发送端在下一个分片边界停手（已发字节保留）。
+  static const fileCancel = 'fileCancel';
+
   const MeshMessageKind._();
 }
 

@@ -2704,3 +2704,31 @@ ds_control 270、ds_protocol 172、ds_ui 86 全绿，七处 analyze 0 issue。
 
 **仍欠**：下载侧（接收中）不提供取消（取消需要通知对端停发，协议还缺一个
 `fileCancel` 帧）；断点续传的偏移校验只有长度与 mtime，没有内容摘要。
+
+### 98. 下载方向也能取消：新增 `fileCancel` 帧
+
+**问题**：第 97 段只让「正在发」的那条能取消。对方发来 3 GB、你不想要了，只能
+眼睁睁看它把空间占完——因为本地停手没用，对端还会一直发。
+
+**做法**：
+- 新消息种类 `MeshMessageKind.fileCancel`（载荷 `{taskId}`），接收端发给发送端。
+  发送端收到就把它记进 `_cancelRequested`，发送循环在下一个分片边界停手，
+  和「本机点取消」走完全同一条路径，不复制两套停止逻辑。
+- 接收端取消：`cancelTransfer` 按 `direction` 分流。下载方向做的事是
+  「记 `_canceledInbound`（丢弃后续飘来的分片，别把任务从 canceled 复活）→
+  关写句柄保留 `.part`（`sink.abort()` 本身就不删半截文件，正好复用）→
+  本地落 `canceled` → 回发 `fileCancel`」。
+- 记住「这条任务是谁发来的」用一个 `taskId → peerId` 表（`_inboundPeer`），
+  收齐时清掉；不认识来源就不发帧（例如本地自建的桩任务），不会朝错的人发。
+- `_canceledInbound` 用插入序裁剪到 256 条，长跑的进程也不会无限涨；重发是
+  新 taskId，所以旧 id 留不发霉。
+- 界面那条「取消」按钮从「正在传 + 上传」放宽到「正在传」，两个方向都能点。
+
+**测试**：`transfer_cancel_download_test.dart` 4 条（下载中取消：状态落 canceled、
+回发的帧带对端 id 与 taskId、已收字节保留、晚到的分片不复活任务且 `.part` 在；
+对端叫停后发送侧停在边界；已结束的下载不可取消；不存在的任务返回 false），
+`transfer_cancel_page_test.dart` 新增 1 条（下载中的任务也有「取消」且点了真落
+canceled）。ds_app 372 条、ds_control 270 全绿。
+
+**仍欠**：取消不代表对端一定收到（帧丢了它就继续发到收齐，本地丢弃、不会写坏
+文件）；TCP 直连链路上的取消要等当前帧发完才生效，没有做「立即断链」。
