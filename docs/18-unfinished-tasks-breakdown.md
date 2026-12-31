@@ -1769,3 +1769,32 @@ stopSpeakerPlayback」用例）；`ds_ui` 70 全绿。
 **边界**：GDI 是 CPU 拷贝，1080p 全屏 10fps 约占用一个核的 10–20%，远不如 DXGI 省；
 独占全屏 DirectX 游戏画面 BitBlt 抓不到（黑屏），这是 Windows 本身限制；
 `CAPTUREBLT` 在某些分层窗口下会让画面闪一下。
+
+### 63. 把「已落地」从三处对齐：能力声明、外设闸门、核验口径
+
+**缺口**：投屏与摄像头代码都通了，但用户在实际界面上仍然按不下去——这是三处口径没跟上：
+
+1. `apps/mobile/lib/main.dart` 与 `apps/desktop/lib/main.dart` 的 `peripheralRoles` 仍只声明
+   `[microphone, speaker]`。概览页开关是否可用完全取决于这一项（`declared`），所以
+   摄像头 / 副屏卡片永远是灰的、提示「该外设管线尚未接通」——功能在那儿，入口关着。
+2. Windows `peripheralStart` 的 `camera` / `extendedScreen` 仍回 `unsupported`
+   （"管线尚未接入"），即使 `startCameraCapture` / `startScreenCapture` 已经能跑；
+   Android 侧同样把 `camera` / `extendedScreen` 一刀切成 unsupported。
+3. 诊断日志里 `peripheralRoles` 也只报两项，回传后无法判断对端到底支不支持视频。
+
+**落地**：
+- 两端 `Capability.peripheralRoles` 扩到 `[microphone, speaker, camera, extendedScreen]`，
+  注释写清每项对应的真实原生路径（AudioRecord/eCapture、AudioTrack/WASAPI、Camera2
+  JPEG 直出 / MF SourceReader、MediaProjection / DXGI+GDI）。收音机仍未落地，继续不声明。
+- Windows 闸门：`camera` / `extendedScreen` 的 source 回就绪文案（分别在同意后走
+  Media Foundation / 桌面复制），sink 回「下行已就绪，本机直接预览」；`radio` 保持
+  unsupported，不再把三个角色混在一条错误里。
+- Android 闸门：`camera` source 校验 `CAMERA` 权限（缺失回 `denied` 并提示授权），
+  `extendedScreen` source 说明会在启动时拉起屏幕录制授权；sink 回「直接本机预览」。
+- 这样「界面能否点」=「原生是否真接」，不再出现「能用但按钮灰着」或「按钮亮着但一按就红」。
+
+**测试**：`ds_protocol` 169、`ds_app` 274、`ds_ui` 70 全绿；`apps/mobile` / `apps/desktop`
+/ `ds_app` analyze 0 issue；Android 与 Windows 侧车编译由 CI 兜底。
+
+**边界**：`radio`（收音机）在两端都没有实现，仍如实 unsupported；声明角色不等于真机已验证，
+仍需按下述清单做真机核对（`docs/21` 第 11 节 V 系列 + `docs/23`）。

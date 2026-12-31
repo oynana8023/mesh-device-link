@@ -48,13 +48,16 @@ Future<void> main() async {
     // 仅声明通道直传可用的裸帧兜底编码；压缩编码待侧车编码器落地后再补。
     supportedAudioEncodings: baselineAudioEncodings.toList(),
     supportedVideoEncodings: baselineVideoEncodings.toList(),
-    // 外设复用角色：仅声明原生骨架已接通真实代码路径的音频角色
-    // （麦克风 eCapture 物理采集 / 喇叭 WASAPI 回放；speaker 作为 source 时
-    // 走 loopback 系统声采集）；摄像头 / 收音机 / 副屏管线未落地，
-    // 保持不声明，卡片禁用，不造假可用入口。
+    // 外设复用角色：只声明原生代码路径真的接通的角色。
+    // 音频：麦克风（AudioRecord / eCapture）、喇叭（AudioTrack / WASAPI 回放与
+    // loopback 采集）；视频：摄像头（Camera2 JPEG 直出 / Media Foundation
+    // SourceReader）、副屏投屏（MediaProjection / DXGI 桌面复制，含 GDI 降级）。
+    // 收音机仍未落地，保持不声明，卡片禁用，不造假可用入口。
     peripheralRoles: const [
       PeripheralRole.microphone,
       PeripheralRole.speaker,
+      PeripheralRole.camera,
+      PeripheralRole.extendedScreen,
     ],
   );
   final channel = relay == null

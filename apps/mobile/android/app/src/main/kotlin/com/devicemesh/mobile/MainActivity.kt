@@ -1908,9 +1908,21 @@ class MainActivity : FlutterActivity() {
           } else {
             ok("麦克风下行已就绪（对端麦克风声音从本机输出播放，等待推流）")
           }
-          "camera" -> unsupported("摄像头管线尚未接入")
+          "camera" -> if (direction == "source") {
+            val granted = checkSelfPermission(android.Manifest.permission.CAMERA) ==
+              PackageManager.PERMISSION_GRANTED
+            if (granted) ok("摄像头上行已就绪（对端同意后开始采集）")
+            else failed("denied", "相机权限未授予：请先允许相机")
+          } else {
+            ok("摄像头下行已就绪（对端画面直接在本机预览，等待推流）")
+          }
           "radio" -> unsupported("收音机管线尚未接入")
-          "extendedScreen" -> unsupported("副屏管线尚未接入")
+          "extendedScreen" -> if (direction == "source") {
+            // 投屏上行需要系统屏幕录制授权，授权在真正启动采集时拉起。
+            ok("屏幕上行已就绪（对端同意后拉起屏幕录制授权）")
+          } else {
+            ok("副屏下行已就绪（对端画面直接在本机预览，等待推流）")
+          }
           else -> failed(
             "invalid-arg",
             "外设类型需为 speaker / microphone / camera / radio / extendedScreen",

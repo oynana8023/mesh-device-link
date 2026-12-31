@@ -2379,12 +2379,33 @@ void MeshPlatformHandler::HandleMethodCall(
         });
         return;
       }
-      if (role == "camera" || role == "radio" || role == "extendedScreen") {
+      // 摄像头 / 副屏（投屏）采集已落地（见 camera_capture.cpp / desktop_capture.cpp），
+      // 闸门不能再回 unsupported，否则用户一按就被拦在「管线尚未接入」。
+      // 收音机仍无 Windows 侧实现。
+      if (role == "radio") {
         result->Success(flutter::EncodableMap{
             {"success", false},
             {"errorCode", "unsupported"},
-            {"message", "Windows 侧摄像头 / 收音机 / 副屏管线尚未接入（音视频编解码待落地）"},
+            {"message", "Windows 侧收音机管线尚未接入"},
         });
+        return;
+      }
+      if (role == "camera" || role == "extendedScreen") {
+        if (direction == "sink") {
+          // 下行视频由 Dart 侧直接解码显示，本机无需预热原生渲染端点。
+          result->Success(flutter::EncodableMap{
+              {"success", true},
+              {"message", role == "camera"
+                              ? "摄像头下行已就绪，等待对端推流（本机直接预览）"
+                              : "副屏下行已就绪，等待对端推流（本机直接预览）"},
+          });
+          return;
+        }
+        std::string message = role == "camera"
+                                  ? "摄像头上行已就绪（对端同意后由 Media Foundation 采集）"
+                                  : "屏幕上行已就绪（对端同意后由桌面复制采集）";
+        result->Success(flutter::EncodableMap{
+            {"success", true}, {"message", message}});
         return;
       }
       std::string message;
