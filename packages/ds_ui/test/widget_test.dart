@@ -162,6 +162,28 @@ void main() {
     expect(find.textContaining('丢包'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 预览区按会话视频规格取宽高比，缺省仍 16:10', (tester) async {
+    // 1080p 屏幕推过来时按 16:9 显示，避免上下留黑边，也避免画面被拉伸。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      state: PeripheralStreamState.active,
+      preview: SizedBox.expand(key: Key('preview-1080p')),
+      previewAspect: 1920 / 1080,
+    )));
+    final ratio = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+    expect(ratio.aspectRatio, closeTo(16 / 9, 0.001));
+
+    // 竖屏手机投屏（1080×1920）按 9:16 显示。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.extendedScreen,
+      state: PeripheralStreamState.active,
+      preview: SizedBox.expand(key: Key('preview-portrait')),
+      previewAspect: 1080 / 1920,
+    )));
+    final portrait = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+    expect(portrait.aspectRatio, closeTo(9 / 16, 0.001));
+  });
+
   testWidgets('PeripheralCard 有预览帧时按 16:10 展示画面，无帧不占位', (tester) async {
     await tester.pumpWidget(wrap(const PeripheralCard(
       role: PeripheralRole.extendedScreen,

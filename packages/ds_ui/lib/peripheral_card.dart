@@ -54,6 +54,10 @@ class PeripheralCard extends StatelessWidget {
   /// 视频预览（投屏 / 摄像头画面）；无帧时为 null，不占位不留白框。
   final Widget? preview;
 
+  /// 预览区宽高比：优先按会话视频规格（如 1920×1080 → 1.777），缺省 16:10。
+  /// 不传就沿用历史默认，行为与旧版本一致。
+  final double? previewAspect;
+
   const PeripheralCard({
     super.key,
     required this.role,
@@ -72,6 +76,7 @@ class PeripheralCard extends StatelessWidget {
     this.onAccept,
     this.onReject,
     this.preview,
+    this.previewAspect,
   });
 
   /// 状态副标题与配色。
@@ -255,9 +260,19 @@ class PeripheralCard extends StatelessWidget {
           if (preview != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: AspectRatio(aspectRatio: 16 / 10, child: preview),
+              // 竖屏源（1080×1920）按 9:16 铺会高过卡片：AspectRatio 在受
+              // maxHeight 约束时会等比缩窄，既不留黑边也不撑破布局。
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 260),
+                    child: AspectRatio(
+                      aspectRatio: previewAspect ?? 16 / 10,
+                      child: preview,
+                    ),
+                  ),
+                ),
               ),
             ),
         ],

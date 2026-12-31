@@ -386,6 +386,13 @@ List<Widget> _peripheralSection(
     final frame = (isVideo && peerId != null)
         ? repository.latestVideoFrameOf(peerId, role)
         : null;
+    // 预览比例取会话协商的视频规格：1080p 按 16:9、竖屏手机按 9:16，避免拉伸
+    // 与上下黑边；规格缺失时组件内回落 16:10。
+    final videoSpec = session?.videoSpec;
+    final previewAspect =
+        (videoSpec != null && videoSpec.width > 0 && videoSpec.height > 0)
+            ? videoSpec.width / videoSpec.height
+            : null;
     return PeripheralCard(
       role: role,
       available: available,
@@ -394,6 +401,7 @@ List<Widget> _peripheralSection(
       state: session?.state,
       quality: quality,
       errorMessage: session?.errorMessage,
+      previewAspect: previewAspect,
       fallback: fallback,
       disabledHint: disabledHint,
       directionOptions: directionOptions(role),
