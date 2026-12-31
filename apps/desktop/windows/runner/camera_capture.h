@@ -29,6 +29,9 @@ using CameraFrameCallback = std::function<void(std::vector<uint8_t>)>;
 bool StartCameraCapture(const CameraCaptureOptions& options,
                         CameraFrameCallback on_frame, std::string* error);
 
+/// 运行期热调画质：只改 JPEG 质量与最小帧间隔，不重启 Media Foundation 会话。
+void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms);
+
 /// 停止采集并释放资源；重复调用安全。
 void StopCameraCapture();
 
