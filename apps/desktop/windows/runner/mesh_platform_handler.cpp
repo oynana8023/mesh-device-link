@@ -934,9 +934,9 @@ AudioEndpointProbe ProbeAudioEndpoint(EDataFlow flow) {
   return out;
 }
 
-// 当前屏幕亮度（0-100）：root\wmi WmiMonitorBrightnessInstances 首条 CurrentBrightness；
-// 监视器不暴露 WMI 亮度接口时返回 nullopt，不估算填充。
-std::optional<int> GetCurrentBrightnessPercent() {
+// 内置面板亮度读数（0-100）：root\wmi WmiMonitorBrightnessInstances 首条
+// CurrentBrightness；监视器不暴露 WMI 亮度接口时返回 nullopt，不估算填充。
+std::optional<int> GetWmiBrightnessPercent() {
   IWbemLocator* locator = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
                                 IID_IWbemLocator,
@@ -966,6 +966,71 @@ std::optional<int> GetCurrentBrightnessPercent() {
   services->Release();
   locator->Release();
   return result;
+}
+
+// DDC/CI 读亮度结果：主屏读数优先，其次任意一块读到的屏。
+struct DdcReadCtx {
+  int primary = -1;
+  int any = -1;
+};
+
+// 读单块物理显示器的亮度 VCP 0x10（MCCS），按 max 归一化到 0-100。
+BOOL CALLBACK DdcReadMonitorProc(HMONITOR h_monitor, HDC /*hdc*/,
+                                 LPRECT /*rect*/, LPARAM data) {
+  auto* ctx = reinterpret_cast<DdcReadCtx*>(data);
+  DWORD count = 0;
+  if (!GetNumberOfPhysicalMonitorsFromHMONITOR(h_monitor, &count) || count == 0) {
+    return TRUE;
+  }
+  std::vector<PHYSICAL_MONITOR> monitors(count);
+  if (!GetPhysicalMonitorsFromHMONITOR(h_monitor, count, monitors.data())) {
+    return TRUE;
+  }
+  MONITORINFO info{};
+  info.cbSize = sizeof(MONITORINFO);
+  const bool is_primary = GetMonitorInfoW(h_monitor, &info) &&
+                          (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+  for (DWORD i = 0; i < count; ++i) {
+    DWORD current = 0;
+    DWORD max_value = 0;
+    if (!GetVCPFeatureAndVCPFeatureReply(monitors[i].hPhysicalMonitor, 0x10,
+                                         nullptr, &current, &max_value)) {
+      continue;
+    }
+    if (max_value == 0) continue;
+    long long percent =
+        static_cast<long long>(current) * 100 / static_cast<long long>(max_value);
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    if (ctx->any < 0) ctx->any = static_cast<int>(percent);
+    if (is_primary) ctx->primary = static_cast<int>(percent);
+  }
+  DestroyPhysicalMonitors(count, monitors.data());
+  return TRUE;
+}
+
+// 外接屏亮度读数：DDC/CI 是台式机 / 显示器不经 Windows 面板控制的唯一可读路径。
+std::optional<int> ReadBrightnessDdcCi() {
+  DdcReadCtx ctx;
+  EnumDisplayMonitors(nullptr, nullptr, DdcReadMonitorProc,
+                     reinterpret_cast<LPARAM>(&ctx));
+  if (ctx.primary >= 0) return ctx.primary;
+  if (ctx.any >= 0) return ctx.any;
+  return std::nullopt;
+}
+
+// 当前屏幕亮度（0-100）：内置面板走 WMI；WMI 不可读时退回 DDC/CI。
+// DDC/CI 单次读经 I2C，部分显示器要数百毫秒，5 秒内复用上次读数，
+// 避免拖慢遥测循环；读数本身仍来自真实硬件，不做估算。
+std::optional<int> GetCurrentBrightnessPercent() {
+  if (auto wmi = GetWmiBrightnessPercent()) return wmi;
+  static std::optional<int> cached_ddc;
+  static ULONGLONG cached_at = 0;
+  const ULONGLONG now = GetTickCount64();
+  if (cached_ddc.has_value() && now - cached_at < 5000) return cached_ddc;
+  cached_ddc = ReadBrightnessDdcCi();
+  cached_at = now;
+  return cached_ddc;
 }
 
 // 单条诊断探测结果；value 为空时不带该字段，message 记录失败原因 / 备注。
@@ -1036,14 +1101,26 @@ flutter::EncodableList BuildDiagnosticProbes() {
         ren.message));
   }
 
-  if (auto brightness = GetCurrentBrightnessPercent()) {
+  // 亮度读数是「WMI 内置面板 + DDC/CI 外接屏」两条路径，分开记录，
+  // 便于按诊断日志判断这台机器到底卡在哪一条。
+  if (auto wmi = GetWmiBrightnessPercent()) {
     probes.push_back(ProbeEntry("display.brightness", "WMI root\\wmi",
         "WmiMonitorBrightnessInstances.CurrentBrightness", "ok",
-        static_cast<int64_t>(*brightness), ""));
+        static_cast<int64_t>(*wmi), ""));
   } else {
     probes.push_back(ProbeEntry("display.brightness", "WMI root\\wmi",
         "WmiMonitorBrightnessInstances.CurrentBrightness", "empty",
         flutter::EncodableValue(), "监视器未暴露 WMI 亮度接口"));
+  }
+  if (auto ddc = ReadBrightnessDdcCi()) {
+    probes.push_back(ProbeEntry("display.brightness.ddc", "DDC/CI",
+        "GetVCPFeatureAndVCPFeatureReply(0x10)", "ok",
+        static_cast<int64_t>(*ddc), ""));
+  } else {
+    probes.push_back(ProbeEntry("display.brightness.ddc", "DDC/CI",
+        "GetVCPFeatureAndVCPFeatureReply(0x10)", "empty",
+        flutter::EncodableValue(),
+        "外接屏未响应亮度 VCP 0x10（显示器 DDC/CI 未开启或不支持）"));
   }
 
   // 开机以来运行时长（ms）：kernel32 GetTickCount64，恒可读。

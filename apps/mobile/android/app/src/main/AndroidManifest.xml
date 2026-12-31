@@ -55,6 +55,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 系统声共享：Android 14+ 使用 MediaProjection 前必须运行 mediaProjection 类型前台服务 -->
+        <service
+            android:name=".MediaProjectionService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- 通知读取监听服务（只读）；授权在系统“通知使用权”设置中开启 -->
         <service
             android:name=".MeshNotificationListenerService"

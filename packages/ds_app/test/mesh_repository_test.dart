@@ -2709,6 +2709,55 @@ void main() {
     repo.dispose();
   });
 
+  test('原生采集启动回执报失败时，会话落 error 态并释放轨道', () async {
+    // Android 系统声采集需要用户授权屏幕录制：拒绝授权 / 版本过低 / 轨道初始化
+    // 失败时原生回 {success:false, message}。仓库必须把该回执灌回会话错误态，
+    // 而不是让 UI 继续显示“正在推流”。
+    const channelName = 'devicemesh/bridge-source-fail';
+    final messenger = TestDefaultBinaryMessenger(_FakeMessenger());
+    final channel =
+        MethodChannel(channelName, const StandardMethodCodec(), messenger);
+    final methods = <String>[];
+    messenger.setMockMessageHandler(channelName, (message) async {
+      final call = const StandardMethodCodec().decodeMethodCall(message);
+      methods.add(call.method);
+      if (call.method == 'startSystemAudioCapture') {
+        return const StandardMethodCodec().encodeSuccessEnvelope(
+          <String, Object?>{
+            'success': false,
+            'message': '已拒绝屏幕录制授权，无法采集系统声',
+          },
+        );
+      }
+      return const StandardMethodCodec().encodeSuccessEnvelope(true);
+    });
+
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      channel: control,
+      platformBridge: channel,
+    );
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.source,
+      peerId: 'p1',
+    );
+    // 回执异步回灌，让微任务跑完再断言。
+    await Future<void>.delayed(Duration.zero);
+
+    final session = repo.peripheralSessionOf('p1', PeripheralRole.speaker);
+    expect(session, isNotNull);
+    expect(session!.state, PeripheralStreamState.error);
+    expect(session.errorMessage, contains('已拒绝屏幕录制授权'));
+    // 半启动资源必须回收，避免留下悬空的采集轨道。
+    expect(methods, contains('stopSystemAudioCapture'));
+    repo.dispose();
+  });
+
   test('通道先挂载时，发起 sink 会话激活后重挂回放桥接', () async {
     const channelName = 'devicemesh/bridge-order';
     final messenger = TestDefaultBinaryMessenger(_FakeMessenger());

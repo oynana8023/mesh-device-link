@@ -2682,7 +2682,12 @@ class MeshRepository extends ChangeNotifier {
       };
 
   /// 会话进入采集态后拉起原生采集循环；非 source 或无原生采集静默忽略。
-  void _nativeStartSource(PeripheralStreamController controller) {
+  ///
+  /// 原生回执明确报告失败时（例如 Android 系统声采集需要屏幕录制授权而用户
+  /// 拒绝、系统版本过低、端点被占用、Windows 侧 WASAPI 初始化失败），把会话
+  /// 落到 error 态并释放半启动的原生轨道，避免「界面显示在推流、实际一帧未出」
+  /// 的假成功。桥接缺失或原生 NotImplemented 仍按既有静默口径处理。
+  Future<void> _nativeStartSource(PeripheralStreamController controller) async {
     if (controller.session.direction != PeripheralStreamDirection.source) {
       return;
     }
@@ -2696,9 +2701,37 @@ class MeshRepository extends ChangeNotifier {
     if (session.role == PeripheralRole.microphone) {
       args['source'] = 'mic';
     }
-    _platformBridge
-        ?.invokeMethod<Map<Object?, Object?>>(methods.$1, args)
-        .catchError((_) => null);
+    Object? reply;
+    try {
+      reply = await _platformBridge?.invokeMethod<Object?>(methods.$1, args);
+    } catch (_) {
+      // 桥接缺失 / 原生未实现：不伪造成功，也不把未接通误判为失败。
+      return;
+    }
+    // 回执期间会话可能已被停止或已失败：不再覆盖终态。
+    if (!controller.isActive) return;
+    final failure = _sourceStartFailure(reply);
+    if (failure == null) return;
+    _nativeStopPeripheral(controller);
+    controller.fail(failure);
+    _notify();
+  }
+
+  /// 解析原生采集启动回执：只在明确报告失败时返回可读原因，其余返回 null。
+  ///
+  /// 回执形态：`{success: bool, message: String?}`（双端侧车标准回执）、
+  /// `bool`（旧口径布尔回执）、`null`（桥接未实现）。`success` 缺失或非布尔
+  /// 时按成功处理，保持对旧原生的宽松兼容。
+  static String? _sourceStartFailure(Object? reply) {
+    if (reply is bool) return reply ? null : '原生采集启动被拒绝';
+    if (reply is Map) {
+      if (reply['success'] == false) {
+        final message = reply['message'];
+        if (message is String && message.trim().isNotEmpty) return message;
+        return '原生采集启动失败';
+      }
+    }
+    return null;
   }
 
   /// 停止会话对应的原生侧车：source 停采集，sink 释放回放轨道；缺失静默忽略。
@@ -2885,7 +2918,7 @@ class MeshRepository extends ChangeNotifier {
     final controller = _peripheralControllers[key];
     controller?.acceptInbound();
     if (controller != null) {
-      _nativeStartSource(controller);
+      unawaited(_nativeStartSource(controller));
       unawaited(_ensureMediaChannel(controller));
     }
     final channel = _streamChannels[key];
@@ -2980,7 +3013,7 @@ class MeshRepository extends ChangeNotifier {
 
     if (receipt.success) {
       controller.activate();
-      _nativeStartSource(controller);
+      unawaited(_nativeStartSource(controller));
       unawaited(_ensureMediaChannel(controller));
     } else {
       controller.fail(receipt.message ?? _dict.peripheralStartFailed);

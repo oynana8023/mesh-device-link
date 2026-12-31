@@ -1395,3 +1395,51 @@
 **验证基线**：七处 Dart analyze 0 issue；ds_protocol 169 / ds_sensor 18 / ds_control 212 / ds_ui 69 / ds_app 268 / mobile 4 / desktop 9 全绿；relay 42 pass；C++ / Kotlin 由 build-desktop / build-android 兜底编译。
 
 **边界 / 待真机**：方向选择只决定出站发起方向；入站会话方向由对端 peripheralStart 信令携带，本地接纳后按会话既有方向挂载。分段交互在真机窄屏 / 横竖屏下的观感待回归；真实出声 / 出麦链路仍受 43 段原生待真机项约束。
+
+### 45. Android 系统声采集真实落地（AudioPlaybackCapture + MediaProjection 授权）
+
+**背景**：43 段把 speaker 方向接通到 `startSystemAudioCapture`，但 Android 侧仍是 unsupported 占位——「手机充当电脑音响」两个方向里，Android 作为音频 source 那一半从未真正采集过系统声。Android 的系统声只能经 `AudioPlaybackCapture` 拿，而它必须挂在一个 `MediaProjection` 令牌上，令牌只能由系统「屏幕录制」授权弹窗发放，因此这条链路天然带一次用户确认。
+
+**本轮落地**：
+- `MainActivity` 新增 `startSystemAudioCapture` / `stopSystemAudioCapture` 真实实现：API < 29 直接回 unsupported；已采集回 ok 幂等；等待授权期间再点回 unsupported（提示去系统弹窗允许）。
+- 授权流程按 `MediaProjectionManager.createScreenCaptureIntent()` + `startActivityForResult` 走（FlutterActivity 不是 ComponentActivity，不能用 `registerForActivityResult`），`override onActivityResult` 处理 `PROJECTION_REQUEST_CODE=1002`，其余 requestCode `super` 转发，避免吞掉 Flutter 自身的插件回调。
+- 授权通过后：`getMediaProjection(resultCode, data)` → `registerCallback`（系统撤销 / 用户停止录制时自动收尾）→ `AudioPlaybackCaptureConfiguration.Builder(token).addMatchingUsage(USAGE_MEDIA).addMatchingUsage(USAGE_GAME)` → `AudioRecord.Builder` 按协商 spec（采样率 / 声道 / 16bit）建轨道，buffer 取 `max(minBuffer, sampleRate/5)`。
+- 采集线程沿用麦克风范式：`record.read` 分块 → `channel.invokeMethod("onAudioFrame", chunk)` 上行；停止时退出线程、`stop/release` 轨道、`stop` 投影令牌。拒绝授权、令牌或轨道初始化失败、`startRecording` 异常全部回 unsupported + 可读原因，不伪造采集。
+- 新增 `MediaProjectionService.kt`（`Service` + `startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)`，通知通道 `devicemesh_media_projection`，smallIcon 用系统 `ic_media_play` 免加资源），Manifest 补 `<service android:name=".MediaProjectionService" android:exported="false" android:foregroundServiceType="mediaProjection" />`。Android 14+ 不先跑这个前台服务，`getMediaProjection` 会抛 SecurityException，这是硬要求而非可选项。
+- 诊断暗门补 `audio.systemCapture`（key / `AudioPlaybackCapture` / `Build.VERSION.SDK_INT`，ok 或 empty，备注「需用户授权屏幕录制」）。
+- `onPause` / `onDestroy` 一并 `stopSystemAudioCapture()`：界面退到后台后 Dart 不再出帧，留着采集只会白占录屏指示。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_app 269 全绿（新增 1 例）；其余包不受影响；relay 42 pass；Kotlin 由 build-android 流水线兜底编译。
+
+**边界 / 待真机**：
+- 被捕获的应用按系统策略会被系统静音，这正是「本机不再外放、声音改由对端音响发出」的预期表现；只捕获 `USAGE_MEDIA` / `USAGE_GAME`，通话与语音助手不在范围内。
+- **后台常驻播采未落地**：当前音频帧全靠 Dart 侧编码上行，App 进后台 Dart 不出帧，所以「手机锁屏当音响」「电脑后台当音响」两个场景要等前台服务 + 原生直连码流（不经 Dart）落地后才能真正闭环。本轮不假装能后台跑。
+- 编码仍为 pcm16 裸流（未上 Opus/AAC），跨网络带宽占用高；抖动缓冲、乱序重排、双端采样率/声道对齐、断网续传仍待真机联调。
+
+### 46. 原生采集启动失败回执回灌会话错误态
+
+**背景**：`_nativeStartSource` 此前是 void + fire-and-forget，原生回 `{success:false, message}` 也不上屏：UI 上会话一直显示「在线 / 推流中」，实际一帧未出。45 段让 Android 系统声采集开始真的可能失败（用户拒绝授权、版本过低、轨道初始化失败），这个洞必须先补，否则「诚实禁用」在界面上失效。
+
+**本轮落地**：
+- `_nativeStartSource` 改为 `Future<void>`：`invokeMethod<Object?>` 拿回执 → `_sourceStartFailure` 解析 → 明确失败时先 `_nativeStopPeripheral` 回收半启动轨道，再 `controller.fail(message)` 落 error 态并 `_notify()` 刷新 UI。
+- 回执兼容三种形态：`{success, message}`（双端侧车标准回执）、`bool`（旧口径）、`null`（桥接未实现，保持既有静默口径，既不伪造成功也不误判失败）；`success` 缺失或非布尔按成功处理。
+- 回执期间会话可能已被用户停止 / 已失败：`if (!controller.isActive) return;` 不覆盖终态。
+- 两处调用点（`acceptInboundPeripheral` 入站同意、`startPeripheral` 出站发起）改为 `unawaited(...)`，不阻塞信令返回。
+- 补 ds_app 单测：mock 原生回 `{success:false, message:'已拒绝屏幕录制授权，无法采集系统声'}` 时，会话落 `error`、`errorMessage` 带原因、且发出 `stopSystemAudioCapture` 回收轨道。
+
+**验证基线**：七处 Dart analyze 0 issue；ds_app 269 全绿；relay 42 pass。
+
+**边界**：sink 方向（本机外放）原生无显式启动回执（帧到才建轨道），失败仍只能在播放侧体现；视频 sink 的 `stopVideoRender` 原生未实现，按原口径静默。
+
+### 47. Windows 外接屏亮度读数（DDC/CI 回读）
+
+**背景**：真机日志里 `display.brightness · WMI root\wmi` 是 `empty`（台式外接屏没有 WMI 亮度接口），`GetCurrentBrightnessPercent()` 只走 WMI 就返回 nullopt，导致遥测里没有亮度、手机上亮度滑块既没有初始值也看不到对端当前亮度。写方向此前已有 DDC/CI 兜底（`SetVCPFeature` 0x10），读方向一直是空缺。
+
+**本轮落地**：
+- 新增 `ReadBrightnessDdcCi()`：`EnumDisplayMonitors` → `GetNumberOfPhysicalMonitorsFromHMONITOR` / `GetPhysicalMonitorsFromHMONITOR` → `GetVCPFeatureAndVCPFeatureReply(handle, 0x10, ...)` 读当前值与最大值，按 `max_value` 归一化到 0-100；优先主屏（`MONITORINFOF_PRIMARY`），否则取任一读到的屏。
+- `GetCurrentBrightnessPercent()` 改为「WMI 内置面板优先 → DDC/CI 兜底」，并对 DDC 结果做 5 秒缓存：DDC 单次读走 I2C，部分显示器要数百毫秒，逐秒遥测会拖慢循环；缓存只复用真实读数，不做估算。
+- 原 WMI 读数改名 `GetWmiBrightnessPercent()`，语义更直白；诊断暗门把亮度拆成两条——`display.brightness`（WMI）与 `display.brightness.ddc`（DDC/CI，VCP 0x10），读不到时备注「显示器 DDC/CI 未开启或不支持」，便于按日志判断卡在哪条路径。
+
+**验证基线**：C++ 由 build-desktop 流水线兜底编译；Dart 侧协议 / UI 无需改动（`display.brightness` 键沿用）。
+
+**边界**：DDC/CI 需要显示器菜单里打开 DDC/CI 且线材支持（HDMI/DP 一般可以，部分转接器不行）；笔记本内置屏走 WMI 那条，不受影响；亮度写与读可能因显示器固件延迟而不完全同步，属硬件特性。

@@ -23,9 +23,13 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Looper
 import android.media.MediaMetadata
 import android.media.RingtoneManager
 import android.media.session.MediaController
@@ -103,6 +107,22 @@ class MainActivity : FlutterActivity() {
   @Volatile
   private var screenCapturing = false
 
+  /// 系统声采集（AudioPlaybackCapture）：MediaProjection 令牌 / 采集轨道 / 线程。
+  /// 每次会话都要用户重新授权；未授权、低版本或初始化失败一律回执 unsupported。
+  private var projection: MediaProjection? = null
+  private var systemAudioRecord: AudioRecord? = null
+  private var systemAudioThread: Thread? = null
+
+  /// 系统声采集循环标志；置 false 后线程退出并释放轨道与投影令牌。
+  @Volatile
+  private var systemAudioCapturing = false
+
+  /// 等待屏幕录制授权结果的调用回执；结果经 [onActivityResult] 回包。
+  private var pendingProjectionResult: MethodChannel.Result? = null
+
+  /// 等待授权期间暂存的采集规格；授权通过后按此规格建轨道。
+  private var pendingSystemAudioSpec: AudioSpecConfig = AudioSpecConfig(44100, 1, 16)
+
   /// 上一次 /proc/stat 采样基线，用于计算两次之间的 CPU 占用。
   private var lastCpuTotal: Long = 0
   private var lastCpuIdle: Long = 0
@@ -118,6 +138,9 @@ class MainActivity : FlutterActivity() {
   companion object {
     const val CHANNEL = "com.devicemesh/control"
     private const val PERMISSION_REQUEST_CODE = 1001
+
+    /// 屏幕录制（MediaProjection）授权请求码；授权结果在 [onActivityResult] 回包。
+    private const val PROJECTION_REQUEST_CODE = 1002
 
     /// 本地网络 / 附近设备权限：常量随 SDK 版本演进，用字符串字面量避免
     /// 在旧 compileSdk 下引用不存在的 Manifest 常量导致编译失败。
@@ -234,12 +257,14 @@ class MainActivity : FlutterActivity() {
           result.success(true)
         }
 
-        // 系统声 loopback 上行：Android 系统声采集（AudioPlaybackCapture /
-        // MediaProjection）管线待真机落地；未接通前回 unsupported，不伪造采集。
-        "startSystemAudioCapture" -> {
-          result.success(unsupported("系统声上行尚未接入（AudioPlaybackCapture 待真机）"))
-        }
+        // 系统声上行：AudioPlaybackCapture 采集本机系统回放声（Android 10+，
+        // 需用户授权一次屏幕录制）。PCM 块经 onAudioFrame 回传 Dart 码流通道。
+        "startSystemAudioCapture" -> startSystemAudioCapture(
+          result,
+          call.argument<Map<String, Any?>>("spec"),
+        )
         "stopSystemAudioCapture" -> {
+          stopSystemAudioCapture()
           result.success(true)
         }
 
@@ -377,6 +402,10 @@ class MainActivity : FlutterActivity() {
     stopSpeakerPlayback()
     stopCameraCapture()
     stopScreenCapture()
+    // 系统声采集随界面退到后台一起收尾：码流全靠 Dart 侧编码上行，
+    // 界面不可见后 Dart 不再出帧，留着采集只会白占麦克风/录屏指示。
+    // 后台常驻播采需前台服务 + 原生直连码流，列为待落地项。
+    stopSystemAudioCapture()
     super.onPause()
   }
 
@@ -386,6 +415,7 @@ class MainActivity : FlutterActivity() {
     stopSpeakerPlayback()
     stopCameraCapture()
     stopScreenCapture()
+    stopSystemAudioCapture()
     super.onDestroy()
   }
 
@@ -707,6 +737,15 @@ class MainActivity : FlutterActivity() {
       if (audioDevices.isEmpty()) "empty" else "ok",
       audioDevices.joinToString(", "))
 
+    // 系统声上行（AudioPlaybackCapture）：API 29+ 才有；实际采集还须用户
+    // 每次授权屏幕录制，这里只反映能力面与当前前台服务类型声明。
+    val systemCaptureOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    probes += probeEntry("audio.systemCapture", "AudioPlaybackCapture",
+      "Build.VERSION.SDK_INT", if (systemCaptureOk) "ok" else "empty",
+      Build.VERSION.SDK_INT,
+      if (systemCaptureOk) "需用户授权屏幕录制（MediaProjection）"
+      else "系统声采集需 Android 10 及以上")
+
     // 屏幕亮度（系统全局 0-255 归一化）。
     val brightnessRaw = Settings.System.getInt(contentResolver,
       Settings.System.SCREEN_BRIGHTNESS, -1)
@@ -1019,6 +1058,175 @@ class MainActivity : FlutterActivity() {
     micRecord?.stop()
     micRecord?.release()
     micRecord = null
+  }
+
+  /// 启动系统声采集：本机作为音频 source 时，把系统回放声（音乐 / 视频 /
+  /// 游戏）经 AudioPlaybackCapture 采上来，经 `onAudioFrame` 回传 Dart 码流通道。
+  ///
+  /// 走官方授权流程：Android 10+ 首次调用拉起系统「录屏 / 屏幕录制」授权弹窗，
+  /// 授权结果在 [onActivityResult] 回包后才真正建轨道。低版本、拒绝授权、
+  /// 令牌或轨道初始化失败一律回执 unsupported 并附可读原因，不伪造采集。
+  ///
+  /// 被捕获的应用按系统策略会被静音（这正是「本机不再外放、声音改由对端音响
+  /// 发出」的预期表现）；只捕获 USAGE_MEDIA / USAGE_GAME，电话与助手类音频
+  /// 不在捕获范围。
+  private fun startSystemAudioCapture(
+    result: MethodChannel.Result,
+    specArgs: Map<String, Any?>?,
+  ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      result.success(unsupported("系统声采集需 Android 10 及以上"))
+      return
+    }
+    if (systemAudioCapturing) {
+      result.success(ok("系统声已在采集"))
+      return
+    }
+    if (pendingProjectionResult != null) {
+      result.success(unsupported("正在等待屏幕录制授权，请在系统弹窗中选择允许"))
+      return
+    }
+    val manager =
+      getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+    if (manager == null) {
+      result.success(unsupported("系统未提供 MediaProjectionManager"))
+      return
+    }
+    pendingProjectionResult = result
+    pendingSystemAudioSpec = parseAudioSpec(specArgs)
+    // 拉起系统授权弹窗；用户允许后才拿到可用的投影令牌。
+    startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST_CODE)
+  }
+
+  /// 屏幕录制授权回调：允许则按缓存的规格建轨道，拒绝则如实回执。
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode == PROJECTION_REQUEST_CODE) {
+      val pending = pendingProjectionResult
+      pendingProjectionResult = null
+      if (pending == null) return
+      if (resultCode != RESULT_OK || data == null) {
+        pending.success(unsupported("已拒绝屏幕录制授权，无法采集系统声"))
+        return
+      }
+      beginSystemAudioCapture(pending, resultCode, data)
+      return
+    }
+    super.onActivityResult(requestCode, resultCode, data)
+  }
+
+  /// 按授权结果创建 MediaProjection 令牌与 AudioPlaybackCapture 轨道并开始采集。
+  private fun beginSystemAudioCapture(
+    result: MethodChannel.Result,
+    resultCode: Int,
+    data: Intent,
+  ) {
+    val manager =
+      getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+    val token = try {
+      manager?.getMediaProjection(resultCode, data)
+    } catch (_: Exception) {
+      null
+    }
+    if (token == null) {
+      result.success(unsupported("屏幕录制令牌获取失败（可能缺少前台服务或系统拒绝）"))
+      return
+    }
+
+    // Android 14+ 使用 MediaProjection 前必须先运行 mediaProjection 类型前台服务，
+    // 否则 getMediaProjection 会抛 SecurityException；这里按版本拉起最小前台服务。
+    MediaProjectionService.start(this)
+
+    token.registerCallback(
+      object : MediaProjection.Callback() {
+        // 系统撤销授权 / 用户停止录制：同步收尾，避免采集线程悬空。
+        override fun onStop() {
+          stopSystemAudioCapture()
+        }
+      },
+      Handler(Looper.getMainLooper()),
+    )
+
+    val spec = pendingSystemAudioSpec
+    val sampleRate = spec.sampleRate
+    val channelConfig = spec.channelIn
+    val audioFormat = spec.encoding
+    val minBuffer = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+    val bufferSize = maxOf(minBuffer, sampleRate / 5)
+
+    val record = try {
+      val config = AudioPlaybackCaptureConfiguration.Builder(token)
+        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+        .build()
+      AudioRecord.Builder()
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setSampleRate(sampleRate)
+            .setChannelMask(channelConfig)
+            .setEncoding(audioFormat)
+            .build(),
+        )
+        .setBufferSizeInBytes(bufferSize)
+        .setAudioPlaybackCaptureConfig(config)
+        .build()
+    } catch (_: Exception) {
+      null
+    }
+    if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+      record?.release()
+      try {
+        token.stop()
+      } catch (_: Exception) {
+        // 令牌已失效时 stop 也会抛；这里不影响回执。
+      }
+      MediaProjectionService.stop(this)
+      result.success(unsupported("系统声轨道初始化失败：设备可能不支持回放捕获"))
+      return
+    }
+
+    projection = token
+    systemAudioRecord = record
+    systemAudioCapturing = true
+    try {
+      record.startRecording()
+    } catch (_: Exception) {
+      stopSystemAudioCapture()
+      result.success(unsupported("系统声采集启动失败（回放捕获未获系统放行）"))
+      return
+    }
+    systemAudioThread = Thread {
+      val block = ByteArray(sampleRate / 10)
+      while (systemAudioCapturing) {
+        val read = record.read(block, 0, block.size)
+        if (read > 0) {
+          val chunk = if (read == block.size) block else block.copyOf(read)
+          channel.invokeMethod("onAudioFrame", chunk)
+        }
+      }
+    }
+    systemAudioThread?.start()
+    result.success(ok("系统声采集已启动"))
+  }
+
+  /// 停止系统声采集：退出采集线程、释放轨道与投影令牌、停止前台服务。
+  /// 重复调用安全；系统撤销授权时由 MediaProjection.Callback 主动调用。
+  private fun stopSystemAudioCapture() {
+    systemAudioCapturing = false
+    systemAudioThread?.join(200)
+    systemAudioThread = null
+    systemAudioRecord?.stop()
+    systemAudioRecord?.release()
+    systemAudioRecord = null
+    val token = projection
+    projection = null
+    if (token != null) {
+      try {
+        token.stop()
+      } catch (_: Exception) {
+        // 令牌已被系统回收时 stop 会抛；吞掉即可，资源已不可用。
+      }
+    }
+    MediaProjectionService.stop(this)
   }
 
   /// 惰性创建扬声器 AudioTrack：按协商规格（缺省 44.1kHz 单声道 16-bit）配置。
