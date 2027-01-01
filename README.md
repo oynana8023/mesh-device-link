@@ -17,17 +17,17 @@
 
 ## 功能现状
 
-## 下载安装（v0.3.0）
+## 下载安装（v0.4.0）
 
 直接下载现成安装包，两台设备各装一个、配对一次就能互控：
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Android | [app-arm64-v8a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-arm64-v8a-release.apk) | 现代手机（绝大多数机型） |
-| Android | [app-armeabi-v7a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-armeabi-v7a-release.apk) | 老机型 / 32 位 |
-| Android | [app-x86_64-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-x86_64-release.apk) | 模拟器 / x86 平板 |
-| Windows | [device-mesh-windows-0.3.0.zip](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/device-mesh-windows-0.3.0.zip) | 免安装绿色版，解压双击 `device_mesh.exe` |
-| Windows | `device-mesh-windows-<版本>-setup.exe` | **v0.4.0 起提供**：下一步装完的安装器，自带开始菜单与卸载入口，装到 `%LOCALAPPDATA%\Programs\DeviceMesh`，不弹 UAC、不需要管理员；卸载不删配对记录与设置 |
+| Android | [app-arm64-v8a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.4.0/app-arm64-v8a-release.apk) | 现代手机（绝大多数机型） |
+| Android | [app-armeabi-v7a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.4.0/app-armeabi-v7a-release.apk) | 老机型 / 32 位 |
+| Android | [app-x86_64-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.4.0/app-x86_64-release.apk) | 模拟器 / x86 平板 |
+| Windows | [device-mesh-windows-0.4.0.zip](https://github.com/oynana8023/mesh-device-link/releases/download/v0.4.0/device-mesh-windows-0.4.0.zip) | 免安装绿色版，解压双击 `device_mesh.exe` |
+| Windows | [device-mesh-windows-0.4.0-setup.exe](https://github.com/oynana8023/mesh-device-link/releases/download/v0.4.0/device-mesh-windows-0.4.0-setup.exe) | 下一步装完的安装器，自带开始菜单与卸载入口，装到 `%LOCALAPPDATA%\Programs\DeviceMesh`，不弹 UAC、不需要管理员；卸载不删配对记录与设置 |
 
 全部产物见 [Releases](https://github.com/oynana8023/mesh-device-link/releases)。APK 目前用 Flutter 默认调试签名，装机时系统会提示「未知来源」，自己用忽略即可；要上架商店必须换自己的 keystore。Windows 版要求 Win10 1809+（Flutter 桌面端官方下限，Win7/8 不支持）。
 
