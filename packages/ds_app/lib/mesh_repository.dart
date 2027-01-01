@@ -117,7 +117,30 @@ class MeshRepository extends ChangeNotifier {
       case 'onVideoFrame':
         final args = call.arguments;
         if (args is List) {
+          // 旧口径：裸字节 = MJPEG。
           handleNativeVideoFrame(Uint8List.fromList(args.cast<int>()));
+        } else if (args is Map) {
+          // 新口径：{data, codec, keyframe}。编码随帧走，编码器回落时也不解错。
+          final map = args.cast<Object?, Object?>();
+          final data = map['data'];
+          Uint8List? bytes;
+          if (data is Uint8List) {
+            bytes = data;
+          } else if (data is List) {
+            bytes = Uint8List.fromList(data.cast<int>());
+          }
+          if (bytes != null && bytes.isNotEmpty) {
+            final codec = decodeEnumOrNull(
+                  VideoEncoding.values,
+                  asStringOrNull(map['codec']),
+                ) ??
+                VideoEncoding.mjpeg;
+            handleNativeVideoFrame(
+              bytes,
+              codec: codec,
+              keyframe: map['keyframe'] != false,
+            );
+          }
         }
         return null;
       case 'onHardwareInfo':
@@ -405,6 +428,19 @@ class MeshRepository extends ChangeNotifier {
 
   /// 最近一次 video 帧通知时间（ms）：限流 10fps 重绘，避免每帧都重建整页。
   final Map<String, int> _lastVideoNotifyAt = {};
+
+  /// 入站 H.264 连续解码失败次数（按会话）：容器解码器偶发丢帧会自己恢复，
+  /// 连续失败到阈值才说明这台设备真的解不了，此时停止尝试并落审计。
+  final Map<String, int> _h264DecodeFailures = {};
+
+  /// 已放弃 H.264 解码的会话：对端编码协商不会自动改回来，避免每帧都空转。
+  final Set<String> _h264DecodeDisabled = {};
+
+  /// 连续失败阈值：5 帧 ≈ 半秒，足够扛过网络抖造成的缺参考帧。
+  static const int _h264DecodeFailureLimit = 5;
+
+  /// 入站 H.264 帧解码钩子（测试注入；默认走平台侧车 `decodeH264Frame`）。
+  Future<Uint8List?> Function(Uint8List frame)? h264FrameDecoder;
 
   /// 各会话帧采样器：按时间窗口估算 fps / 码率 / 抖动，与会话同 key。
   final Map<String, _FrameSample> _streamSamples = {};
@@ -3811,6 +3847,7 @@ class MeshRepository extends ChangeNotifier {
     _gateTuners.remove(key);
     _videoGovernors.remove(key);
     _lastVideoTuneAt.remove(key);
+    _h264DecodeFailures.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
@@ -3927,6 +3964,74 @@ class MeshRepository extends ChangeNotifier {
         _ => null,
       };
 
+  /// 入站 H.264 帧 → 原生解码 → JPEG → 复用现有 `Image.memory` 渲染路径。
+  ///
+  /// 解码失败不清画面、不抛异常：保留上一张可显示的画面，连续失败到阈值才
+  /// 停止尝试并落一条审计，让用户知道「对端推的是 H.264，本机解不了」而不是
+  /// 看着卡死猜原因。
+  Future<void> _ingestH264Frame(String key, Uint8List frame) async {
+    if (_h264DecodeDisabled.contains(key)) return;
+    final decoder = h264FrameDecoder ?? _decodeH264FrameNative;
+    Uint8List? jpeg;
+    try {
+      jpeg = await decoder(frame);
+    } catch (_) {
+      jpeg = null;
+    }
+    if (jpeg == null || jpeg.isEmpty) {
+      final failures = (_h264DecodeFailures[key] ?? 0) + 1;
+      _h264DecodeFailures[key] = failures;
+      if (failures >= _h264DecodeFailureLimit) {
+        _h264DecodeDisabled.add(key);
+        final sep = key.lastIndexOf(':');
+        final peerId = sep > 0 ? key.substring(0, sep) : key;
+        addAudit(AuditEntry(
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          actorDeviceId: peerId,
+          targetDeviceId: localDeviceId,
+          action: 'video:h264Decode',
+          permission: null,
+          result: AuditResult.failed,
+          errorCode: 'decodeUnsupported',
+          channel: _channelLabelOf(peerId),
+          summary: _dict.videoDecodeUnsupported,
+          requestId: 'h264-$peerId-${DateTime.now().microsecondsSinceEpoch}',
+        ));
+        _notify();
+      }
+      return;
+    }
+    _h264DecodeFailures.remove(key);
+    _latestVideoFrames[key] = jpeg;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastAt = _lastVideoNotifyAt[key] ?? 0;
+    if (nowMs - lastAt >= _videoNotifyMinIntervalMs) {
+      _lastVideoNotifyAt[key] = nowMs;
+      _notify();
+    }
+  }
+
+  /// 默认解码实现：交平台侧车（Android MediaCodec / Windows Media Foundation）。
+  /// 未实现该方法或原生报错时返回 null，由上层按失败计数处理。
+  Future<Uint8List?> _decodeH264FrameNative(Uint8List frame) async {
+    final bridge = _platformBridge;
+    if (bridge == null) return null;
+    try {
+      final raw = await bridge.invokeMethod<Object?>('decodeH264Frame', frame);
+      if (raw is Uint8List) return raw;
+      if (raw is List) return Uint8List.fromList(raw.cast<int>());
+      return null;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// 测试可见：某会话是否已放弃 H.264 解码。
+  bool h264DecodeDisabledFor(String peerId, PeripheralRole role) =>
+      _h264DecodeDisabled.contains(_peripheralKey(peerId, role));
+
   /// 会话进入采集态后拉起原生采集循环；非 source 或无原生采集静默忽略。
   ///
   /// 原生回执明确报告失败时（例如 Android 系统声采集需要屏幕录制授权而用户
@@ -3952,6 +4057,20 @@ class MeshRepository extends ChangeNotifier {
     if (session.role == PeripheralRole.extendedScreen) {
       args['monitorIndex'] = monitorIndexForCapture;
       args['includeCursor'] = includeCursorInCapture;
+    }
+    // 视频采集：把协商出的编码与码率交给原生。原生拿不到 H.264 编码器时
+    // 自己回落 JPEG，并在每帧的 `codec` 标签上如实上报，Dart 侧跟着改标签。
+    if (session.role == PeripheralRole.extendedScreen ||
+        session.role == PeripheralRole.camera) {
+      final videoSpec = session.videoSpec;
+      args['codec'] = (videoSpec?.encoding ?? VideoEncoding.mjpeg).name;
+      if (videoSpec != null) {
+        // 目标码率：按分辨率和帧率估算，1080p 长边压到设定值后大约 2 Mbps。
+        final pixels = videoSpec.width * videoSpec.height;
+        final bps = (pixels * (videoSpec.fps > 0 ? videoSpec.fps : 15) * 2)
+            .clamp(300000, 12000000);
+        args['bitrate'] = bps;
+      }
     }
     Object? reply;
     try {
@@ -4009,6 +4128,9 @@ class MeshRepository extends ChangeNotifier {
     _gateTuners.remove(key);
     _videoGovernors.remove(key);
     _lastVideoTuneAt.remove(key);
+    // 新一段码流：解码失败计数与「已放弃」标记都归零，重新给一次机会。
+    _h264DecodeFailures.remove(key);
+    _h264DecodeDisabled.remove(key);
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
         session.direction != PeripheralStreamDirection.sink) {
@@ -4035,6 +4157,17 @@ class MeshRepository extends ChangeNotifier {
         _deliverSinkAudio(key, method, session.spec, spec, packet);
         return;
       }
+      // H.264 帧在 Dart 侧解不了，交给原生解码器转一张 JPEG 回来，再走同一条
+      // `Image.memory` 渲染路径——渲染层零改动，也不用注册 Flutter Texture。
+      final codec = packet.videoCodec ??
+          session.videoSpec?.encoding ??
+          VideoEncoding.mjpeg;
+      if (codec == VideoEncoding.h264) {
+        unawaited(_ingestH264Frame(key, packet.payload));
+        _tuneSinkVideoQuality(key);
+        return;
+      }
+      _h264DecodeFailures.remove(key);
       // 视频帧留在 Dart 侧渲染：MJPEG 是完整帧，`Image.memory` 直接解码即可，
       // 不需要原生渲染管线；原生 `renderVideoFrame` 留作将来硬件解码接入点。
       _latestVideoFrames[key] = packet.payload;
@@ -4176,7 +4309,11 @@ class MeshRepository extends ChangeNotifier {
   ///
   /// 同时把这一帧记成「本机正在推的画面」，让采集方卡片也能预览自己推出去的
   /// 内容——否则用户没法确认摄像头 / 投屏到底采到了什么，只能靠对端反馈。
-  void handleNativeVideoFrame(Uint8List frame) {
+  void handleNativeVideoFrame(
+    Uint8List frame, {
+    VideoEncoding codec = VideoEncoding.mjpeg,
+    bool keyframe = true,
+  }) {
     if (frame.isEmpty) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     for (final entry in _peripheralControllers.entries) {
@@ -4192,11 +4329,20 @@ class MeshRepository extends ChangeNotifier {
       }
       final channel = _streamChannels[entry.key];
       if (channel != null) {
+        // 出站标签必须与本帧真实编码一致：编码器运行中失灵时这一帧已是 JPEG，
+        // 若还按会话约定的 h264 标注，对端整段画面就废了。
+        if (channel is VideoCodecTunable) {
+          (channel as VideoCodecTunable).setOutboundVideoCodec(codec);
+        }
         unawaited(channel.send(frame).catchError((_) => null));
         _recordStreamFrame(entry.key, frame.length);
       }
       // 本机自预览：与原位帧共用同一份存储与过期阈值，重绘照样按 10fps 限流。
-      _latestVideoFrames[entry.key] = frame;
+      // H.264 帧不能直接进 `Image.memory`（没有解码器），因此不覆盖预览槽，
+      // 卡片继续显示上一张可解码的画面而不是花屏。
+      if (codec == VideoEncoding.mjpeg) {
+        _latestVideoFrames[entry.key] = frame;
+      }
       final lastAt = _lastVideoNotifyAt[entry.key] ?? 0;
       if (nowMs - lastAt >= _videoNotifyMinIntervalMs) {
         _lastVideoNotifyAt[entry.key] = nowMs;
@@ -4288,11 +4434,12 @@ class MeshRepository extends ChangeNotifier {
           );
     final videoSpec = remoteVideoSpec == null
         ? null
-        : negotiateVideoSpec(
-            localVideo,
-            remoteVideoSpec,
-            localCodecs: _localCapability?.supportedVideoEncodings.toSet(),
-            remoteCodecs: peerInbound?.supportedVideoEncodings.toSet(),
+        : _negotiateVideoFor(
+            localSpec: localVideo,
+            remoteSpec: remoteVideoSpec,
+            direction: direction,
+            localCapability: _localCapability,
+            peerCapability: peerInbound,
           );
 
     final remoteSessionId = asStringOrNull(args['sessionId']);
@@ -4342,6 +4489,36 @@ class MeshRepository extends ChangeNotifier {
     _notify();
   }
 
+  /// 按方向协商视频编码。
+  ///
+  /// 收发是两件事：本机当 source 时看的是「本机能编 ∩ 对端能解」，当 sink 时
+  /// 看的是「本机能解 ∩ 对端能编」。这样 Windows（只有 H.264 编码器）不会把
+  /// H.264 推给只会渲染 JPEG 的对端，Android（只有解码器）也不会被要求编码。
+  VideoStreamSpec? _negotiateVideoFor({
+    required VideoStreamSpec? localSpec,
+    required VideoStreamSpec? remoteSpec,
+    required PeripheralStreamDirection direction,
+    required DeviceCapability? localCapability,
+    required DeviceCapability? peerCapability,
+  }) {
+    final localEncode = localCapability?.supportedVideoEncodings.toSet() ?? {};
+    final localDecode = localCapability?.decodableVideoEncodings.toSet() ?? {};
+    final peerEncode = peerCapability?.supportedVideoEncodings.toSet() ?? {};
+    final peerDecode = peerCapability?.decodableVideoEncodings.toSet() ?? {};
+    final isSource = direction == PeripheralStreamDirection.source;
+    final mine = isSource ? localEncode : localDecode;
+    final theirs = isSource ? peerDecode : peerEncode;
+    // 任一端没声明编码集合：退回单条规格协商（旧行为）。两端都声明了才按
+    // 方向取交集——旧版本只声明一份列表，语义上按「编解都能」处理。
+    final hasBoth = mine.isNotEmpty && theirs.isNotEmpty;
+    return negotiateVideoSpec(
+      localSpec,
+      remoteSpec,
+      localCodecs: hasBoth ? mine : null,
+      remoteCodecs: hasBoth ? theirs : null,
+    );
+  }
+
   /// 发起一条外设串流（扬声器 / 麦克风 / 摄像头 / 收音机 / 副屏）。
   ///
   /// 先与对端协商、下发 `peripheralStart`；回执成功才把会话置为 active，
@@ -4382,12 +4559,12 @@ class MeshRepository extends ChangeNotifier {
           );
     final negotiatedVideo = videoSpec == null
         ? null
-        : negotiateVideoSpec(
-            videoSpec,
-            peerVideo,
-            localCodecs: _localCapability?.supportedVideoEncodings.toSet(),
-            remoteCodecs:
-                peerSession?.capability?.supportedVideoEncodings.toSet(),
+        : _negotiateVideoFor(
+            localSpec: videoSpec,
+            remoteSpec: peerVideo,
+            direction: direction,
+            localCapability: _localCapability,
+            peerCapability: peerSession?.capability,
           );
 
     final controller = PeripheralStreamController(

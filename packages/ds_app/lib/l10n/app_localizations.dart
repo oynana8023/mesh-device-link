@@ -650,6 +650,9 @@ class AppStringsDictionary {
       : AppStrings.mediaChannelFailed(error);
   String get peerStoppedStream =>
       _isEn ? 'Peer stopped stream' : AppStrings.peerStoppedStream;
+  String get videoDecodeUnsupported => _isEn
+      ? 'Peer sends H.264 but local decoding keeps failing; stopped trying (switch to JPEG).'
+      : AppStrings.videoDecodeUnsupported;
   String get streamRestarting =>
       _isEn ? 'Restarting stream' : AppStrings.streamRestarting;
   String get userStoppedStream =>

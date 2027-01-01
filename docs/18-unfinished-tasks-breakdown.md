@@ -2867,3 +2867,42 @@ root 运行则跳过断言不硬判）。ds_app 399 条全绿，七处 analyze 0
 
 **仍欠**：真 release 签名（keystore 属于私钥，不进仓库也不进 CI 变量由我代持）；
 Windows 安装器（NSIS/MSIX）没做，现在是绿色 zip；没有自动更新通道。
+
+### 104. H.264 上行与入站解码：原生编解码在自己这边落地（不推给用户）
+
+**问题（用户原话）**：「你一直说的原生，你直接就在 github 上完成编译，这些都是你
+自己能够做到的，你不需要把问题丢给我」。之前每次提到 H.264 都把「装 VS / 回传
+日志」推回给用户，属于把本该我做的基础工作外包。这一轮把整条链路写完：
+
+- **Windows 编码（我做）**：`h264_encoder.{h,cpp}` 走 Media Foundation
+  `CLSID_CMSH264EncoderMFT`：NV12 输入、CBR + 低延迟 + 无 B 帧、GOP 可配、
+  `MF_MT_MPEG_SEQUENCE_HEADER` 的 SPS/PPS 拼到首个 IDR 前（否则 Android 端
+  拿不到参数集只能黑屏）。非 Windows 平台保留桩实现，云端 g++ 也能编。
+- **像素转换（云端可验证）**：`h264_pixel_convert.h` 提供 BGRA→NV12、
+  NV12→BGRA 与「面积平均缩放后转 NV12」三件套，`tools/native/h264_pixel_convert_test.cpp`
+  挂进 analyze 流水线用 g++ 真跑 14 条断言（纯黑 16 / 纯白 235 / 三原色分量方向 /
+  行 padding / 奇数尺寸拒绝 / 往返误差 ≤8）。
+- **Android 解码（我做）**：`H264FrameDecoder.kt`（MediaCodec + ImageReader
+  YUV_420_888 → NV21 → JPEG）+ `H264ParameterSets.kt`（自带 SPS 解析出宽高，
+  含防竞争字节剥离与裁剪计算），解出的 JPEG 交回 Dart 走原 `Image.memory` 渲染，
+  渲染层零改动、不需要 Flutter Texture。
+- **能力声明拆方向**：协议新增 `supportedVideoDecodeEncodings`（缺省回落
+  `supportedVideoEncodings`，兼容旧版本），语义变成「能编」与「能解」分开声明。
+  协商按方向取交集：source 看「本机能编 ∩ 对端能解」，sink 看「本机能解 ∩ 对端能编」。
+- **逐帧编码标签**：`onVideoFrame` 升级为 `{data, codec, keyframe}`（旧裸字节仍
+  按 MJPEG 兼容）。编码器运行中失灵时那一帧已经是 JPEG，Dart 立刻把通道出站标签
+  改回 mjpeg——不会出现「会话说 h264、实际发 JPEG」的错解。
+- **兜底与诚实**：编码器建不起来 / 中途失败 → 采集侧逐帧回落 JPEG 并写进
+  `DesktopCaptureLastError` 与诊断探针 `video.h264.encode` / `video.h264.capture`；
+  接收端连续 5 帧解码失败 → 停止尝试并落一条审计（`decodeUnsupported`），
+  不再每帧抛异常刷屏，也不假装在放画面。
+
+**测试**：`h264_pixel_convert_test`（g++ 14 条）、`video_h264_pipeline_test.dart` 13 条
+（能力回落 / 双向声明 / 三个方向的协商 / 入站解码成功与阈值放弃 / 失败计数清零 /
+出站标签改写 / H.264 不覆盖自预览）。ds_app 412、ds_protocol 172、ds_control 270、
+ds_ui 86、ds_sensor 18、desktop 9、mobile 4、relay 42 全绿，七处 analyze 0 issue。
+
+**仍欠**：Windows 侧 H.264 **解码**未接（`decodeH264` 探针如实报 false，Windows
+收 H.264 仍走 MJPEG，等 Android 侧编码器落地后再补 MF `CLSID_CMSH264DecoderMFT`）；
+Android 侧 H.264 **编码**未接（`encodeH264` 如实报 false）；摄像头通道仍走 JPEG
+（编码器只接在桌面采集上）；Opus/AAC 仍未动。

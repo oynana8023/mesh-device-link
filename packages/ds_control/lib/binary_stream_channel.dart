@@ -25,6 +25,15 @@ StreamFrameKind frameKindForRole(PeripheralRole role) {
   }
 }
 
+/// 出站视频编码可在运行期切换的通道。
+///
+/// 原生编码器可能中途失败（例如 Windows 的 H.264 MFT 建不起来），此时发送
+/// 端这一帧已经是 JPEG 了，若还沿用建会话时约定的 h264 标签，对端必然解错。
+/// 由仓库在每帧发送前按帧真实编码回填。
+abstract class VideoCodecTunable {
+  void setOutboundVideoCodec(VideoEncoding codec);
+}
+
 /// 基于二进制帧的真实码流通道。
 ///
 /// 与 JSON 信令通道分离：出站把原生采集 / 编码得到的数据块按 [kind] 加
@@ -34,7 +43,7 @@ StreamFrameKind frameKindForRole(PeripheralRole role) {
 ///
 /// 本类只负责成帧 / 拆帧 / 转发，不做采集、编码、解码与播放——这些由平台
 /// 侧车承接，通道层不伪造可运行媒体管线。
-class BinaryStreamChannel implements StreamChannel {
+class BinaryStreamChannel implements StreamChannel, VideoCodecTunable {
   BinaryStreamChannel({
     this.kind = StreamFrameKind.audio,
     this.codec = AudioEncoding.pcm16,
@@ -51,7 +60,13 @@ class BinaryStreamChannel implements StreamChannel {
   final AudioEncoding codec;
 
   /// 出站视频载荷的编码格式；仅 [kind] 为 video 时使用。
-  final VideoEncoding videoCodec;
+  /// 运行期可经 [setOutboundVideoCodec] 切换（编码器回落时用）。
+  VideoEncoding videoCodec;
+
+  @override
+  void setOutboundVideoCodec(VideoEncoding codec) {
+    videoCodec = codec;
+  }
 
   /// 视频帧是否关键帧（I 帧）的取值回调；缺省非关键帧。原生编码器落地后
   /// 由侧车按 GOP 节奏回填。

@@ -313,6 +313,7 @@ abstract final class AppStrings {
   static String localCollectFailed(Object error) => '本机采集失败：$error';
   static String mediaChannelFailed(Object error) => '媒体通道建立失败：$error';
   static const peerStoppedStream = '对端停止串流';
+  static const videoDecodeUnsupported = '对端推的是 H.264，本机连续解码失败，已停止尝试（请改用 JPEG）';
 
   // ---- 入站外设授权弹窗 ----
 

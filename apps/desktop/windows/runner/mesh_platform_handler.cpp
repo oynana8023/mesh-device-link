@@ -2,6 +2,7 @@
 
 #include "camera_capture.h"
 #include "desktop_capture.h"
+#include "h264_encoder.h"
 
 #include <windows.h>
 #include <dpapi.h>
@@ -1611,6 +1612,26 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
     }
   }
 
+  // H.264 上行编解码：编码器是否真的能建起来（建不起来就一直跑 MJPEG），
+  // 以及当前投屏到底用的是哪种编码。诊断日志一眼看得出瓶颈在哪。
+  {
+    std::string detail;
+    const bool encode_ok = mesh_video::H264EncoderAvailable(&detail);
+    probes.push_back(ProbeEntry("video.h264.encode", "Media Foundation",
+        "CLSID_CMSH264EncoderMFT", encode_ok ? "ok" : "error",
+        flutter::EncodableValue(encode_ok ? std::string("可用")
+                                          : std::string("不可用")),
+        detail));
+    probes.push_back(ProbeEntry("video.h264.capture", "mesh_capture",
+        "DesktopCaptureH264Active",
+        mesh_capture::DesktopCaptureH264Active() ? "ok" : "empty",
+        flutter::EncodableValue(
+            std::string(mesh_capture::DesktopCaptureH264Active()
+                            ? "投屏正在用 H.264 上行"
+                            : "投屏当前未用 H.264")),
+        mesh_capture::DesktopCaptureH264Status()));
+  }
+
   // —— WMI root\cimv2 ——
   IWbemLocator* locator = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_ALL,
@@ -2769,19 +2790,45 @@ void MeshPlatformHandler::HandleMethodCall(
             }
           }
         }
+        // 会话协商出的编码：只有对端声明能解 H.264 时 Dart 才会传 h264。
+        auto codec_it = top->find(flutter::EncodableValue("codec"));
+        if (codec_it != top->end()) {
+          if (const auto* name = std::get_if<std::string>(&codec_it->second)) {
+            options.prefer_h264 = (*name == "h264");
+          }
+        }
+        if (const auto bitrate = top_int("bitrate")) {
+          options.h264_bitrate = *bitrate;
+        }
       }
 
       auto channel = channel_.get();
       std::string error;
       const bool started = mesh_capture::StartDesktopCapture(
           options,
-          [channel](std::vector<uint8_t> jpeg) {
-            if (channel == nullptr || jpeg.empty()) return;
-            // 直接传字节数组（StandardMessageCodec 里就是 Uint8List），
+          [channel](mesh_capture::DesktopFrame frame) {
+            if (channel == nullptr || frame.data.empty()) return;
+            if (frame.codec == "h264") {
+              // H.264 必须带编码标签与关键帧标记：接收端要靠它决定走原生
+              // 解码，丢包后也要知道从哪个 IDR 开始恢复。
+              flutter::EncodableMap payload;
+              payload[flutter::EncodableValue("codec")] =
+                  flutter::EncodableValue("h264");
+              payload[flutter::EncodableValue("keyframe")] =
+                  flutter::EncodableValue(frame.keyframe);
+              payload[flutter::EncodableValue("data")] =
+                  flutter::EncodableValue(std::move(frame.data));
+              channel->InvokeMethod(
+                  "onVideoFrame",
+                  std::make_unique<flutter::EncodableValue>(std::move(payload)));
+              return;
+            }
+            // JPEG 走裸字节数组（StandardMessageCodec 里就是 Uint8List），
             // 比逐字节塞 int 列表省 5 倍编码开销。
             channel->InvokeMethod(
                 "onVideoFrame",
-                std::make_unique<flutter::EncodableValue>(std::move(jpeg)));
+                std::make_unique<flutter::EncodableValue>(
+                    std::move(frame.data)));
           },
           &error);
       if (!started) {
@@ -2794,15 +2841,42 @@ void MeshPlatformHandler::HandleMethodCall(
       }
       result->Success(flutter::EncodableMap{
           {"success", true},
+          {"codec",
+           std::string(mesh_capture::DesktopCaptureH264Active() ? "h264"
+                                                                : "mjpeg")},
           {"message",
            std::string("屏幕采集已启动（长边 ") +
                std::to_string(options.max_long_side) + "，" +
-               std::to_string(options.min_interval_ms) + "ms 一帧）"},
+               std::to_string(options.min_interval_ms) + "ms 一帧，" +
+               (mesh_capture::DesktopCaptureH264Active() ? "H.264 编码"
+                                                         : "JPEG 编码") +
+               "）"},
       });
       return;
     }
     mesh_capture::StopDesktopCapture();
     result->Success(flutter::EncodableMap{{"success", true}});
+    return;
+  }
+  if (method == "videoCodecSupport") {
+    // 本机原生编解码探测：只有真的能编 / 能解才让 Dart 声明 h264，
+    // 不挂假开关。Windows 侧编码走 Media Foundation，解码暂由 Dart 直接显示 JPEG。
+    std::string detail;
+    const bool encode = mesh_video::H264EncoderAvailable(&detail);
+    flutter::EncodableMap map;
+    map[flutter::EncodableValue("encodeH264")] = flutter::EncodableValue(encode);
+    map[flutter::EncodableValue("decodeH264")] = flutter::EncodableValue(false);
+    map[flutter::EncodableValue("detail")] = flutter::EncodableValue(detail);
+    map[flutter::EncodableValue("captureH264Active")] =
+        flutter::EncodableValue(mesh_capture::DesktopCaptureH264Active());
+    map[flutter::EncodableValue("captureH264Status")] =
+        flutter::EncodableValue(mesh_capture::DesktopCaptureH264Status());
+    result->Success(map);
+    return;
+  }
+  if (method == "requestKeyFrame") {
+    result->Success(flutter::EncodableMap{
+        {"success", mesh_capture::RequestDesktopCaptureKeyFrame()}});
     return;
   }
   if (method == "executeCommand") {

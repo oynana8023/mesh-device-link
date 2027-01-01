@@ -43,6 +43,11 @@ Future<void> main() async {
   final localCollector = DesktopSensorCollector();
   // 桌面端双向定位：既作为控制端下发命令，也作为被控端执行本机命令。
   // 可执行命令仅按 Windows 侧车真实落地情况声明；未落地命令不进入对端可用入口。
+  // 原生视频编解码探测：只有侧车真的建得起编码器 / 解码器才声明 h264，
+  // 不让「点了没反应」的假开关出现在对端入口里。
+  final videoNative = await probeVideoCodecSupport(
+    const MethodChannel('com.devicemesh/control'),
+  );
   final capability = DeviceCapability(
     supportedMetrics: localCollector.supportedKeys(),
     supportedCommands: desktopImplementedCommands.toList(),
@@ -50,7 +55,10 @@ Future<void> main() async {
     // 音频：PCM16 裸帧 + IMA-ADPCM（Dart 侧纯算术 4:1，双端同构、无需平台编码器）；
     // Opus/AAC 要原生编码器，未就绪不声明。视频仍只有裸帧兜底编码。
     supportedAudioEncodings: baselineAudioEncodings.toList(),
-    supportedVideoEncodings: baselineVideoEncodings.toList(),
+    // 编码（推流方向）：基线 JPEG 兜底 + 探测到原生编码器时追加 H.264。
+    supportedVideoEncodings: videoNative.encodableVideoEncodings.toList(),
+    // 解码（收流方向）：基线 JPEG + 探测到原生解码器时追加 H.264。
+    supportedVideoDecodeEncodings: videoNative.decodableVideoEncodings.toList(),
     // 外设复用角色：只声明原生代码路径真的接通的角色。
     // 音频：麦克风（AudioRecord / eCapture）、喇叭（AudioTrack / WASAPI 回放与
     // loopback 采集）；视频：摄像头（Camera2 JPEG 直出 / Media Foundation

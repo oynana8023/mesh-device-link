@@ -32,4 +32,5 @@ export 'inbound_consent.dart';
 export 'widgets/audio_output_picker.dart';
 export 'widgets/inbound_consent_gate.dart';
 export 'l10n/app_strings.dart';
+export 'video_codec_probe.dart';
 export 'l10n/app_localizations.dart';

@@ -388,6 +388,33 @@ class MainActivity : FlutterActivity() {
           renderVideoFrame(call.argument<ByteArray>("payload"), result)
         }
 
+        // 入站 H.264 解码：Annex-B → JPEG。Dart 拿到 JPEG 后走 Image.memory，
+        // 渲染层零改动；解不出来就回 null，由 Dart 侧按失败计数决定是否放弃。
+        "decodeH264Frame" -> decodeH264Frame(call.arguments as? ByteArray, result)
+
+        // 原生编解码能力探测：只回报真的能用的能力。
+        "videoCodecSupport" -> {
+          val available = try {
+            h264Decoder().isAvailable()
+          } catch (e: Exception) {
+            false
+          }
+          result.success(
+            mapOf(
+              "encodeH264" to false,
+              "decodeH264" to available,
+              "detail" to if (available) {
+                "MediaCodec video/avc 解码可用"
+              } else {
+                "本机没有可用的 H.264 解码器"
+              },
+            )
+          )
+        }
+
+        // 关键帧请求：解码端缺参考帧时用；本机不做编码，如实回 false。
+        "requestKeyFrame" -> result.success(false)
+
         // 副屏采集：启动 / 停止本机屏幕画面采集（MediaProjection），
         // 帧经 onVideoFrame 上行；真实投影管线待真机落地。
         "startScreenCapture" -> startScreenCapture(result)
@@ -2011,6 +2038,27 @@ class MainActivity : FlutterActivity() {
 
   /// 启动本机屏幕采集（副屏 / 投屏源）：先拉起系统屏幕捕获授权，授权返回后
   /// 再建虚拟显示器与帧读取器；每帧压 JPEG 经 onVideoFrame 上行。
+  /// 入站 H.264 解码器：按需创建并长期保留（重建要重新等 SPS，成本高于解码）。
+  private var h264DecoderInstance: H264FrameDecoder? = null
+
+  private fun h264Decoder(): H264FrameDecoder =
+    h264DecoderInstance ?: H264FrameDecoder().also { h264DecoderInstance = it }
+
+  /// 解一帧对端 H.264，成功回 JPEG 字节，失败回 null（不抛异常、不静默挂起）。
+  private fun decodeH264Frame(payload: ByteArray?, result: MethodChannel.Result) {
+    if (payload == null || payload.isEmpty()) {
+      result.success(null)
+      return
+    }
+    val jpeg = try {
+      h264Decoder().decode(payload)
+    } catch (e: Exception) {
+      android.util.Log.w("MeshH264", "解码入站帧失败", e)
+      null
+    }
+    result.success(jpeg)
+  }
+
   private fun startScreenCapture(result: MethodChannel.Result) {
     if (screenCapturing && screenVirtualDisplay != null) {
       result.success(ok("屏幕采集已在运行"))

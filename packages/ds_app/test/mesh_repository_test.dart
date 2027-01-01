@@ -3462,7 +3462,7 @@ void main() {
     repo.attachStreamChannel('p1', PeripheralRole.camera, camera);
 
     final frame = Uint8List.fromList([1, 2, 3, 4]);
-    camera.emit(frame);
+    camera.emit(frame, codec: VideoEncoding.mjpeg);
     await Future<void>.delayed(Duration.zero);
 
     expect(invokedMethod, isNot('renderVideoFrame'));
@@ -3539,7 +3539,7 @@ void main() {
     final frame = Uint8List.fromList([5, 6, 7, 8]);
     screen.emit(
       frame,
-      codec: VideoEncoding.h264,
+      codec: VideoEncoding.mjpeg,
       keyFrame: true,
       timestampMs: 1700,
     );

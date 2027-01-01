@@ -40,7 +40,7 @@ jobs:
 
       # 音频格式转换（位深 / 声道 / 重采样）是桌面侧车最容易出错又最难在
       # Windows 之外验证的一段，这里用 g++ 直接编译可移植头文件跑算法测试。
-      - name: 原生算法测试（C++：音频格式转换 / 回放环形缓冲 / 视频帧口径）
+      - name: 原生算法测试（C++：音频格式转换 / 回放环形缓冲 / 视频帧口径 / H.264 像素转换）
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -o /tmp/audio_format_convert_test             tools/native/audio_format_convert_test.cpp
           /tmp/audio_format_convert_test
@@ -48,3 +48,7 @@ jobs:
           /tmp/audio_pcm_ring_test
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/video_frame_util_test             tools/native/video_frame_util_test.cpp
           /tmp/video_frame_util_test
+          # H.264 上行的 BGRA/缩放 ⇄ NV12 转换：这段是投屏画质与色准的根，
+          # 云端用 g++ 真跑一遍，不靠「Windows 编过了」当结论。
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/h264_pixel_convert_test             tools/native/h264_pixel_convert_test.cpp
+          /tmp/h264_pixel_convert_test

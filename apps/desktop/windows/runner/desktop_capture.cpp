@@ -8,6 +8,7 @@
 #include <thread>
 #include <utility>
 
+#include "h264_encoder.h"
 #include "jpeg_encoder.h"
 #include "video_frame_util.h"
 
@@ -49,6 +50,12 @@ std::string DesktopOutputGeometry(int index) {
   return std::string();
 }
 
+bool DesktopCaptureH264Active() { return false; }
+
+std::string DesktopCaptureH264Status() { return "桌面采集仅支持 Windows"; }
+
+bool RequestDesktopCaptureKeyFrame() { return false; }
+
 }  // namespace mesh_capture
 
 #else
@@ -84,6 +91,11 @@ struct DesktopCaptureState {
   // 因此接收端下发新画质后下一帧即可生效，不需要重开会话（重开会有黑屏空档）。
   std::atomic<int> jpeg_quality{60};
   std::atomic<int> min_interval_ms{100};
+  // H.264 上行状态：是否在用 + 一句话说明（进诊断日志）。
+  std::atomic<bool> h264_active{false};
+  std::atomic<bool> keyframe_requested{false};
+  std::mutex h264_mutex;
+  std::string h264_status{"未启用"};
 };
 
 /// 枚举全部显示器的屏幕矩形，按虚拟屏左边界从左到右排序——序号即「第几块屏」，
@@ -124,6 +136,21 @@ void ClearLastError() {
   DesktopCaptureState& state = State();
   std::lock_guard<std::mutex> guard(state.error_mutex);
   state.last_error.clear();
+}
+
+void SetH264Status(const std::string& status, bool active) {
+  DesktopCaptureState& state = State();
+  {
+    std::lock_guard<std::mutex> guard(state.h264_mutex);
+    state.h264_status = status;
+  }
+  state.h264_active.store(active);
+}
+
+std::string GetH264Status() {
+  DesktopCaptureState& state = State();
+  std::lock_guard<std::mutex> guard(state.h264_mutex);
+  return state.h264_status;
 }
 
 void SetMode(const std::string& mode) {
@@ -411,13 +438,51 @@ class CaptureWorker {
                       static_cast<size_t>(height_));
     }
 
+    return EmitFrame(width_, height_, /*alpha_opaque=*/false);
+  }
+
+  /// 上行一帧：优先 H.264；编码器不可用 / 运行中失败则立刻回落 JPEG。
+  bool EmitFrame(int frame_width, int frame_height, bool alpha_opaque) {
+    DesktopCaptureState& state = State();
+    if (options_.prefer_h264 && !h264_disabled_ &&
+        EnsureH264(frame_width, frame_height)) {
+      if (state.keyframe_requested.exchange(false)) {
+        h264_->RequestKeyFrame();
+      }
+      std::vector<uint8_t> annexb;
+      bool keyframe = false;
+      std::string error;
+      if (h264_->Encode(pixels_.data(), row_bytes_, frame_width, frame_height,
+                        &annexb, &keyframe, &error)) {
+        if (annexb.empty()) {
+          // 编码器还在攒延迟：这一帧没有可发数据，但也不必再压一张 JPEG。
+          return true;
+        }
+        State().frames.fetch_add(1);
+        if (on_frame_) {
+          DesktopFrame frame;
+          frame.data = std::move(annexb);
+          frame.codec = "h264";
+          frame.keyframe = keyframe;
+          on_frame_(std::move(frame));
+        }
+        return true;
+      }
+      h264_disabled_ = true;
+      h264_.reset();
+      h264_width_ = 0;
+      h264_height_ = 0;
+      SetH264Status("已回落 MJPEG：" + error, false);
+      SetLastError("H.264 编码失败，已回落 MJPEG：" + error);
+    }
+
     if (!writer_) {
       writer_ = std::make_unique<JpegWriter>();
     }
     std::vector<uint8_t> jpeg;
-    if (!writer_->Encode(pixels_.data(), width_, height_, row_bytes_,
-                         options_.max_long_side, LiveJpegQuality(),
-                         &jpeg)) {
+    if (!writer_->Encode(pixels_.data(), frame_width, frame_height, row_bytes_,
+                         options_.max_long_side, LiveJpegQuality(), &jpeg,
+                         alpha_opaque)) {
       State().errors.fetch_add(1);
       SetLastError("桌面帧 JPEG 编码失败");
       return false;
@@ -427,8 +492,42 @@ class CaptureWorker {
     }
     State().frames.fetch_add(1);
     if (on_frame_) {
-      on_frame_(std::move(jpeg));
+      DesktopFrame frame;
+      frame.data = std::move(jpeg);
+      frame.codec = "mjpeg";
+      frame.keyframe = true;
+      on_frame_(std::move(frame));
     }
+    return true;
+  }
+
+  /// 按源尺寸准备编码器；尺寸变化或未启动时重建。返回 false 表示本轮已放弃 H.264。
+  bool EnsureH264(int frame_width, int frame_height) {
+    const mesh_video::FrameSize target =
+        mesh_video::FitWithin(frame_width, frame_height, options_.max_long_side);
+    if (target.width <= 0 || target.height <= 0) return false;
+    if (h264_ && h264_->running() && h264_width_ == target.width &&
+        h264_height_ == target.height) {
+      return true;
+    }
+    h264_.reset();
+    auto encoder = std::make_unique<mesh_video::H264Encoder>();
+    const int interval_ms = LiveIntervalMs() > 0 ? LiveIntervalMs() : 100;
+    const int fps = 1000 / interval_ms > 0 ? 1000 / interval_ms : 10;
+    std::string error;
+    if (!encoder->Start(target.width, target.height, fps, options_.h264_bitrate,
+                        options_.h264_keyframe_interval, &error)) {
+      h264_disabled_ = true;
+      SetH264Status("启动失败：" + error, false);
+      SetLastError("H.264 编码器启动失败，已回落 MJPEG：" + error);
+      return false;
+    }
+    h264_ = std::move(encoder);
+    h264_width_ = target.width;
+    h264_height_ = target.height;
+    SetH264Status("运行中 " + std::to_string(target.width) + "x" +
+                      std::to_string(target.height),
+                  true);
     return true;
   }
 
@@ -548,6 +647,9 @@ class CaptureWorker {
     CleanupDuplication();
     CleanupGdi();
     writer_.reset();
+    h264_.reset();
+    h264_width_ = 0;
+    h264_height_ = 0;
   }
 
   /// GDI 兜底：整块虚拟屏 BitBlt 到内存位图，再按 32 位 BI_RGB 回读成 BGRA。
@@ -654,24 +756,8 @@ class CaptureWorker {
       }
     }
 
-    if (!writer_) {
-      writer_ = std::make_unique<JpegWriter>();
-    }
-    std::vector<uint8_t> jpeg;
-    if (!writer_->Encode(pixels_.data(), gdi_width_, gdi_height_, row_bytes_,
-                         options_.max_long_side, LiveJpegQuality(), &jpeg,
-                         /*alpha_opaque=*/true)) {
-      State().errors.fetch_add(1);
-      SetLastError("GDI 桌面帧 JPEG 编码失败");
-      return;
-    }
-    if (jpeg.empty()) {
-      return;
-    }
-    last_emit_ms_ = now_ms;
-    State().frames.fetch_add(1);
-    if (on_frame_) {
-      on_frame_(std::move(jpeg));
+    if (EmitFrame(gdi_width_, gdi_height_, /*alpha_opaque=*/true)) {
+      last_emit_ms_ = now_ms;
     }
   }
 
@@ -687,6 +773,12 @@ class CaptureWorker {
   ID3D11Texture2D* staging_ = nullptr;
 
   std::unique_ptr<JpegWriter> writer_;
+  std::unique_ptr<mesh_video::H264Encoder> h264_;
+  int h264_width_ = 0;
+  int h264_height_ = 0;
+  // 编码器一旦失败就整轮采集不再尝试：每帧重试只会把错误刷爆日志，
+  // 而 JPEG 回落路径本来就是能用的。
+  bool h264_disabled_ = false;
   std::vector<uint8_t> pixels_;
   int width_ = 0;
   int height_ = 0;
@@ -791,6 +883,10 @@ void SetDesktopCaptureQuality(int jpeg_quality, int min_interval_ms) {
                                 : min_interval_ms > 1000 ? 1000
                                                          : min_interval_ms);
   }
+  // 量化参数一变，旧参考帧就不能再用：让下一帧出 IDR，避免整段花屏。
+  if (state.h264_active.load()) {
+    state.keyframe_requested.store(true);
+  }
 }
 
 void StopDesktopCapture() {
@@ -800,6 +896,17 @@ void StopDesktopCapture() {
     state.worker.join();
   }
   state.running.store(false);
+  SetH264Status("已停止", false);
+}
+
+bool DesktopCaptureH264Active() { return State().h264_active.load(); }
+
+std::string DesktopCaptureH264Status() { return GetH264Status(); }
+
+bool RequestDesktopCaptureKeyFrame() {
+  if (!State().h264_active.load()) return false;
+  State().keyframe_requested.store(true);
+  return true;
 }
 
 bool DesktopCaptureRunning() { return State().running.load(); }

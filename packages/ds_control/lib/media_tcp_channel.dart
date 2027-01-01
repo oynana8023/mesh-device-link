@@ -16,11 +16,11 @@ import 'peripheral_stream.dart';
 /// 客户端主动连出；服务端绑定端口后即返回通道，首个连接异步到达后再接入。
 /// 连接到达前的出站帧静默丢弃。采集、编码、解码、回放仍由平台侧车承接，
 /// 通道层不伪造可运行媒体管线。
-class MediaTcpChannel implements StreamChannel {
+class MediaTcpChannel implements StreamChannel, VideoCodecTunable {
   MediaTcpChannel._({
     required this.kind,
     required this.audioCodec,
-    required this.videoCodec,
+    required VideoEncoding videoCodec,
     this.server,
     this.ownedServer = false,
   }) : binary = BinaryStreamChannel(
@@ -35,8 +35,13 @@ class MediaTcpChannel implements StreamChannel {
   /// 出站音频载荷的编码格式。
   final AudioEncoding audioCodec;
 
-  /// 出站视频载荷的编码格式。
-  final VideoEncoding videoCodec;
+  /// 出站视频载荷的编码格式（实际成帧用的是 [binary] 里的那一份）。
+  VideoEncoding get videoCodec => binary.videoCodec;
+
+  @override
+  void setOutboundVideoCodec(VideoEncoding codec) {
+    binary.setOutboundVideoCodec(codec);
+  }
 
   /// 二进制成帧 / 拆帧通道。
   final BinaryStreamChannel binary;

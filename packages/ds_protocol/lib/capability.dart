@@ -27,7 +27,16 @@ class DeviceCapability {
   final List<AudioEncoding> supportedAudioEncodings;
 
   /// 本端支持的视频编码集合；空列表表示未声明。
+  ///
+  /// 语义为「本端可以**编码产出**的编码」——发送方向用它决定发什么。
   final List<VideoEncoding> supportedVideoEncodings;
+
+  /// 本端可以**解码显示**的编码集合；空列表表示未声明。
+  ///
+  /// 收发方向是两件事：能编码不代表能解码（比如只有编码器侧车、没有解码器
+  /// 的平台）。对端要往本端推流时看的是这份列表，缺省时回落到
+  /// [supportedVideoEncodings]，兼容只声明一份列表的旧版本。
+  final List<VideoEncoding> supportedVideoDecodeEncodings;
 
   const DeviceCapability({
     this.supportedMetrics = const [],
@@ -38,7 +47,14 @@ class DeviceCapability {
     this.preferredVideoSpec,
     this.supportedAudioEncodings = const [],
     this.supportedVideoEncodings = const [],
+    this.supportedVideoDecodeEncodings = const [],
   });
+
+  /// 实际参与接收协商的解码编码集合：显式声明优先，否则回落编码集合。
+  List<VideoEncoding> get decodableVideoEncodings =>
+      supportedVideoDecodeEncodings.isNotEmpty
+          ? supportedVideoDecodeEncodings
+          : supportedVideoEncodings;
 
   bool supportsCommand(DeviceCommand command) =>
       supportedCommands.contains(command);
@@ -58,6 +74,8 @@ class DeviceCapability {
             supportedAudioEncodings.map((e) => e.name).toList(),
         'supportedVideoEncodings':
             supportedVideoEncodings.map((e) => e.name).toList(),
+        'supportedVideoDecodeEncodings':
+            supportedVideoDecodeEncodings.map((e) => e.name).toList(),
       };
 
   factory DeviceCapability.fromJson(Map<String, dynamic> json) =>
@@ -103,5 +121,12 @@ class DeviceCapability {
             .map((e) => decodeEnumOrNull(VideoEncoding.values, e))
             .whereType<VideoEncoding>()
             .toList(),
+        supportedVideoDecodeEncodings:
+            (json['supportedVideoDecodeEncodings'] is List
+                    ? json['supportedVideoDecodeEncodings'] as List
+                    : const [])
+                .map((e) => decodeEnumOrNull(VideoEncoding.values, e))
+                .whereType<VideoEncoding>()
+                .toList(),
       );
 }
