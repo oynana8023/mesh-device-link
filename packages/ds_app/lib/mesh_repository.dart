@@ -1619,6 +1619,110 @@ class MeshRepository extends ChangeNotifier {
     return result;
   }
 
+  /// 测试入口：按「本机执行命令」的真实链路跑一次（不经过通道与权限层），
+  /// 用来验证被控端的 systemWake 等 Dart 侧实现。
+  @visibleForTesting
+  Future<CommandReceipt> executeLocalForTest(
+    DeviceCommand command,
+    Map<String, dynamic> args,
+  ) =>
+      _executeLocal(command, args);
+
+  /// 执行「代发唤醒」：参数 `{ mac, addresses? }`。
+  ///
+  /// 地址不给就用本机全局广播；给了（比如请求方知道目标在哪个 /24）就照它发。
+  Future<CommandReceipt> _executeWakeOnLan(Map<String, dynamic> args) async {
+    final mac = MacAddress.tryParse(asStringOrNull(args['mac']));
+    if (mac == null) {
+      return CommandReceipt.failed('wol-bad-mac', '缺少或非法的网卡 MAC');
+    }
+    final raw = args['addresses'];
+    final addresses = <String>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is String && item.isNotEmpty) addresses.add(item);
+      }
+    }
+    if (addresses.isEmpty) addresses.add('255.255.255.255');
+    final result = await wakeOnLan.wake(mac: mac, addresses: addresses);
+    if (!result.ok) {
+      return CommandReceipt.failed('wol-send', '唤醒包没发出去：${result.error}');
+    }
+    return CommandReceipt.ok('代发 ${result.sent} 次魔术包', <String, dynamic>{
+      'sent': result.sent,
+      'addresses': result.addresses,
+    });
+  }
+
+  /// 可代发唤醒的节点：在线、有局域网直连地址、且不是目标自己。
+  ///
+  /// 优先电脑（常开概率高、网卡真开 WoL 的概率也高），其次手机。
+  List<PeerSession> wakeGatewaysFor(String targetDeviceId) {
+    final candidates = <PeerSession>[];
+    for (final peer in _peers) {
+      if (peer.device.deviceId == targetDeviceId) continue;
+      if (!peer.online) continue;
+      final address = peer.device.address;
+      if (address == null || address.isEmpty) continue;
+      candidates.add(peer);
+    }
+    candidates.sort((a, b) {
+      final aDesktop = a.device.info.type == DeviceType.windows ? 0 : 1;
+      final bDesktop = b.device.info.type == DeviceType.windows ? 0 : 1;
+      return aDesktop.compareTo(bDesktop);
+    });
+    return candidates;
+  }
+
+  /// 请另一个在线节点在它的局域网里代发魔术包（跨网段唤醒的唯一正路）。
+  Future<WakeResult> wakePeerVia(
+    String gatewayDeviceId,
+    String targetDeviceId,
+  ) async {
+    final mac = peerMacAddress(targetDeviceId);
+    if (mac == null) {
+      return const WakeResult.failed('no-mac');
+    }
+    final channel = _channel;
+    if (channel == null) {
+      return const WakeResult.failed('no-channel');
+    }
+    try {
+      final receipt = await channel.sendCommand(
+        DeviceCommand.systemWake,
+        <String, dynamic>{
+          'mac': mac.canonical,
+          'addresses': wakeAddressesFor(targetDeviceId),
+        },
+        gatewayDeviceId,
+      );
+      final ok = receipt.success;
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: targetDeviceId,
+        action: 'power.wake',
+        permission: null,
+        result: ok ? AuditResult.success : AuditResult.failed,
+        errorCode: ok ? null : (receipt.errorCode ?? 'wol-gateway'),
+        channel: _channelLabelOf(gatewayDeviceId),
+        summary: ok
+            ? '已请 ${displayNameOf(gatewayDeviceId) ?? gatewayDeviceId} 代发魔术包（${mac.canonical}）'
+            : '代发失败：${receipt.message ?? receipt.errorCode ?? "未知"}',
+        requestId: 'wol-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      return ok
+          ? WakeResult(
+              ok: true,
+              sent: (receipt.data?['sent'] as int?) ?? 0,
+              addresses: const <String>[],
+            )
+          : WakeResult.failed(receipt.errorCode ?? 'wol-gateway');
+    } catch (error) {
+      return WakeResult.failed('send: $error');
+    }
+  }
+
   /// 按开关启停原生剪贴板监听；启动时调一次，设置变更时再调。
   void bootstrapClipboardSync() {
     unawaited(_applyClipboardWatch(_settings.clipboardSync));
@@ -3512,6 +3616,11 @@ class MeshRepository extends ChangeNotifier {
     if (command == DeviceCommand.peripheralStart ||
         command == DeviceCommand.peripheralStop) {
       return CommandReceipt.ok();
+    }
+    // 网络唤醒（WoL 中继）：由本机在局域网里代发魔术包。这条命令不走原生，
+    // 因为「同网段常开节点代发」正是它的意义——被唤醒的机器自己已经关机了。
+    if (command == DeviceCommand.systemWake) {
+      return _executeWakeOnLan(args);
     }
     final bridge = _platformBridge;
     if (bridge == null) {

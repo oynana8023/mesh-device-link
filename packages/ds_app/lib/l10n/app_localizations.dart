@@ -275,6 +275,10 @@ class AppStringsDictionary {
       : '已发送 $times 次魔术包，等几秒就能开机';
   String deviceWakeFailed(String reason) =>
       _isEn ? 'Wake failed: $reason' : '唤醒失败：$reason';
+  String deviceWakeVia(String node) => _isEn ? 'Wake via $node' : '通过 $node 唤醒';
+  String deviceWakeViaSent(String node, int times) => _isEn
+      ? '$node sent $times magic packets for us'
+      : '已请 $node 代发 $times 次魔术包';
   String get deviceWakeNoMac => _isEn
       ? 'no MAC yet — wait for one hardware report from that device'
       : '还没有对端网卡 MAC，等它上报一次硬件快照';

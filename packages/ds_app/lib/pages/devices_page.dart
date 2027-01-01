@@ -275,6 +275,7 @@ class _PeerDeviceCard extends StatelessWidget {
             repository: repository,
             deviceId: peer.deviceId,
             isDesktop: peer.info.type == DeviceType.windows,
+            isOnline: peer.online,
           ),
           _DiagnosticSummary(
               diagnostics: repository.diagnosticsFor(peer.deviceId)),
@@ -299,11 +300,13 @@ class _WakeOnLanLine extends StatelessWidget {
     required this.repository,
     required this.deviceId,
     required this.isDesktop,
+    required this.isOnline,
   });
 
   final MeshRepository repository;
   final String deviceId;
   final bool isDesktop;
+  final bool isOnline;
 
   Future<void> _wake(BuildContext context) async {
     final strings = AppLocalizations.of(context).strings;
@@ -319,12 +322,30 @@ class _WakeOnLanLine extends StatelessWidget {
     ));
   }
 
+  /// 请同网段的在线节点代发：目标关机后本机可能不在同一网段（比如手机用流量），
+  /// 这时只能靠局域网里还活着的节点把包扔出去。
+  Future<void> _wakeVia(BuildContext context, PeerSession gateway) async {
+    final strings = AppLocalizations.of(context).strings;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final result =
+        await repository.wakePeerVia(gateway.device.deviceId, deviceId);
+    if (!context.mounted) return;
+    messenger?.showSnackBar(SnackBar(
+      content: Text(result.ok
+          ? strings.deviceWakeViaSent(
+              gateway.device.info.displayName, result.sent)
+          : strings.deviceWakeFailed(result.error)),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!isDesktop) return const SizedBox.shrink();
     final mac = repository.peerMacAddress(deviceId);
     if (mac == null) return const SizedBox.shrink();
     final strings = AppLocalizations.of(context).strings;
+    final gateways =
+        isOnline ? const <PeerSession>[] : repository.wakeGatewaysFor(deviceId);
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Wrap(
@@ -345,6 +366,12 @@ class _WakeOnLanLine extends StatelessWidget {
             onPressed: () => _wake(context),
             child: Text(strings.deviceWakeAction),
           ),
+          if (gateways.isNotEmpty)
+            TextButton(
+              onPressed: () => _wakeVia(context, gateways.first),
+              child: Text(strings
+                  .deviceWakeVia(gateways.first.device.info.displayName)),
+            ),
         ],
       ),
     );

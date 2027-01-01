@@ -5,6 +5,12 @@ import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 
 class _StubChannel extends ControlChannel {
+  /// 最近一次 sendCommand 的入参，供代发用例断言。
+  Map<String, Object?>? lastCommand;
+
+  /// sendCommand 的回执，缺省成功。
+  CommandReceipt receipt = CommandReceipt.ok();
+
   @override
   Stream<ConnectionStatus> get status => const Stream.empty();
 
@@ -16,8 +22,14 @@ class _StubChannel extends ControlChannel {
     DeviceCommand command,
     Map<String, dynamic> args,
     String peerId,
-  ) async =>
-      CommandReceipt.ok();
+  ) async {
+    lastCommand = <String, Object?>{
+      'peerId': peerId,
+      'command': command,
+      'args': args,
+    };
+    return receipt;
+  }
 
   @override
   Future<void> sendTo(String peerId, String kind, Object? payload) async {}
@@ -313,6 +325,196 @@ void main() {
       expect(called, isFalse);
       final entry = repo.audits.firstWhere((a) => a.action == 'power.wake');
       expect(entry.result, AuditResult.failed);
+      repo.dispose();
+    });
+
+    test('可代发节点：只要在线且有直连地址的，电脑排前面', () {
+      final repo =
+          MeshRepository(localDeviceId: 'local', channel: _StubChannel());
+      PeerSession peer(String id, DeviceType type,
+              {bool online = true, String? address}) =>
+          PeerSession(
+            device: PeerDevice(
+              deviceId: id,
+              info: DeviceInfo(
+                deviceId: id,
+                displayName: id,
+                type: type,
+                systemVersion: '',
+              ),
+              online: online,
+              permissions: PermissionSet.defaults(),
+              address: address,
+            ),
+            status: online
+                ? ConnectionStatus.connected
+                : ConnectionStatus.disconnected,
+          );
+      repo.upsertPeer(peer('offline-pc', DeviceType.windows));
+      repo.upsertPeer(
+          peer('phone', DeviceType.android, address: '192.168.1.51:37022'));
+      repo.upsertPeer(
+          peer('pc', DeviceType.windows, address: '192.168.1.52:37022'));
+      repo.upsertPeer(peer('no-addr', DeviceType.windows));
+
+      final gateways = repo.wakeGatewaysFor('offline-pc');
+      expect(gateways.map((g) => g.device.deviceId).toList(),
+          <String>['pc', 'phone']);
+      repo.dispose();
+    });
+
+    test('代发：把 MAC 与广播地址交给网关，回执成功就留 success 审计', () async {
+      final control = _StubChannel();
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: control,
+        wakeOnLan: WakeOnLanService(
+          repeat: 1,
+          interval: Duration.zero,
+          sender: (address, port, payload) async {},
+        ),
+      );
+      repo.upsertPeer(PeerSession(
+        device: PeerDevice(
+          deviceId: 'peer-1',
+          info: const DeviceInfo(
+            deviceId: 'peer-1',
+            displayName: 'Windows 电脑',
+            type: DeviceType.windows,
+            systemVersion: '',
+          ),
+          online: false,
+          permissions: PermissionSet.defaults(),
+          address: '192.168.1.37:37022',
+          hardware: hardwareWith(<Map<String, dynamic>>[
+            <String, dynamic>{
+              'name': 'Realtek PCIe GbE Family Controller',
+              'macAddress': '00:E0:4C:AD:45:FB',
+              'kind': 'ethernet',
+              'connected': true,
+            },
+          ]),
+        ),
+      ));
+      repo.upsertPeer(PeerSession(
+        device: PeerDevice(
+          deviceId: 'gateway',
+          info: DeviceInfo(
+            deviceId: 'gateway',
+            displayName: '客厅电脑',
+            type: DeviceType.windows,
+            systemVersion: '',
+          ),
+          online: true,
+          permissions: PermissionSet.defaults(),
+          address: '192.168.1.9:37022',
+        ),
+        status: ConnectionStatus.connected,
+      ));
+
+      final result = await repo.wakePeerVia('gateway', 'peer-1');
+      expect(result.ok, isTrue);
+      expect(control.lastCommand?['peerId'], 'gateway');
+      expect(control.lastCommand?['command'], DeviceCommand.systemWake);
+      final args = control.lastCommand?['args'] as Map?;
+      expect(args?['mac'], '00:e0:4c:ad:45:fb');
+      expect(args?['addresses'], <String>['255.255.255.255', '192.168.1.255']);
+      final entry = repo.audits.firstWhere((a) => a.action == 'power.wake');
+      expect(entry.result, AuditResult.success);
+      expect(entry.summary, contains('客厅电脑'));
+      repo.dispose();
+    });
+
+    test('代发：目标没有 MAC 时不发命令', () async {
+      final control = _StubChannel();
+      final repo = MeshRepository(localDeviceId: 'local', channel: control);
+      repo.upsertPeer(PeerSession(
+        device: PeerDevice(
+          deviceId: 'peer-1',
+          info: DeviceInfo(
+            deviceId: 'peer-1',
+            displayName: 'Windows 电脑',
+            type: DeviceType.windows,
+            systemVersion: '',
+          ),
+          online: false,
+          permissions: PermissionSet.defaults(),
+        ),
+      ));
+      final result = await repo.wakePeerVia('gateway', 'peer-1');
+      expect(result.ok, isFalse);
+      expect(result.error, 'no-mac');
+      expect(control.lastCommand, isNull);
+      repo.dispose();
+    });
+
+    test('代发：网关回执失败时如实报告', () async {
+      final control = _StubChannel()
+        ..receipt = CommandReceipt.failed('wol-send', '广播被拒');
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: control,
+        wakeOnLan: WakeOnLanService(
+          repeat: 1,
+          interval: Duration.zero,
+          sender: (address, port, payload) async {},
+        ),
+      );
+      repo.upsertPeer(PeerSession(
+        device: PeerDevice(
+          deviceId: 'peer-1',
+          info: const DeviceInfo(
+            deviceId: 'peer-1',
+            displayName: 'Windows 电脑',
+            type: DeviceType.windows,
+            systemVersion: '',
+          ),
+          online: false,
+          permissions: PermissionSet.defaults(),
+          hardware: hardwareWith(<Map<String, dynamic>>[
+            <String, dynamic>{
+              'name': 'Realtek PCIe GbE Family Controller',
+              'macAddress': '00:E0:4C:AD:45:FB',
+              'kind': 'ethernet',
+              'connected': true,
+            },
+          ]),
+        ),
+      ));
+      final result = await repo.wakePeerVia('gateway', 'peer-1');
+      expect(result.ok, isFalse);
+      expect(result.error, 'wol-send');
+      repo.dispose();
+    });
+
+    test('收到 systemWake 命令：本机代发魔术包，失败则回执失败', () async {
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: _StubChannel(),
+        wakeOnLan: WakeOnLanService(
+          repeat: 1,
+          interval: Duration.zero,
+          sender: (address, port, payload) async {
+            if (address == '10.0.0.255') throw const SocketException('denied');
+          },
+        ),
+      );
+      final ok = await repo.executeLocalForTest(
+        DeviceCommand.systemWake,
+        <String, dynamic>{
+          'mac': '00-E0-4C-AD-45-FB',
+          'addresses': <String>['255.255.255.255'],
+        },
+      );
+      expect(ok.success, isTrue);
+      expect(ok.data?['sent'], 1);
+
+      final badMac = await repo.executeLocalForTest(
+        DeviceCommand.systemWake,
+        <String, dynamic>{'mac': 'nope'},
+      );
+      expect(badMac.success, isFalse);
+      expect(badMac.errorCode, 'wol-bad-mac');
       repo.dispose();
     });
 
