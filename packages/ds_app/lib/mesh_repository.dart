@@ -28,6 +28,7 @@ import 'audio_output.dart';
 import 'background_keepalive.dart';
 import 'l10n/app_localizations.dart';
 import 'settings_store.dart';
+import 'power/wake_on_lan.dart';
 import 'update/app_version.dart';
 import 'update/release_feed.dart';
 import 'update/update_service.dart';
@@ -81,8 +82,10 @@ class MeshRepository extends ChangeNotifier {
     Future<ServerSocket> Function(int port)? fileServerBinder,
     TransferHistoryStore? transferHistory,
     UpdateService? updateService,
+    WakeOnLanService? wakeOnLan,
     String appVersion = '',
   })  : _channel = channel,
+        _wakeOnLan = wakeOnLan,
         _updateService = updateService,
         _appVersion = appVersion,
         _transferHistory = transferHistory,
@@ -212,6 +215,9 @@ class MeshRepository extends ChangeNotifier {
   /// 自动更新服务/版本号：可注入（测试与自更新场景），也可懒建。
   UpdateService? _updateService;
   final String _appVersion;
+
+  /// Wake-on-LAN：对端关机时唯一能把它拉起来的手段（要网卡与主板都开了 WoL）。
+  WakeOnLanService? _wakeOnLan;
 
   SafIncomingDirectory get safIncomingDir => _safIncomingDir;
   final CommandExecutor? _localExecutor;
@@ -1527,6 +1533,90 @@ class MeshRepository extends ChangeNotifier {
       requestId: 'upd-${DateTime.now().microsecondsSinceEpoch}',
     ));
     return ok;
+  }
+
+  WakeOnLanService get wakeOnLan => _wakeOnLan ??= WakeOnLanService();
+
+  /// 对端网卡 MAC：从对端上报的硬件快照里挑一块真网卡。
+  ///
+  /// 快照里有 `WAN Miniport`、`Bluetooth Device (PAN)`、`Wi-Fi Direct Virtual
+  /// Adapter` 这类虚拟适配器，它们的 MAC 是系统编出来的，发魔术包叫不醒机器；
+  /// 所以先认 `ethernet` / `wifi` 且明确「不是未连接」的，再退一步认任意可解析的。
+  MacAddress? peerMacAddress(String deviceId) {
+    final adapters = _sessionOf(deviceId)?.device.hardware?.networks ??
+        const <NetworkAdapterSpec>[];
+    for (final adapter in adapters) {
+      final kind = adapter.kind.toLowerCase();
+      if (kind != 'ethernet' && kind != 'wifi') continue;
+      if (adapter.connected == false) continue;
+      final mac = MacAddress.tryParse(adapter.macAddress);
+      if (mac != null) return mac;
+    }
+    for (final adapter in adapters) {
+      final name = adapter.name.toLowerCase();
+      if (name.contains('wan miniport') ||
+          name.contains('virtual') ||
+          name.contains('bluetooth')) {
+        continue;
+      }
+      final mac = MacAddress.tryParse(adapter.macAddress);
+      if (mac != null) return mac;
+    }
+    return null;
+  }
+
+  /// 该往哪几个地址扔魔术包：全局广播 + 对端上次直连地址推出来的 /24 定向广播。
+  List<String> wakeAddressesFor(String deviceId) {
+    final raw = _sessionOf(deviceId)?.device.address;
+    String? host;
+    if (raw != null && raw.isNotEmpty) {
+      final colon = raw.lastIndexOf(':');
+      host = colon > 0 ? raw.substring(0, colon) : raw;
+    }
+    final directed = directedBroadcastFrom(host);
+    return <String>[
+      '255.255.255.255',
+      if (directed != null) directed,
+    ];
+  }
+
+  /// 唤醒对端（通常是关机的 Windows 电脑）。返回结果，不抛异常。
+  Future<WakeResult> wakePeer(String deviceId) async {
+    final mac = peerMacAddress(deviceId);
+    if (mac == null) {
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: deviceId,
+        action: 'power.wake',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'wol-no-mac',
+        channel: 'lan',
+        summary: '唤醒失败：还没有对端的网卡 MAC（等它上报一次硬件快照）',
+        requestId: 'wol-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      return const WakeResult.failed('no-mac');
+    }
+    final result = await wakeOnLan.wake(
+      mac: mac,
+      addresses: wakeAddressesFor(deviceId),
+    );
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: deviceId,
+      action: 'power.wake',
+      permission: null,
+      result: result.ok ? AuditResult.success : AuditResult.failed,
+      errorCode: result.ok ? null : 'wol-send',
+      channel: 'lan',
+      summary: result.ok
+          ? '已发送 ${result.sent} 次魔术包（${mac.canonical} → ${result.addresses.join(", ")}）'
+          : '唤醒包发送失败：${result.error}',
+      requestId: 'wol-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    return result;
   }
 
   /// 按开关启停原生剪贴板监听；启动时调一次，设置变更时再调。

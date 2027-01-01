@@ -267,6 +267,18 @@ class AppStringsDictionary {
   String get transferExportSafFailed => _isEn
       ? 'Export failed — check the folder permission in Settings'
       : '导出失败——请到设置里检查文件夹授权';
+  // ---- Wake-on-LAN ----
+  String get deviceWakeAction => _isEn ? 'Wake' : '唤醒';
+  String deviceWakeMac(String mac) => _isEn ? 'NIC $mac' : '网卡 $mac';
+  String deviceWakeSent(int times) => _isEn
+      ? 'Magic packet sent $times times — give it a few seconds'
+      : '已发送 $times 次魔术包，等几秒就能开机';
+  String deviceWakeFailed(String reason) =>
+      _isEn ? 'Wake failed: $reason' : '唤醒失败：$reason';
+  String get deviceWakeNoMac => _isEn
+      ? 'no MAC yet — wait for one hardware report from that device'
+      : '还没有对端网卡 MAC，等它上报一次硬件快照';
+
   // ---- 软件更新（自动更新）----
   String get settingUpdateTitle => _isEn ? 'Software update' : '软件更新';
   String get settingUpdateSub => _isEn

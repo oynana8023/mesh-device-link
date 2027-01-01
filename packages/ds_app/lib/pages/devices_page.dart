@@ -271,6 +271,11 @@ class _PeerDeviceCard extends StatelessWidget {
             _CapabilityChips(capability: session.capability),
           ],
           _PeerReceiptLine(receipt: repository.lastReceiptOf(peer.deviceId)),
+          _WakeOnLanLine(
+            repository: repository,
+            deviceId: peer.deviceId,
+            isDesktop: peer.info.type == DeviceType.windows,
+          ),
           _DiagnosticSummary(
               diagnostics: repository.diagnosticsFor(peer.deviceId)),
           const SizedBox(height: 12),
@@ -278,6 +283,67 @@ class _PeerDeviceCard extends StatelessWidget {
             granted: peer.permissions,
             onApplyLevel: (level) =>
                 repository.applyPermissionLevel(peer.deviceId, level),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 唤醒行：只在「对端是电脑 + 知道它的网卡 MAC」时出现。
+///
+/// 宽度由内容撑起来（MAC 文本 + 一个按钮），不做固定高度；拿不到 MAC 就整行
+/// 不渲染，避免出现一个点了没反应的按钮。
+class _WakeOnLanLine extends StatelessWidget {
+  const _WakeOnLanLine({
+    required this.repository,
+    required this.deviceId,
+    required this.isDesktop,
+  });
+
+  final MeshRepository repository;
+  final String deviceId;
+  final bool isDesktop;
+
+  Future<void> _wake(BuildContext context) async {
+    final strings = AppLocalizations.of(context).strings;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final result = await repository.wakePeer(deviceId);
+    if (!context.mounted) return;
+    messenger?.showSnackBar(SnackBar(
+      content: Text(result.ok
+          ? strings.deviceWakeSent(result.sent)
+          : strings.deviceWakeFailed(result.error == 'no-mac'
+              ? strings.deviceWakeNoMac
+              : result.error)),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isDesktop) return const SizedBox.shrink();
+    final mac = repository.peerMacAddress(deviceId);
+    if (mac == null) return const SizedBox.shrink();
+    final strings = AppLocalizations.of(context).strings;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(Icons.power_settings_new,
+              size: 16, color: DSTheme.textSecondary),
+          Text(
+            strings.deviceWakeMac(mac.canonical),
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: DSTheme.textSecondary),
+          ),
+          TextButton(
+            onPressed: () => _wake(context),
+            child: Text(strings.deviceWakeAction),
           ),
         ],
       ),

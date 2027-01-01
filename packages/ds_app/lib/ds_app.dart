@@ -24,6 +24,7 @@ export 'touchpad_screen.dart';
 export 'files/folder_send_plan.dart';
 export 'file_transfer/prefix_crc.dart';
 export 'file_transfer/saf_incoming_dir.dart';
+export 'power/wake_on_lan.dart';
 export 'update/app_version.dart';
 export 'update/release_feed.dart';
 export 'update/sha256.dart';
