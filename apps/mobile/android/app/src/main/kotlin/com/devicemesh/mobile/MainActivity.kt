@@ -2,6 +2,9 @@ package com.devicemesh.mobile
 
 import android.app.ActivityManager
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -226,6 +229,13 @@ class MainActivity : FlutterActivity() {
 
     /// 本地网络 / 附近设备权限：常量随 SDK 版本演进，用字符串字面量避免
     /// 在旧 compileSdk 下引用不存在的 Manifest 常量导致编译失败。
+    /// Android 13(API33) 起「发通知」是运行时权限，需在 manifest 声明并请求。
+    private const val PERMISSION_POST_NOTIFICATIONS =
+      "android.permission.POST_NOTIFICATIONS"
+
+    /// 跨设备通知的渠道 id（与前台服务渠道分开，便于用户单独静音）。
+    private const val CHANNEL_REMOTE_NOTIFY = "devicemesh_remote_notify"
+
     private const val PERMISSION_NEARBY_WIFI_DEVICES =
       "android.permission.NEARBY_WIFI_DEVICES"
     private const val PERMISSION_LOCAL_NETWORK =
@@ -282,6 +292,7 @@ class MainActivity : FlutterActivity() {
       Build.VERSION.SDK_INT >= 37 -> perms.add(PERMISSION_LOCAL_NETWORK)
       Build.VERSION.SDK_INT >= 31 -> perms.add(PERMISSION_NEARBY_WIFI_DEVICES)
     }
+    if (Build.VERSION.SDK_INT >= 33) perms.add(PERMISSION_POST_NOTIFICATIONS)
     return perms
   }
 
@@ -318,6 +329,13 @@ class MainActivity : FlutterActivity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             result.success(true)
         }
+        // 本机通知：对端通知流转过来时弹本机通知栏，用户不在应用里也能看见
+        "showLocalNotification" -> result.success(
+          showLocalNotification(
+            call.argument<String>("title").orEmpty(),
+            call.argument<String>("body").orEmpty(),
+          )
+        )
 
         // 剪贴板：读取当前主剪贴板（Android 12+ 后台读取受限）
         "getClipboard" -> result.success(readClipboard())
@@ -852,6 +870,64 @@ class MainActivity : FlutterActivity() {
       activeRuntimePermissions().associateWith {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
       }
+
+  /// 弹一条本机通知（Android 13+ 需要 POST_NOTIFICATIONS 运行时权限）。
+  ///
+  /// 与通知使用权（`enabled_notification_listeners`）不是一回事：那个是"能读别人的
+  /// 通知"，这个是"能往通知栏发自己的通知"。两者都要有，跨设备通知才真正"看得见"。
+  private fun showLocalNotification(title: String, body: String): Boolean {
+    if (title.isBlank() && body.isBlank()) return false
+    // Android 13+ 未授权时 notify() 会被系统静默吞掉，如实回 false 让 Dart 侧知道。
+    if (Build.VERSION.SDK_INT >= 33 &&
+      checkSelfPermission(PERMISSION_POST_NOTIFICATIONS) !=
+      PackageManager.PERMISSION_GRANTED
+    ) {
+      return false
+    }
+    return try {
+      val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      if (Build.VERSION.SDK_INT >= 26) {
+        if (manager.getNotificationChannel(CHANNEL_REMOTE_NOTIFY) == null) {
+          val channel = NotificationChannel(
+            CHANNEL_REMOTE_NOTIFY,
+            "跨设备通知",
+            // HIGH：别的设备来的消息本来就该「冒出来」，与前台服务的常驻静默通知区分。
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply {
+            description = "其他设备同步过来的通知"
+          }
+          manager.createNotificationChannel(channel)
+        }
+      }
+      val contentIntent = Intent(this, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+      val pending = PendingIntent.getActivity(
+        this,
+        0,
+        contentIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+      val builder = Notification.Builder(this, CHANNEL_REMOTE_NOTIFY)
+        .setContentTitle(title.ifBlank { "DeviceMesh" })
+        .setContentText(body)
+        .setStyle(Notification.BigTextStyle().bigText(body))
+        // 用系统内置图标：包内没有自绘小图标，不凭空引用不存在的资源 ID。
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+      manager.notify(nextRemoteNotifyId(), builder.build())
+      true
+    } catch (e: Exception) {
+      // 个别 ROM 拦自建通知渠道，回 false 不崩。
+      Log.w(LOG_TAG, "showLocalNotification failed: ${e.message}")
+      false
+    }
+  }
+
+  /// 通知 id 自增，避免新通知覆盖上一条（同一 id 会替换）。
+  private fun nextRemoteNotifyId(): Int =
+    (SystemClock.elapsedRealtime() % 100000).toInt() + 1000
 
   /// 通知使用权是否已授予本应用（系统设置 → 通知使用权）。
   private fun notificationAccessEnabled(): Boolean {

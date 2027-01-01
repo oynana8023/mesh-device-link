@@ -30,6 +30,7 @@
 #include <vector>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <functional>
 #include <optional>
 #include <cmath>
@@ -2004,6 +2005,83 @@ bool SetMonitorPowerState(bool on, std::string& error) {
   return true;
 }
 
+/// 托盘气泡通知（Windows 本机弹窗）。
+///
+/// 为什么不用 WinRT Toast：`Windows.UI.Notifications` 要求应用有已注册的 AUMID
+/// （快捷方式 + `AppUserModelID`），Flutter 桌面 runner 默认没有，没注册时 toast
+/// 会静默失败——用户什么都看不到，比不弹更糟。`Shell_NotifyIcon` 的 NIF_INFO
+/// 气泡只需要一个隐藏窗口和一个图标句柄，Win7 到 Win11 都能落到通知中心。
+///
+/// 如实记录的限制：气泡归属「DeviceMesh」这个托盘项，不是被同步应用的名字；
+/// 点气泡不会拉起本应用（点击消息只落在隐藏窗口上）。
+std::mutex g_tray_mutex;
+HWND g_tray_hwnd = nullptr;
+NOTIFYICONDATAW g_tray_nid{};
+bool g_tray_ready = false;
+
+LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wparam,
+                             LPARAM lparam) {
+  return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+/// 惰性创建隐藏窗口：托盘图标必须挂在一个真实窗口句柄上。
+HWND EnsureTrayWindowLocked() {
+  if (g_tray_hwnd != nullptr) return g_tray_hwnd;
+  static const wchar_t kClass[] = L"DeviceMeshTrayWindow";
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(WNDCLASSEXW);
+  wc.lpfnWndProc = TrayWndProc;
+  wc.hInstance = GetModuleHandleW(nullptr);
+  wc.lpszClassName = kClass;
+  RegisterClassExW(&wc);  // 重复注册会失败，属正常。
+  g_tray_hwnd = CreateWindowExW(0, kClass, L"DeviceMesh", WS_POPUP, 0, 0, 0, 0,
+                                nullptr, nullptr, wc.hInstance, nullptr);
+  return g_tray_hwnd;
+}
+
+/// 确保托盘图标已加上（只加一次，之后复用同一个 NOTIFYICONDATAW）。
+bool EnsureTrayIconLocked() {
+  if (g_tray_ready) return true;
+  HWND hwnd = EnsureTrayWindowLocked();
+  if (hwnd == nullptr) return false;
+  g_tray_nid = {};
+  g_tray_nid.cbSize = sizeof(NOTIFYICONDATAW);
+  g_tray_nid.hWnd = hwnd;
+  g_tray_nid.uID = 1;
+  g_tray_nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+  g_tray_nid.uCallbackMessage = WM_APP + 101;
+  // 用系统通用图标：安装包没自带 .ico 资源，不能凭空引用不存在的图标 ID。
+  g_tray_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  wcscpy_s(g_tray_nid.szTip, L"DeviceMesh");
+  g_tray_ready = Shell_NotifyIconW(NIM_ADD, &g_tray_nid) != FALSE;
+  return g_tray_ready;
+}
+
+/// 弹一条托盘气泡；标题 / 正文超长按字段上限截断（API 硬限制）。
+bool ShowTrayBalloon(const std::string& title, const std::string& body) {
+  std::lock_guard<std::mutex> lock(g_tray_mutex);
+  if (!EnsureTrayIconLocked()) return false;
+  const std::wstring wide_title = Utf8ToWide(title);
+  const std::wstring wide_body = Utf8ToWide(body);
+  g_tray_nid.uFlags = NIF_INFO;
+  g_tray_nid.dwInfoFlags = NIIF_INFO;
+  g_tray_nid.uTimeout = 5000;
+  wcsncpy_s(g_tray_nid.szInfoTitle, wide_title.c_str(), _TRUNCATE);
+  wcsncpy_s(g_tray_nid.szInfo, wide_body.c_str(), _TRUNCATE);
+  const bool shown = Shell_NotifyIconW(NIM_MODIFY, &g_tray_nid) != FALSE;
+  // 复位 uFlags，避免后续 NIM_MODIFY 误带旧气泡内容。
+  g_tray_nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+  return shown;
+}
+
+/// 退出时删掉托盘图标（重复调用安全）。
+void RemoveTrayIcon() {
+  std::lock_guard<std::mutex> lock(g_tray_mutex);
+  if (!g_tray_ready) return;
+  Shell_NotifyIconW(NIM_DELETE, &g_tray_nid);
+  g_tray_ready = false;
+}
+
 /// 起安装器：把这个 exe 交给系统「打开」，等于用户双击它。
 /// 只关心「是否真的拉起来了」，不等安装结束——后面的事归安装器自己。
 bool LaunchInstaller(const std::wstring& path) {
@@ -2534,6 +2612,8 @@ MeshPlatformHandler::~MeshPlatformHandler() {
   StopClipboardWatch();
   StopAudioCapture();
   ReleaseAudioRenderer();
+  // 托盘图标是进程级资源，退出前主动删掉，别在通知区留一个死图标。
+  RemoveTrayIcon();
 }
 
 namespace {
@@ -2701,6 +2781,32 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
     result->Success(!path.empty() && LaunchInstaller(Utf8ToWide(path)));
+    return;
+  }
+  if (method == "showLocalNotification") {
+    // 入参：{"title": "...", "body": "..."}；两端各自决定怎么「弹」。
+    std::string title;
+    std::string body;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      if (auto it = args->find(flutter::EncodableValue("title"));
+          it != args->end()) {
+        if (const auto* text = std::get_if<std::string>(&it->second)) {
+          title = *text;
+        }
+      }
+      if (auto it = args->find(flutter::EncodableValue("body"));
+          it != args->end()) {
+        if (const auto* text = std::get_if<std::string>(&it->second)) {
+          body = *text;
+        }
+      }
+    }
+    if (title.empty() && body.empty()) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    if (title.empty()) title = "DeviceMesh";
+    result->Success(flutter::EncodableValue(ShowTrayBalloon(title, body)));
     return;
   }
   if (method == "clipboardWatch") {

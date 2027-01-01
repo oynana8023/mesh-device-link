@@ -64,6 +64,7 @@
 |---|---|---|
 | 音量调节 `volumeSet` | 已落地目录 | 已落地（Core Audio 端点主音量） |
 | 屏幕亮度 `displayBrightnessSet` | 已落地目录 | 已落地（三级路径：WMI 内置面板 → DDC/CI 外接屏 → 显卡伽马表软件压暗；前两条恢复可用时自动把伽马表写回原值，避免叠加变暗） |
+| 跨设备通知弹本机 `showLocalNotification` | 已落地（通知栏 + 独立渠道 `devicemesh_remote_notify`；Android 13+ 需 `POST_NOTIFICATIONS` 运行时权限，未授予如实不弹） | 已落地（托盘气泡 `Shell_NotifyIcon` `NIF_INFO`，Win7 起可用；不点气泡不拉起应用） |
 | 亮屏 / 熄屏 `displayPower` | 未落地（需 DevicePolicyManager，普通应用无权限） | 已落地（广播 `WM_SYSCOMMAND` + `SC_MONITORPOWER`：熄屏 2 / 亮屏 -1，只关显示器系统照常跑） |
 | 手电筒 `flashlightToggle` | 已落地目录 | 未落地（PC 无闪光灯） |
 | 响铃 `ringPhone` | 已落地目录 | 未落地 |

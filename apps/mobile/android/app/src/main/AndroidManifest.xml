@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <!-- 响铃找手机：振动提醒 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 跨设备通知：对端通知流转到本机时要弹通知栏（Android 13+ 为运行时权限） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 后台通道与保活回连（尊重系统省电策略，不顽固保活） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 开机后按用户开关拉起主界面（开关默认关闭，受厂商后台启动策略约束） -->

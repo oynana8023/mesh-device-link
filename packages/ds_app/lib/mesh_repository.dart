@@ -3447,6 +3447,7 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     addNotification(notification.copyWith(deviceId: from));
+    _popLocalNotification(from, notification);
   }
 
   void _handleMedia(String from, Map<String, dynamic> payload) {
@@ -3827,6 +3828,64 @@ class MeshRepository extends ChangeNotifier {
       return false;
     }
   }
+
+  /// 最近一次弹本机系统通知的时刻（ms）与去重键：同一台设备同一个应用在
+  /// 5 秒内只弹一次，避免对端推送密集时把通知中心刷成瀑布。
+  int _lastLocalNotifyAt = 0;
+  String _lastLocalNotifyKey = '';
+
+  /// 弹一条本机系统通知（Windows 托盘气泡 / Android 通知栏）。
+  ///
+  /// 为什么需要：跨设备通知原先只进应用内列表——用户不在应用里就等于没收到，
+  /// "手机通知流转到电脑"的价值全在「能看见」。本机桥不可用（桌面 Linux / 测试）
+  /// 时如实回 false，由调用方决定是否只保留列表。
+  Future<bool> showLocalNotification({
+    required String title,
+    required String body,
+  }) async {
+    final bridge = _platformBridge;
+    if (bridge == null) return false;
+    if (title.trim().isEmpty && body.trim().isEmpty) return false;
+    try {
+      final shown =
+          await bridge.invokeMethod<Object?>('showLocalNotification', {
+        'title': title,
+        'body': body,
+      });
+      return shown == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 入站通知是否值得弹本机提示：去重 + 开关 + 平台桥都过才弹。
+  void _popLocalNotification(String from, DeviceNotification notification) {
+    if (!_settings.notifySync) return;
+    final key = '$from|${notification.appName}|${notification.title}';
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (key == _lastLocalNotifyKey &&
+        nowMs - _lastLocalNotifyAt < localNotificationMinIntervalMs) {
+      return;
+    }
+    _lastLocalNotifyKey = key;
+    _lastLocalNotifyAt = nowMs;
+    // 标题带上应用名与来源设备，一眼看清是哪台手机上的哪个应用。
+    final deviceLabel = _sessionOf(from)?.device.info.displayName ?? '';
+    final appLabel = notification.appName.trim();
+    final titleParts = [
+      if (appLabel.isNotEmpty) appLabel,
+      if (deviceLabel.isNotEmpty) deviceLabel,
+    ];
+    unawaited(showLocalNotification(
+      title: titleParts.isEmpty ? 'DeviceMesh' : titleParts.join(' · '),
+      body: notification.body.trim().isEmpty
+          ? notification.title
+          : '${notification.title}\n${notification.body}',
+    ));
+  }
+
+  /// 同一条通知的最小弹窗间隔（毫秒）。
+  static const int localNotificationMinIntervalMs = 5000;
 
   /// 通知使用权是否已授予本机（Android 的「通知使用权」，系统设置里单独一档）。
   ///

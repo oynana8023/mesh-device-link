@@ -3306,3 +3306,32 @@ ds_app 495 → 500。
 
 **验证**：`system_control_panel_test.dart` 补 2 条（点一下切换文案与回传 false/true；
 未声明能力时点了不发命令）→ ds_ui 4 → 6 条。
+
+### 120. 跨设备通知只进应用内列表，本机一句提示都没有
+
+**问题**：`_handleNotification` 只做 `addNotification(...)` 入库——用户正开着别的应用
+写文档时，另一台手机的消息到了也毫无感知。"通知流转"的全部价值就在「能看见」，只进
+列表等于没流转。双端都没有"收到对端通知 → 弹本机通知"的落地：Windows 侧车 grep
+`notification` 无任何原生实现，Android 侧三个 `NotificationManager` 全是前台服务的
+常驻静默通知，与消息提醒无关。
+
+- **Windows（`mesh_platform_handler.cpp`）**：新增 `showLocalNotification` 桥，用
+  `Shell_NotifyIconW` 的 `NIF_INFO` 气泡实现（隐藏窗口 `DeviceMeshTrayWindow` +
+  托盘项 + `NIIF_INFO`）；析构里 `NIM_DELETE` 清掉托盘图标，不留死图标。
+  **为什么不用 WinRT Toast**：`Windows.UI.Notifications` 要求已注册的 AUMID（快捷方式
+  + `AppUserModelID`），Flutter runner 默认没有，没注册时 toast 静默失败——比不弹更糟。
+  如实记录限制：气泡归属「DeviceMesh」托盘项，点气泡不会拉起本应用。
+- **Android（`MainActivity.kt`）**：`showLocalNotification` 走独立渠道
+  `devicemesh_remote_notify`（`IMPORTANCE_HIGH`，与前台服务的低优先级常驻通知分开，
+  用户可单独静音）；Android 13+ 未授予 `POST_NOTIFICATIONS` 时如实 `false` 而不是
+  静默失败。manifest 补 `POST_NOTIFICATIONS`，`activeRuntimePermissions()` 在 API33+
+  一并请求——**注意这是与「通知使用权」完全不同的第二档授权**：那个是"能读别人的通知"，
+  这个是"能往通知栏发自己的通知"，两者都到位跨设备通知才真的看得见。
+- **Dart（`MeshRepository`）**：`showLocalNotification({title, body})`；入站通知在
+  `addNotification` 之后调 `_popLocalNotification`——受 `settings.notifySync` 开关
+  （默认关，隐私优先）与 5 秒同键去重（`localNotificationMinIntervalMs`）双重收敛，
+  标题拼成「应用名 · 来源设备」、正文拼「标题\n正文」，空正文只显示标题不留空行。
+
+**验证**：新 `local_notification_test.dart` 8 条（桥回 true/null/无桥三态、空标题不打扰
+原生、标题含应用名与设备名、同键 5 秒只弹一次且换应用重新弹、开关关闭只入库不弹窗、
+空正文回退标题、权限不足时既不入库也不弹窗）→ ds_app 531 条。
