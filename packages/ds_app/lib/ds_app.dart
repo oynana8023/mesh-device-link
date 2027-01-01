@@ -36,6 +36,7 @@ export 'files/local_folder_picker.dart';
 export 'audio_output.dart';
 export 'inbound_consent.dart';
 export 'widgets/audio_output_picker.dart';
+export 'widgets/capture_target_picker.dart';
 export 'widgets/inbound_consent_gate.dart';
 export 'l10n/app_strings.dart';
 export 'audio_codec_probe.dart';

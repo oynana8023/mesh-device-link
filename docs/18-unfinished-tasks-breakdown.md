@@ -3222,3 +3222,28 @@ ds_app 495 → 500。
 
 **验证**：本地 g++ 六套原生断言全过（含新增 `gamma_ramp`）；选择在真机确认
 （这台机器上 WMI/DDC 都空，正好能验第三条）。
+
+### 116. 副屏投屏选屏 + 鼠标指针合成：把死字段接上 UI
+
+**问题**：Windows 侧车的 `monitorIndex` / `includeCursor` 与仓库里的
+`monitorIndexForCapture` / `includeCursorInCapture` 早就写好了，但**没有任何界面
+能改它们**——多显示器用户永远只能看主屏，鼠标移到副屏上时手机画面里既没有指针
+也没有反应。这是"实现了却没有入口"的典型缺口。
+
+- **仓库公开入口**：`sessionOf(peerId)`（UI 判平台用）、`peerMonitors(peerId)`
+  （取对端自己上报的显示器清单，没上报就空表，不编造屏数）、
+  `setMonitorIndexForCapture`（负数归一化成 -1 = 自动）、`setIncludeCursorInCapture`，
+  两者都写审计（`capture.monitor` / `capture.cursor`），同值重复设置不写第二条。
+- **UI**（新 `packages/ds_app/lib/widgets/capture_target_picker.dart`）：
+  `CaptureTargetEntry` = 一个「投屏画面：#N 型号 宽×高 · 主屏」按钮 + 一个「合成鼠标
+  指针」筛选 chip，`Wrap` 布局、内容定宽，不塞大容器；点按钮弹 `SimpleDialog`，
+  选项是「自动 + 每块屏」，当前项打勾。记住的序号超出当前清单（拔了一块屏）时
+  如实标「（不在当前清单）」，不静默改值。
+- **露不露**：`captureTargetAvailable` 要求对端是 `DeviceType.windows` 且声明了
+  `peripheralStart`——手机对端没有这两个参数，不显示。
+- **生效时机**：只影响下一次 `startPeripheral`；已在推流的会话要重开才换屏，
+  不偷偷重启别人正在看的画面。
+
+**验证**：新 `capture_target_test.dart` 11 条（清单空 / 有值、序号归一化、审计去重、
+光标开关、非电脑对端不露、卡片三种标签、对话框选项与选回写、chip 改状态）
+→ ds_app 500 → 511。

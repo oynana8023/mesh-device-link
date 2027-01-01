@@ -11,6 +11,7 @@ import 'shared_widgets.dart';
 import 'quick_action_dialog.dart';
 import '../touchpad_screen.dart';
 import '../widgets/audio_output_picker.dart';
+import '../widgets/capture_target_picker.dart';
 
 MetricData _toMetricData(TelemetryMetric m) => MetricData(
       label: m.label ?? m.key,
@@ -480,6 +481,13 @@ List<Widget> _peripheralSection(
 
   return [
     SectionHeader(title: strings.sectionPeripheral),
+    // 副屏投到哪块屏 / 是否画鼠标指针：只有对端是电脑（Windows 侧车认
+    // monitorIndex）时才露，手机端没有这个参数。
+    if (peerId != null && captureTargetAvailable(repository, peerId))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: CaptureTargetEntry(repository: repository, peerId: peerId),
+      ),
     // 对端声音从哪个音响出来：只有对端声明了 audioOutputSet 才给这个入口。
     if (peerId != null && audioOutputAvailable(repository, peerId))
       Padding(

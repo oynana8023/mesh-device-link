@@ -7,6 +7,17 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 /// 视图层常量文案与模板。
 abstract final class AppStrings {
+  // ---- 投屏采集目标（多显示器选屏 + 鼠标指针合成） ----
+
+  static const captureTargetTitle = '投屏画面';
+  static const captureTargetAuto = '自动（主屏）';
+  static const captureTargetPrimary = '主屏';
+  static const captureCursorLabel = '合成鼠标指针';
+  static String captureTargetMonitor(int index) => '投屏改抓第 ${index + 1} 块屏';
+  static const captureTargetAutoResumed = '投屏改回自动选屏';
+  static const captureCursorOn = '投屏画面已合成鼠标指针';
+  static const captureCursorOff = '投屏画面不再合成鼠标指针';
+
   // ---- 底部导航 ----
 
   static const navOverview = '概览';

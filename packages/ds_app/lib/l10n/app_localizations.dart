@@ -267,6 +267,27 @@ class AppStringsDictionary {
   String get transferExportSafFailed => _isEn
       ? 'Export failed — check the folder permission in Settings'
       : '导出失败——请到设置里检查文件夹授权';
+  // ---- 投屏采集目标 ----
+
+  String get captureTargetTitle =>
+      _isEn ? 'Screen feed' : AppStrings.captureTargetTitle;
+  String get captureTargetAuto =>
+      _isEn ? 'Auto (primary)' : AppStrings.captureTargetAuto;
+  String get captureTargetPrimary =>
+      _isEn ? 'primary' : AppStrings.captureTargetPrimary;
+  String get captureCursorLabel =>
+      _isEn ? 'Include pointer' : AppStrings.captureCursorLabel;
+  String captureTargetMonitor(int index) => _isEn
+      ? 'Screen feed now captures #${index + 1}'
+      : AppStrings.captureTargetMonitor(index);
+  String get captureTargetAutoResumed => _isEn
+      ? 'Screen feed is back to automatic pick'
+      : AppStrings.captureTargetAutoResumed;
+  String get captureCursorOn =>
+      _isEn ? 'Pointer is now drawn into the feed' : AppStrings.captureCursorOn;
+  String get captureCursorOff =>
+      _isEn ? 'Pointer is no longer drawn' : AppStrings.captureCursorOff;
+
   // ---- Wake-on-LAN ----
   String get deviceWakeAction => _isEn ? 'Wake' : '唤醒';
   String deviceWakeMac(String mac) => _isEn ? 'NIC $mac' : '网卡 $mac';

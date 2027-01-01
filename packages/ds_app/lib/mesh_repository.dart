@@ -3828,11 +3828,61 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 某对端会话快照（公开入口）：UI 需要按对端平台 / 硬件清单决定露哪些入口。
+  /// 未配对或已断开时返回 null。
+  PeerSession? sessionOf(String peerId) => _sessionOf(peerId);
+
+  /// 对端上报的显示器清单；对端还没推过硬件快照时返回空表（不编造屏数）。
+  List<MonitorSpec> peerMonitors(String peerId) =>
+      _sessionOf(peerId)?.device.hardware?.monitors ?? const <MonitorSpec>[];
+
   /// 投屏采集抓第几块屏（0 起，按虚拟屏从左到右排）；-1 = 不限（抓第一块 / 整块虚拟屏）。
   int monitorIndexForCapture = -1;
 
   /// 投屏采集是否把系统鼠标指针合成进画面（默认开：否则手机上看不到鼠标）。
   bool includeCursorInCapture = true;
+
+  /// 改投屏抓的屏幕序号；负数一律按 -1（自动）。下一次 startPeripheral 生效
+  /// ——已在推流的会话要重开才换屏，这里不偷偷重启别人的画面。
+  void setMonitorIndexForCapture(int index) {
+    final normalized = index < 0 ? -1 : index;
+    if (normalized == monitorIndexForCapture) return;
+    monitorIndexForCapture = normalized;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'capture.monitor',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'local',
+      summary: normalized < 0
+          ? _dict.captureTargetAutoResumed
+          : _dict.captureTargetMonitor(normalized),
+      requestId: 'capmon-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    notifyListeners();
+  }
+
+  /// 改「把鼠标指针合成进画面」开关；只影响下一次采集启动。
+  void setIncludeCursorInCapture(bool include) {
+    if (include == includeCursorInCapture) return;
+    includeCursorInCapture = include;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'capture.cursor',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'local',
+      summary: include ? _dict.captureCursorOn : _dict.captureCursorOff,
+      requestId: 'capcur-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    notifyListeners();
+  }
 
   /// 上一次投屏指针移动的下发时刻，用于 30ms 节流（≈33Hz，屏幕上不会拖影）。
   int _lastPreviewPointerAt = 0;
