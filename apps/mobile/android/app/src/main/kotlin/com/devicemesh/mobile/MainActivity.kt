@@ -2322,7 +2322,7 @@ class MainActivity : FlutterActivity() {
     screenCapturing = false
     screenEncoder?.release()
     screenEncoder = null
-    screenVideoCodec = "mjpeg
+    screenVideoCodec = "mjpeg"
     try {
       screenVirtualDisplay?.release()
     } catch (_: Exception) {

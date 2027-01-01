@@ -3316,7 +3316,7 @@ void MeshPlatformHandler::HandleMethodCall(
       const double max_fps = numericArg("maxFps");
       // 只求关键帧（接收端解不出来了）：不新建命令，靠这个参数复用同一条
       // 命令，老版本收到多余参数会忽略，不会整条拒收。
-      const bool force_key_frame = chordBool("forceKeyFrame");
+      const bool force_key_frame = boolArg("forceKeyFrame", false);
       if (!hasNumericArg("quality") && !hasNumericArg("maxFps")) {
         if (force_key_frame) {
           const bool ok = mesh_capture::RequestDesktopCaptureKeyFrame();
