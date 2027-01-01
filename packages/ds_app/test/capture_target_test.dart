@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ds_app/ds_app.dart';
@@ -200,6 +201,77 @@ void main() {
       await tester.tap(find.text('合成鼠标指针'));
       await tester.pumpAndSettle();
       expect(repo.includeCursorInCapture, isFalse);
+      repo.dispose();
+    });
+  });
+
+  group('摄像头朝向', () {
+    test('只认 front / back，其余按后置，写审计且同值不重复', () {
+      final repo = _repo();
+      expect(repo.cameraFacing, 'back');
+
+      repo.setCameraFacing('front');
+      expect(repo.cameraFacing, 'front');
+      expect(repo.audits.first.action, 'capture.facing');
+      expect(repo.audits.first.summary, contains('前置'));
+
+      final after = repo.audits.length;
+      repo.setCameraFacing('front');
+      expect(repo.audits.length, after);
+
+      repo.setCameraFacing('whatever');
+      expect(repo.cameraFacing, 'back');
+      expect(repo.audits.first.summary, contains('后置'));
+      repo.dispose();
+    });
+
+    testWidgets('启动摄像头把 facing 交给原生，改朝向后重开跟着变', (tester) async {
+      const channelName = 'devicemesh/camera-facing';
+      final channel = const MethodChannel(channelName);
+      final recorded = <Map<String, dynamic>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        recorded.add({
+          'method': call.method,
+          'args': (call.arguments as Map?)?.cast<String, dynamic>() ?? {},
+        });
+        return true;
+      });
+
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: _StubChannel(),
+        platformBridge: channel,
+      );
+      repo.upsertPeer(_peer());
+
+      Future<void> startCamera() => repo.startPeripheral(
+            role: PeripheralRole.camera,
+            direction: PeripheralStreamDirection.source,
+            videoSpec: const VideoStreamSpec(encoding: VideoEncoding.mjpeg),
+            peerId: 'peer-1',
+          );
+
+      await startCamera();
+      final first =
+          recorded.firstWhere((e) => e['method'] == 'startCameraCapture');
+      expect((first['args'] as Map)['facing'], 'back');
+
+      repo.setCameraFacing('front');
+      await repo.stopPeripheral(peerId: 'peer-1', role: PeripheralRole.camera);
+      await startCamera();
+      final last = recorded
+          .where((e) => e['method'] == 'startCameraCapture')
+          .last['args'] as Map;
+      expect(last['facing'], 'front');
+      repo.dispose();
+    });
+
+    test('入口只在本机是手机时出现', () {
+      final repo = _repo();
+      repo.upsertPeer(_peer());
+      // 测试环境 defaultTargetPlatform 是 android，但没有本机能力声明 → 不露。
+      expect(cameraFacingAvailable(repo, 'peer-1'), isFalse);
       repo.dispose();
     });
   });

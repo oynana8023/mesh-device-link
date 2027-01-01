@@ -399,6 +399,7 @@ class MainActivity : FlutterActivity() {
           call.argument<Map<String, Any?>>("spec"),
           call.argument<String>("codec"),
           (call.argument<Number>("bitrate"))?.toInt() ?: 0,
+          call.argument<String>("facing"),
         )
         "stopCameraCapture" -> {
           stopCameraCapture()
@@ -2109,6 +2110,9 @@ class MainActivity : FlutterActivity() {
     return chosen.width to chosen.height
   }
 
+  /// 当前摄像头采集用的朝向（`front` / `back`）；JPEG 回落重开时沿用。
+  private var cameraFacingArg = "back"
+
   /// 回落重开时用的空回执：这条重开是自救动作，没有调用方在等回执。
   private val noopResult = object : MethodChannel.Result {
     override fun success(result: Any?) {}
@@ -2131,7 +2135,7 @@ class MainActivity : FlutterActivity() {
       cameraFallbackRestart = false
       if (!stillSameThread) return@post
       releaseCamera()
-      startCameraCapture(noopResult, spec, "mjpeg", 0)
+      startCameraCapture(noopResult, spec, "mjpeg", 0, cameraFacingArg)
     }
   }
 
@@ -2184,6 +2188,7 @@ class MainActivity : FlutterActivity() {
     specArgs: Map<String, Any?>?,
     codec: String?,
     bitrate: Int,
+    facingArg: String? = null,
   ) {
     if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
@@ -2196,7 +2201,11 @@ class MainActivity : FlutterActivity() {
     }
 
     val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    val facing = if (specArgs?.get("facing") == "front") {
+    // 朝向：顶层参数优先（Dart 侧新入口），其次兼容塞在 spec 里的旧写法。
+    // 记成成员，JPEG 回落重开时沿用同一颗摄像头，不会悄悄换到另一面。
+    val wantFront = (facingArg ?: specArgs?.get("facing") as? String) == "front"
+    cameraFacingArg = if (wantFront) "front" else "back"
+    val facing = if (wantFront) {
       CameraMetadata.LENS_FACING_FRONT
     } else {
       CameraMetadata.LENS_FACING_BACK

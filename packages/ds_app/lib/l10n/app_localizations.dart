@@ -287,6 +287,16 @@ class AppStringsDictionary {
       _isEn ? 'Pointer is now drawn into the feed' : AppStrings.captureCursorOn;
   String get captureCursorOff =>
       _isEn ? 'Pointer is no longer drawn' : AppStrings.captureCursorOff;
+  String get cameraFacingTitle =>
+      _isEn ? 'Camera' : AppStrings.cameraFacingTitle;
+  String get cameraFacingFrontLabel =>
+      _isEn ? 'Front' : AppStrings.cameraFacingFrontLabel;
+  String get cameraFacingBackLabel =>
+      _isEn ? 'Back' : AppStrings.cameraFacingBackLabel;
+  String get captureFacingFront =>
+      _isEn ? 'Camera switched to front' : AppStrings.captureFacingFront;
+  String get captureFacingBack =>
+      _isEn ? 'Camera switched to back' : AppStrings.captureFacingBack;
 
   // ---- Wake-on-LAN ----
   String get deviceWakeAction => _isEn ? 'Wake' : '唤醒';

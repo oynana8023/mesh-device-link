@@ -17,6 +17,11 @@ abstract final class AppStrings {
   static const captureTargetAutoResumed = '投屏改回自动选屏';
   static const captureCursorOn = '投屏画面已合成鼠标指针';
   static const captureCursorOff = '投屏画面不再合成鼠标指针';
+  static const cameraFacingTitle = '摄像头';
+  static const cameraFacingFrontLabel = '前置';
+  static const cameraFacingBackLabel = '后置';
+  static const captureFacingFront = '摄像头改用前置';
+  static const captureFacingBack = '摄像头改用后置';
 
   // ---- 底部导航 ----
 

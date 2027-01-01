@@ -3247,3 +3247,24 @@ ds_app 495 → 500。
 **验证**：新 `capture_target_test.dart` 11 条（清单空 / 有值、序号归一化、审计去重、
 光标开关、非电脑对端不露、卡片三种标签、对话框选项与选回写、chip 改状态）
 → ds_app 500 → 511。
+
+### 117. 摄像头前后置：把 `facing` 从「原生认、Dart 不传」接成可用开关
+
+**问题**：Android 侧车 `startCameraCapture` 里早有
+`if (specArgs?.get("facing") == "front")`，但从没有 Dart 侧代码设置过这个键——
+"手机当电脑摄像头"永远只能用后置，想用前置（自拍机位 / 拍桌面上的东西）无解。
+
+- **原生**（`MainActivity.kt`）：`startCameraCapture` 增第 5 个参数 `facingArg`，
+  顶层参数优先、兼容塞在 `spec` 里的旧写法；朝向记进成员 `cameraFacingArg`，
+  H.264 失灵后 JPEG 回落重开时**沿用同一颗摄像头**（不会悄悄换到另一面）。
+- **Dart**：`MeshRepository.cameraFacing`（`front` / `back`）+ `setCameraFacing`
+  （非法值按后置、同值不写第二条审计、审计 `capture.facing`）；采集启动参数
+  在摄像头角色时补 `args['facing']`。
+- **UI**：`CameraFacingEntry`（「摄像头」+ 前置 / 后置两个 `ChoiceChip`，`Wrap`
+  自适应），只在**本机是 Android**（只有采集端认这个参数）且摄像头角色可用时显示。
+- **为什么 Windows 不显示**：桌面按设备枚举摄像头，没有前后之分，硬塞一个开关
+  会让用户以为切了却有变化——宁可不露。
+
+**验证**：`capture_target_test.dart` 增至 14 条（朝向归一化与审计去重、
+`startCameraCapture` 真带 `facing:back`、改朝向后重开变 `facing:front`、
+非 Android 场景不露入口）。

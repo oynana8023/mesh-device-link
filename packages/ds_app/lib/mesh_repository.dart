@@ -3865,6 +3865,35 @@ class MeshRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 摄像头采集用前置还是后置（`front` / `back`）。
+  ///
+  /// Android 侧车的 `startCameraCapture` 一直接受 `spec.facing`，但 Dart 侧从来没
+  /// 传过——手机当电脑摄像头时永远只能用后置。这里补上参数与入口。
+  /// Windows 侧忽略该参数（桌面摄像头按设备枚举，没有前后之分）。
+  String cameraFacing = 'back';
+
+  /// 改摄像头朝向（只认 `front` / `back`，其余按后置）；下一次采集启动生效。
+  void setCameraFacing(String facing) {
+    final normalized = facing == 'front' ? 'front' : 'back';
+    if (normalized == cameraFacing) return;
+    cameraFacing = normalized;
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'capture.facing',
+      permission: null,
+      result: AuditResult.success,
+      errorCode: null,
+      channel: 'local',
+      summary: normalized == 'front'
+          ? _dict.captureFacingFront
+          : _dict.captureFacingBack,
+      requestId: 'capfac-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    notifyListeners();
+  }
+
   /// 改「把鼠标指针合成进画面」开关；只影响下一次采集启动。
   void setIncludeCursorInCapture(bool include) {
     if (include == includeCursorInCapture) return;
@@ -4591,6 +4620,10 @@ class MeshRepository extends ChangeNotifier {
         session.role == PeripheralRole.camera) {
       final videoSpec = session.videoSpec;
       args['codec'] = (videoSpec?.encoding ?? VideoEncoding.mjpeg).name;
+      // 摄像头朝向：只有 Android 采集端认这个参数，桌面侧忽略。
+      if (session.role == PeripheralRole.camera) {
+        args['facing'] = cameraFacing;
+      }
       if (videoSpec != null) {
         // 目标码率：按分辨率和帧率估算，1080p 长边压到设定值后大约 2 Mbps。
         final pixels = videoSpec.width * videoSpec.height;

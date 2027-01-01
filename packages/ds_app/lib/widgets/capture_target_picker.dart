@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:ds_protocol/ds_protocol.dart';
@@ -125,4 +126,56 @@ bool captureTargetAvailable(MeshRepository repository, String peerId) {
   if (session == null) return false;
   if (session.device.info.type != DeviceType.windows) return false;
   return repository.commandAvailable(peerId, DeviceCommand.peripheralStart);
+}
+
+/// 摄像头前后置切换（本机推摄像头给对端时才有意义）。
+///
+/// Android 侧车的 `startCameraCapture` 一直接受 `facing`，但 Dart 侧从来没传过，
+/// 于是"手机当电脑摄像头"只能用后置——想用前置自拍机位时无解。Windows 侧按设备
+/// 枚举摄像头，没有前后之分，因此这个入口只在 Android 本机显示。
+class CameraFacingEntry extends StatelessWidget {
+  final MeshRepository repository;
+
+  const CameraFacingEntry({super.key, required this.repository});
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.maybeOf(context)?.strings;
+    final front = repository.cameraFacing == 'front';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            strings?.cameraFacingTitle ?? '摄像头',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          ChoiceChip(
+            label: Text(strings?.cameraFacingFrontLabel ?? '前置'),
+            selected: front,
+            onSelected: (_) => repository.setCameraFacing('front'),
+          ),
+          ChoiceChip(
+            label: Text(strings?.cameraFacingBackLabel ?? '后置'),
+            selected: !front,
+            onSelected: (_) => repository.setCameraFacing('back'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 是否值得显示前后置切换：本机是 Android（采集端才认 `facing`）且有摄像头角色。
+bool cameraFacingAvailable(MeshRepository repository, String peerId) {
+  if (defaultTargetPlatform != TargetPlatform.android) return false;
+  if (!repository.commandAvailable(peerId, DeviceCommand.peripheralStart)) {
+    return false;
+  }
+  return repository.localCapability?.peripheralRoles
+          .contains(PeripheralRole.camera) ??
+      false;
 }

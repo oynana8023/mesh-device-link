@@ -488,6 +488,12 @@ List<Widget> _peripheralSection(
         padding: const EdgeInsets.only(bottom: 12),
         child: CaptureTargetEntry(repository: repository, peerId: peerId),
       ),
+    // 摄像头前后置：本机是手机（采集端）且有摄像头角色才露。
+    if (peerId != null && cameraFacingAvailable(repository, peerId))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: CameraFacingEntry(repository: repository),
+      ),
     // 对端声音从哪个音响出来：只有对端声明了 audioOutputSet 才给这个入口。
     if (peerId != null && audioOutputAvailable(repository, peerId))
       Padding(
