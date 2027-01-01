@@ -59,3 +59,8 @@ jobs:
           # 头算错就是「有声音但是杂音」或者根本没声，云端必须逐字节验。
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/audio_adts_test             tools/native/audio_adts_test.cpp
           /tmp/audio_adts_test
+
+          # 伽马表亮度兜底（WMI / DDC 都不通时的第三条路）：缩放与反推全是算术，
+          # 算错就是「调 50% 却变全黑」或者读回值和设的值对不上，提前算准。
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/gamma_ramp_test             tools/native/gamma_ramp_test.cpp
+          /tmp/gamma_ramp_test

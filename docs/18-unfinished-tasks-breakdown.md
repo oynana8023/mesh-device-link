@@ -3197,3 +3197,28 @@ ds_app 495 → 500。
 
 **仍欠**：真机验收（锁屏 / 休眠 / 重启 / 注销各一次，确认特权申请与回执）；四条
 会话命令的 UI 入口待验收后开；Android 侧同名命令要设备管理员授权，暂不做。
+
+### 115. 亮度第三条路：显卡伽马表兜底（直接治「这台机器亮度读不到」）
+
+**问题**：用户的诊断日志里 `display.brightness` 是 `empty`、`display.brightness.ddc`
+也没出现——B85 台式机 + 外接屏，内置面板 WMI 不适用、显示器不应答 DDC/CI。结果
+是「远程调亮度」在这台机器上彻底无效，只能调音量。
+
+- **纯算术部分**（新 `apps/desktop/windows/runner/gamma_ramp.h`，header-only）：
+  恒等表按 `(i * 65535 + 127) / 255` 四舍五入；单项 / 整表按系数线性缩放并截断在
+  65535；系数下限 0.15（再低等于黑屏，部分驱动还会直接拒绝全 0 表）；百分比 → 系数、
+  整表 → 百分比双向可逆（取三通道末项最大值，避免受 gamma 曲线中段影响）。
+- **侧车接线**（`mesh_platform_handler.cpp`）：首次用时 `GetDeviceGammaRamp` 取原始
+  表作基准（取不到就按恒等表），`SetDeviceGammaRamp` 写缩放后的表；`SetScreenBrightness`
+  改成三级：WMI → DDC/CI → 伽马表，三条失败原因全部拼进回执，不再只回一句「设置失败」。
+- **不叠加**：只要 WMI 或 DDC/CI 成功，立刻 `ResetGammaCompensation()` 把伽马表写回
+  基准，否则会出现「DDC 调亮了但画面还是暗的」。回读也按同一顺序：两条硬件路径都读不到
+  才回自己写过的值（实设值，不估算）。
+- **诊断暗门**：探针加 `display.brightness.gamma`（GDI / `SetDeviceGammaRamp`）：
+  正在用伽马表就报当前值 + 说明；可写但没调过报 `empty`；取不到设备上下文报 `error`。
+- **CI**：`tools/native/gamma_ramp_test.cpp`（恒等表取值、缩放边界与 NaN、双向可逆、
+  原地缩放、全黑表、通道常量）纳入 `analyze.yml` 的 g++ 断言段——伽马算错的表现是
+  「设 50% 变全黑」，云端必须提前算准。
+
+**验证**：本地 g++ 六套原生断言全过（含新增 `gamma_ramp`）；选择在真机确认
+（这台机器上 WMI/DDC 都空，正好能验第三条）。

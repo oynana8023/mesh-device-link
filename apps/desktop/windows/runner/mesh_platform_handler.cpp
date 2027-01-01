@@ -4,6 +4,7 @@
 #include "desktop_capture.h"
 #include "h264_annexb.h"
 #include "h264_decoder.h"
+#include "gamma_ramp.h"
 #include "h264_encoder.h"
 
 #include <windows.h>
@@ -22,6 +23,9 @@
 #include <shellapi.h>
 #include <powrprof.h>
 
+#include <atomic>
+#include <array>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -1019,10 +1023,79 @@ bool SetBrightnessDdcCi(int percent, std::string& message) {
   return false;
 }
 
-// 屏幕亮度：先试内置面板 WMI；外接屏走 DDC/CI 兜底；两者都不支持时回 unsupported。
+// 第三条兜底：显卡伽马查找表（软件压暗 / 提亮）。
+// 只有 WMI 内置面板与外接屏 DDC/CI 都失败时才走这条路——它不是真实背光，
+// 对比度会跟着压，所以不能抢在前面。反过来，一旦前两条恢复可用，必须把
+// 伽马表写回原始值，否则会出现「DDC 调亮了但画面还是暗的」。
+std::atomic<int> g_gamma_percent{-1};
+std::mutex g_gamma_mutex;
+std::array<uint16_t, mesh_gamma::kGammaTotalEntries> g_gamma_base{};
+bool g_gamma_base_ready = false;
+
+// 取一次当前显示器的原始 ramp 作为基准（失败则用恒等表，仍可压暗）。
+void EnsureGammaBaseLocked() {
+  if (g_gamma_base_ready) return;
+  mesh_gamma::FillIdentityGammaRamp(g_gamma_base.data());
+  HDC dc = CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr);
+  if (dc != nullptr) {
+    GetDeviceGammaRamp(dc, static_cast<LPVOID>(g_gamma_base.data()));
+    DeleteDC(dc);
+  }
+  g_gamma_base_ready = true;
+}
+
+// 把伽马表恢复成基准值（前两条路径接管亮度时调用）；失败不报错，回退无害。
+void ResetGammaCompensation() {
+  if (g_gamma_percent.exchange(-1) < 0) return;
+  std::lock_guard<std::mutex> lock(g_gamma_mutex);
+  EnsureGammaBaseLocked();
+  HDC dc = CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr);
+  if (dc == nullptr) return;
+  SetDeviceGammaRamp(dc, static_cast<LPVOID>(g_gamma_base.data()));
+  DeleteDC(dc);
+}
+
+bool SetBrightnessGamma(int percent, std::string& message) {
+  std::lock_guard<std::mutex> lock(g_gamma_mutex);
+  EnsureGammaBaseLocked();
+  std::array<uint16_t, mesh_gamma::kGammaTotalEntries> scaled{};
+  mesh_gamma::ScaleGammaRamp(g_gamma_base.data(), scaled.data(),
+                             mesh_gamma::FactorFromPercent(percent));
+  HDC dc = CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr);
+  if (dc == nullptr) {
+    message = "取显示器设备上下文失败";
+    return false;
+  }
+  const BOOL applied = SetDeviceGammaRamp(dc, static_cast<LPVOID>(scaled.data()));
+  DeleteDC(dc);
+  if (!applied) {
+    message = "显卡驱动拒绝写入伽马表（全屏独占 / 部分驱动不支持）";
+    return false;
+  }
+  g_gamma_percent.store(percent);
+  return true;
+}
+
+// 屏幕亮度：内置面板 WMI → 外接屏 DDC/CI → 显卡伽马表（前两条都不通时）。
+// 每条失败原因都保留下来，三条全败时如实回报，而不是给一句「设置失败」。
 bool SetScreenBrightness(int percent, std::string& message) {
-  if (SetBrightnessWmi(percent, message)) return true;
-  return SetBrightnessDdcCi(percent, message);
+  if (SetBrightnessWmi(percent, message)) {
+    ResetGammaCompensation();
+    return true;
+  }
+  const std::string wmi_message = message;
+  if (SetBrightnessDdcCi(percent, message)) {
+    ResetGammaCompensation();
+    return true;
+  }
+  const std::string ddc_message = message;
+  if (SetBrightnessGamma(percent, message)) {
+    message = "背光接口不可用，已改显卡伽马表压到 " + std::to_string(percent) + "%";
+    return true;
+  }
+  message = "内置面板 WMI：" + wmi_message + "；外接屏 DDC/CI：" + ddc_message +
+            "；伽马表：" + message;
+  return false;
 }
 
 // 当前主音量（0-1）：经默认渲染端点回读；端点不可用或读取失败返回 nullopt。
@@ -1292,7 +1365,11 @@ std::optional<int> GetCurrentBrightnessPercent() {
   if (cached_ddc.has_value() && now - cached_at < 5000) return cached_ddc;
   cached_ddc = ReadBrightnessDdcCi();
   cached_at = now;
-  return cached_ddc;
+  if (cached_ddc.has_value()) return cached_ddc;
+  // 两条硬件路径都读不到时，回读自己写过的伽马表亮度（不是估算，是实设值）。
+  const int gamma_level = g_gamma_percent.load();
+  if (gamma_level >= 0) return gamma_level;
+  return std::nullopt;
 }
 
 // 单条诊断探测结果；value 为空时不带该字段，message 记录失败原因 / 备注。
@@ -1498,6 +1575,26 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
         "GetVCPFeatureAndVCPFeatureReply(0x10)", "empty",
         flutter::EncodableValue(),
         "外接屏未响应亮度 VCP 0x10（显示器 DDC/CI 未开启或不支持）"));
+  }
+
+  // 第三条亮度路径：显卡伽马表。WMI / DDC 都读不到时，这是唯一能「调得出
+  // 效果且能读回」的手段；写入被驱动拒绝时如实记 error，便于判断是否需要换机器。
+  {
+    const int gamma_level = g_gamma_percent.load();
+    if (gamma_level >= 0) {
+      probes.push_back(ProbeEntry("display.brightness.gamma", "GDI",
+          "SetDeviceGammaRamp", "ok", static_cast<int64_t>(gamma_level),
+          "显示器背光接口不可用，当前亮度由显卡伽马表软件实现"));
+    } else {
+      HDC dc = CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr);
+      const bool dc_ok = dc != nullptr;
+      if (dc != nullptr) DeleteDC(dc);
+      probes.push_back(ProbeEntry("display.brightness.gamma", "GDI",
+          "SetDeviceGammaRamp", dc_ok ? "empty" : "error",
+          flutter::EncodableValue(),
+          dc_ok ? "伽马表可写，但尚未用它调过亮度"
+                : "取显示器设备上下文失败"));
+    }
   }
 
   // 回放渲染线程状态：是否在跑、缓冲水位、累计欠载次数。
