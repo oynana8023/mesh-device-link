@@ -56,6 +56,7 @@ void main() {
           DeviceCommand.mediaMuteToggle,
           DeviceCommand.volumeSet,
           DeviceCommand.displayBrightnessSet,
+          DeviceCommand.displayPower,
           DeviceCommand.pointerMove,
           DeviceCommand.pointerTap,
           DeviceCommand.pointerScroll,

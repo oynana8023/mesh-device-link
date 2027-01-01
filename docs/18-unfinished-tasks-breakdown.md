@@ -3164,3 +3164,36 @@ ds_app 新增 13 条（`audio_aac_pipeline_test.dart`：探测解析、能编能
 ds_app 495 → 500。
 
 **仍欠**：真机验收（两台电脑同网段 + 手机在外面经中继唤醒）；路由器需允许定向广播。
+
+### 114. Windows 会话 / 电源命令与亮熄屏：原生落地 + 高危档隔离
+
+**问题**：矩阵 §5 里「桌面其余 Win32 会话命令」长期是空集合，锁屏 / 休眠 / 重启 /
+注销、亮熄屏全部回 `unsupported`，手机端连入口都没有。
+
+- **原生落地**（`mesh_platform_handler.cpp`）：`EnableShutdownPrivilege`
+  （`OpenProcessToken` + `SE_SHUTDOWN_NAME` + `AdjustTokenPrivileges`，认
+  `ERROR_NOT_ALL_ASSIGNED`）、`SuspendWorkstation`（`SetSuspendState`，
+  `CMakeLists.txt` 补链 `powrprof.lib`）、`RestartWorkstation` /
+  `LogoffWorkstation`（`ExitWindowsEx` + 挂起即失败标志 + 计划性重启原因码）、
+  `LockWorkstationSession`（`LockWorkStation`）、`SetMonitorPowerState`
+  （`SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, -1/2)`，
+  `SMTO_ABORTIFHUNG` + 1.5s 超时，广播没人响应不算失败）。
+- **分派**：`systemLock|systemSleep|systemRestart|systemLogoff` 合并分支，失败回
+  `native-failed` + 中文原因（特权申请失败 / 系统拒绝）；`displayPower` 用
+  `on` 布尔（缺省 false = 熄屏，避免误点亮）。
+- **高危档隔离**：这四条会话命令都在 `dangerousCommands` 里，按 §19「高危命令不得
+  混入落地目录」的红线**不写进 `desktopImplementedCommands`**——原生已实现，但对端
+  面板不暴露，提档要专项审批 + 真机验收。`displayPower` 不在高危集合，登记进
+  desktop 目录，对端立刻能看到「亮屏 / 熄屏」。
+- **一致性校验放宽**：`sidecar_source_consistency_test.dart` 反向检查
+  「侧车有分发就必须登记目录」原本会把高危命令判成漏登，现改为对
+  `dangerousCommands` 成员放行（理由写进注释），其余命令仍严格双向一致。
+- **文档矩阵**：§5 加 `displayPower` 行（Android 需 DevicePolicyManager，普通应用
+  无权限）、把「桌面其余 Win32 会话命令」拆成「四条会话命令（已实现 / 未提档）」+
+  「启动应用 / 脚本（未落地）」。
+
+**验证**：ds_protocol 169 → 172（目录集合断言补 `displayPower`、文档矩阵一致性
+转绿）；ds_control 270、ds_app 500 全绿；三包 `flutter analyze` 无问题。
+
+**仍欠**：真机验收（锁屏 / 休眠 / 重启 / 注销各一次，确认特权申请与回执）；四条
+会话命令的 UI 入口待验收后开；Android 侧同名命令要设备管理员授权，暂不做。

@@ -20,6 +20,7 @@
 #include <physicalmonitorenumerationapi.h>
 #include <lowlevelmonitorconfigurationapi.h>
 #include <shellapi.h>
+#include <powrprof.h>
 
 #include <string>
 #include <vector>
@@ -1814,6 +1815,98 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
   return probes;
 }
 
+
+/// 打开「关机特权」：ExitWindowsEx / SetSuspendState 都要它，不去申请会直接返回
+/// ERROR_PRIVILEGE_NOT_HELD。普通用户（非管理员）也能拿到，这是系统给的常规能力。
+bool EnableShutdownPrivilege(std::string& error) {
+  HANDLE token = nullptr;
+  if (OpenProcessToken(GetCurrentProcess(),
+                       TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token) == FALSE) {
+    error = "打开进程令牌失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  LUID luid{};
+  if (LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &luid) == FALSE) {
+    error = "查询关机特权失败：" + std::to_string(GetLastError());
+    CloseHandle(token);
+    return false;
+  }
+  TOKEN_PRIVILEGES privileges{};
+  privileges.PrivilegeCount = 1;
+  privileges.Privileges[0].Luid = luid;
+  privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+  const BOOL adjusted = AdjustTokenPrivileges(
+      token, FALSE, &privileges, sizeof(privileges), nullptr, nullptr);
+  const DWORD adjust_error = GetLastError();
+  CloseHandle(token);
+  if (adjusted == FALSE || adjust_error == ERROR_NOT_ALL_ASSIGNED) {
+    error = "申请关机特权被拒：" + std::to_string(adjust_error);
+    return false;
+  }
+  return true;
+}
+
+/// 休眠：SetSuspendState(hibernate=FALSE, force=TRUE, disableWakeEvent=FALSE)。
+bool SuspendWorkstation(std::string& error) {
+  if (!EnableShutdownPrivilege(error)) return false;
+  if (SetSuspendState(FALSE, TRUE, FALSE) == FALSE) {
+    error = "休眠失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+/// 重启：强制结束卡住的进程，避免卡在「正在关闭」永远不重启。
+bool RestartWorkstation(std::string& error) {
+  if (!EnableShutdownPrivilege(error)) return false;
+  const DWORD flags = EWX_REBOOT | EWX_FORCEIFHUNG;
+  const DWORD reason =
+      SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_FLAG_PLANNED;
+  if (ExitWindowsEx(flags, reason) == FALSE) {
+    error = "重启失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+/// 注销当前用户：跟锁屏不同，注销会结束本会话里的进程（含本应用）。
+bool LogoffWorkstation(std::string& error) {
+  if (!EnableShutdownPrivilege(error)) return false;
+  if (ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_MAJOR_APPLICATION) == FALSE) {
+    error = "注销失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+/// 锁屏：只锁不注销、不关机，回来后原会话还在。
+bool LockWorkstationSession(std::string& error) {
+  if (LockWorkStation() == FALSE) {
+    error = "锁屏失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+/// 显示器亮 / 熄：广播 WM_SYSCOMMAND + SC_MONITORPOWER。
+///
+/// 这条是「关显示器」不是「关系统」——熄屏后机器照常跑，鼠标一动就回来。
+/// 广播没有逐窗口回执，只确认消息投递成功。
+bool SetMonitorPowerState(bool on, std::string& error) {
+  const WPARAM sub_command = SC_MONITORPOWER;
+  const LPARAM state = on ? -1 : 2;
+  DWORD_PTR message_result = 0;
+  const LRESULT sent = SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND,
+                                          sub_command, state,
+                                          SMTO_ABORTIFHUNG, 1500,
+                                          &message_result);
+  if (sent == 0) {
+    error = "熄屏消息未送达：" + std::to_string(GetLastError());
+    return false;
+  }
+  return true;
+}
+
 /// 起安装器：把这个 exe 交给系统「打开」，等于用户双击它。
 /// 只关心「是否真的拉起来了」，不等安装结束——后面的事归安装器自己。
 bool LaunchInstaller(const std::wstring& path) {
@@ -3596,6 +3689,45 @@ void MeshPlatformHandler::HandleMethodCall(
           {"success", ok},
           {"errorCode", ok ? "" : "invalid-arg"},
           {"message", ok ? "文本已输入" : textMessage}});
+      return;
+    }
+
+    // 会话 / 电源：这些是 Windows 侧真正能做的系统级动作，失败原因原样回给用户
+    // （最常见的是策略组禁用了关机特权，或者被 UAC 拦下）。
+    if (command == "systemLock" || command == "systemSleep" ||
+        command == "systemRestart" || command == "systemLogoff") {
+      std::string session_error;
+      bool session_ok = false;
+      std::string session_message;
+      if (command == "systemLock") {
+        session_ok = LockWorkstationSession(session_error);
+        session_message = "已锁屏";
+      } else if (command == "systemSleep") {
+        session_ok = SuspendWorkstation(session_error);
+        session_message = "已进入休眠";
+      } else if (command == "systemRestart") {
+        session_ok = RestartWorkstation(session_error);
+        session_message = "已请求重启";
+      } else {
+        session_ok = LogoffWorkstation(session_error);
+        session_message = "已注销当前用户";
+      }
+      result->Success(flutter::EncodableMap{
+          {"success", session_ok},
+          {"errorCode", session_ok ? "" : "native-failed"},
+          {"message", session_ok ? session_message : session_error}});
+      return;
+    }
+    if (command == "displayPower") {
+      const bool always_on = boolArg("on", false);
+      std::string display_error;
+      const bool display_ok = SetMonitorPowerState(always_on, display_error);
+      result->Success(flutter::EncodableMap{
+          {"success", display_ok},
+          {"errorCode", display_ok ? "" : "native-failed"},
+          {"message",
+           display_ok ? (always_on ? "已点亮显示器" : "已熄灭显示器")
+                      : display_error}});
       return;
     }
 

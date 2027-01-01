@@ -34,7 +34,9 @@ const Set<DeviceCommand> mobileImplementedCommands = {
 /// 屏幕亮度经 WMI 内置面板 + DDC/CI 外接屏兜底；指针四件经 SendInput / SetCursorPos
 /// 注入鼠标（`dx/dy` 相对位移模型 + `x/y` 归一化绝对定位，后者供投屏预览触摸回传）；
 /// 组合快捷键经 SendInput 注入修饰键 + 主键。
-/// 其余涉 COM/WMI 的会话控制、启动应用 / 脚本等命令待后续侧车落地。
+/// 会话 / 电源四件（锁屏 / 休眠 / 重启 / 注销）原生侧已实现（`LockWorkStation`、
+/// `SetSuspendState`、`ExitWindowsEx`），但它们属高危档，按 §19 规则要专项审批 +
+/// 真机验收后才能进对端默认面板，因此暂不列在本目录里。
 const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.mediaPlayPause,
   DeviceCommand.mediaNext,
@@ -43,6 +45,8 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.mediaMuteToggle,
   DeviceCommand.volumeSet,
   DeviceCommand.displayBrightnessSet,
+  // 亮 / 熄屏：广播 WM_SYSCOMMAND + SC_MONITORPOWER（只关显示器，系统照常跑）。
+  DeviceCommand.displayPower,
   DeviceCommand.pointerMove,
   DeviceCommand.pointerTap,
   DeviceCommand.pointerScroll,

@@ -83,8 +83,11 @@ void main() {
     final src = cpp.readAsStringSync();
     for (final command in DeviceCommand.values) {
       final implemented = src.contains('"${command.name}"');
+      // 高危命令（锁屏 / 休眠 / 重启 / 注销等）原生已实现也故意不进目录：
+      // 按 §19 规则要专项审批 + 真机验收后才能对端暴露，这里放行不误报。
+      final exempt = dangerousCommands.contains(command);
       expect(
-        !implemented || desktopImplementedCommands.contains(command),
+        !implemented || exempt || desktopImplementedCommands.contains(command),
         isTrue,
         reason: 'desktop 侧车分发 ${command.name}，但未登记进 desktop 落地目录，能力面将不暴露',
       );

@@ -64,6 +64,7 @@
 |---|---|---|
 | 音量调节 `volumeSet` | 已落地目录 | 已落地（Core Audio 端点主音量） |
 | 屏幕亮度 `displayBrightnessSet` | 已落地目录 | 已落地（WMI 内置面板 + DDC/CI 外接屏兜底） |
+| 亮屏 / 熄屏 `displayPower` | 未落地（需 DevicePolicyManager，普通应用无权限） | 已落地（广播 `WM_SYSCOMMAND` + `SC_MONITORPOWER`：熄屏 2 / 亮屏 -1，只关显示器系统照常跑） |
 | 手电筒 `flashlightToggle` | 已落地目录 | 未落地（PC 无闪光灯） |
 | 响铃 `ringPhone` | 已落地目录 | 未落地 |
 | 媒体上一曲 `mediaPrevious` | 已落地目录 | 已落地（WM_APPCOMMAND 广播前台媒体会话） |
@@ -84,7 +85,8 @@
 | 输出端点清单 `audioOutputList` | 已落地（AudioManager.getDevices 列输出端点，随 ack 的 data 回传；API 23 以下回空表） | 已落地（IMMDeviceEnumerator 枚举 eRender + PKEY_Device_FriendlyName） |
 | 指定输出端点 `audioOutputSet` | 已落地（AudioTrack.setPreferredDevice，原地切不动就重建轨道） | 已落地（GetDevice + 重建 WASAPI 渲染客户端，端点不存在回 invalid-arg 并回落默认） |
 | 外设串流停 `peripheralStop` | 已落地目录（释放麦克风 / 系统声 / 播放三路） | 已落地（停止采集线程 + 释放渲染客户端） |
-| 桌面其余 Win32 会话命令 | — | 空集合（全回 unsupported） |
+| 锁屏 / 休眠 / 重启 / 注销 `systemLock` `systemSleep` `systemRestart` `systemLogoff` | 未落地（锁屏需设备管理员授权，其余系统拒绝第三方应用执行） | 原生已实现（`LockWorkStation` / `SetSuspendState` / `ExitWindowsEx`，含 `SE_SHUTDOWN_NAME` 特权申请）；**属高危档，按 §19 规则未进对端默认面板**，需专项审批 + 真机验收后才提档 |
+| 桌面其余 Win32 会话命令（启动应用 / 脚本） | — | 未落地，回 unsupported |
 
 ### 5.1 Windows 跨版本 / 跨硬件厂商兼容分层
 
