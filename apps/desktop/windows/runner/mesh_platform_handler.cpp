@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include "tray_bridge.h"
 #include <functional>
 #include <optional>
 #include <cmath>
@@ -2012,26 +2013,78 @@ bool SetMonitorPowerState(bool on, std::string& error) {
 /// 会静默失败——用户什么都看不到，比不弹更糟。`Shell_NotifyIcon` 的 NIF_INFO
 /// 气泡只需要一个隐藏窗口和一个图标句柄，Win7 到 Win11 都能落到通知中心。
 ///
-/// 如实记录的限制：气泡归属「DeviceMesh」这个托盘项，不是被同步应用的名字；
-/// 点气泡不会拉起本应用（点击消息只落在隐藏窗口上）。
+/// 如实记录的限制：气泡归属「DeviceMesh」这个托盘项，不冒用被同步应用的名字。
+/// 点气泡会把主窗口叫到前台（见 TrayWndProc）；右键托盘图标可显示主界面 / 退出。
 std::mutex g_tray_mutex;
 HWND g_tray_hwnd = nullptr;
 NOTIFYICONDATAW g_tray_nid{};
 bool g_tray_ready = false;
 
-/// 把本进程已有的可见窗口拉到前台。
+/// runner 主窗口的窗口类名（与 `win32_window.cpp` 的 `kWindowClassName` 一致）。
+constexpr const wchar_t kRunnerWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+
+/// 按类名 + 进程 ID 找 runner 主窗口。
 ///
-/// 为什么不 ShellExecute 自己：那会起第二个实例（无单实例锁时会出现两个主界面）。
-/// 按进程 ID 找到自己那个可见窗口再 `SW_RESTORE` 更干净。
-BOOL CALLBACK ActivateOwnWindowProc(HWND hwnd, LPARAM) {
-  DWORD pid = 0;
-  GetWindowThreadProcessId(hwnd, &pid);
-  if (pid != GetCurrentProcessId()) return TRUE;
-  if (!IsWindowVisible(hwnd)) return TRUE;
-  if (GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;  // 跳过弹窗等从属窗口
+/// 不能按「可见」过滤：窗口被隐藏到托盘后 `IsWindowVisible` 就是 false，
+/// 那样「显示主界面」永远找不到窗口——用户会以为应用已经关了。
+HWND FindRunnerWindow() {
+  HWND found = nullptr;
+  EnumWindows(
+      [](HWND hwnd, LPARAM param) -> BOOL {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid != GetCurrentProcessId()) return TRUE;
+        wchar_t cls[64] = {};
+        GetClassNameW(hwnd, cls, 64);
+        if (lstrcmpW(cls, kRunnerWindowClass) != 0) return TRUE;
+        *reinterpret_cast<HWND*>(param) = hwnd;
+        return FALSE;
+      },
+      reinterpret_cast<LPARAM>(&found));
+  return found;
+}
+
+/// 把主窗口叫到前台（隐藏状态下先显示出来）。
+void ActivateOwnWindow() {
+  HWND hwnd = FindRunnerWindow();
+  if (hwnd == nullptr) return;
+  ShowWindow(hwnd, SW_SHOW);
   ShowWindow(hwnd, SW_RESTORE);
   SetForegroundWindow(hwnd);
-  return FALSE;  // 找到主窗口即停止枚举
+}
+
+/// 托盘「退出」：关掉「关闭即隐藏」闸门后投递 WM_CLOSE，走正常退出路径。
+/// 不先 ShowWindow：用户点了退出，不该再看到窗口闪一下。
+void QuitOwnWindow() {
+  mesh_tray::close_to_tray() = false;
+  HWND hwnd = FindRunnerWindow();
+  if (hwnd == nullptr) return;
+  PostMessageW(hwnd, WM_CLOSE, 0, 0);
+}
+
+/// 托盘右键菜单：显示主界面 / 退出。菜单项 id 从 1 开始。
+void ShowTrayMenu(HWND hwnd) {
+  HMENU menu = CreatePopupMenu();
+  if (menu == nullptr) return;
+  AppendMenuW(menu, MF_STRING, 1, L"显示主界面");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, 2, L"退出 DeviceMesh");
+  // 必须先把窗口设为前台，否则菜单在别处点击时不会消失（Windows 老问题）。
+  SetForegroundWindow(hwnd);
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  const int chosen = TrackPopupMenu(
+      menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, 0, hwnd,
+      nullptr);
+  DestroyMenu(menu);
+  // 官方推荐的收尾：投一条空消息，让菜单立即消失。
+  PostMessageW(hwnd, WM_NULL, 0, 0);
+
+  if (chosen == 1) {
+    ActivateOwnWindow();
+  } else if (chosen == 2) {
+    QuitOwnWindow();
+  }
 }
 
 LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wparam,
@@ -2039,7 +2092,17 @@ LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wparam,
   // 点托盘气泡时把应用窗口叫到前台：用户看到「微信 · 小明的手机」这条提示，
   // 下一步动作必然是「打开 DeviceMesh 看哪条消息」，不该让他自己去任务栏找。
   if (msg == WM_APP + 101 && lparam == NIN_BALLOONUSERCLICK) {
-    EnumWindows(ActivateOwnWindowProc, 0);
+    ActivateOwnWindow();
+    return 0;
+  }
+  // 右键托盘图标出菜单：没有这个入口，窗口一旦隐藏到托盘用户就没有退出的路。
+  if (msg == WM_APP + 101 && lparam == WM_RBUTTONUP) {
+    ShowTrayMenu(hwnd);
+    return 0;
+  }
+  // 双击托盘图标 = 显示主界面（Windows 用户的肌肉记忆）。
+  if (msg == WM_APP + 101 && lparam == WM_LBUTTONDBLCLK) {
+    ActivateOwnWindow();
     return 0;
   }
   return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -2075,6 +2138,8 @@ bool EnsureTrayIconLocked() {
   g_tray_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
   wcscpy_s(g_tray_nid.szTip, L"DeviceMesh");
   g_tray_ready = Shell_NotifyIconW(NIM_ADD, &g_tray_nid) != FALSE;
+  // 只有图标真加上了，「关闭窗口 = 隐藏到托盘」才安全（否则窗口一关就找不回来）。
+  mesh_tray::tray_available() = g_tray_ready;
   return g_tray_ready;
 }
 
@@ -2093,6 +2158,13 @@ bool ShowTrayBalloon(const std::string& title, const std::string& body) {
   // 复位 uFlags，避免后续 NIM_MODIFY 误带旧气泡内容。
   g_tray_nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
   return shown;
+}
+
+/// 启动时就把托盘图标挂上：让「关闭窗口 = 收起界面继续跑」从一开始就成立，
+/// 而不是等到第一条通知弹过之后行为才变。
+void EnsureTrayIcon() {
+  std::lock_guard<std::mutex> lock(g_tray_mutex);
+  EnsureTrayIconLocked();
 }
 
 /// 退出时删掉托盘图标（重复调用安全）。
@@ -2627,6 +2699,9 @@ MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
                  result) {
         HandleMethodCall(call, std::move(result));
       });
+
+  // 托盘图标与「关闭即隐藏」的行为要跟应用一起就位，不能等第一条通知。
+  EnsureTrayIcon();
 }
 
 MeshPlatformHandler::~MeshPlatformHandler() {

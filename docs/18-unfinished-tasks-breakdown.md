@@ -3337,3 +3337,27 @@ ds_app 495 → 500。
 **验证**：新 `local_notification_test.dart` 8 条（桥回 true/null/无桥三态、空标题不打扰
 原生、标题含应用名与设备名、同键 5 秒只弹一次且换应用重新弹、开关关闭只入库不弹窗、
 空正文回退标题、权限不足时既不入库也不弹窗）→ ds_app 531 条。
+
+### 121. Windows 关窗口就退进程，与「后台常驻不掉线」直接冲突
+
+**问题**：桌面 runner 的 `WM_CLOSE` 走默认路径 → `DestroyWindow` → `PostQuitMessage`，
+用户顺手关个窗口，会话、正在传的文件、投屏全断。手机端花了几批做锁屏 / 熄屏 / 切屏
+常驻，桌面端反而是一关就没。
+
+- **`tray_bridge.h`**（新，header-only）：只放两个进程级旗标——`tray_available()`
+  （`NIM_ADD` 真回 true 才置位）与 `close_to_tray()`。分文件的原因是托盘图标住在原生
+  桥（WMI/WASAPI 那一大坨），而 `WM_CLOSE` 由 `win32_window.cpp` 决定，两边不能互相
+  include。
+- **`win32_window.cpp`**：`case WM_CLOSE` 在 `close_to_tray() && tray_available()` 时
+  `ShowWindow(SW_HIDE)` 并 `return 0`，否则 `break` 落回 `DefWindowProc` 正常退出。
+  **关键闸门是 `tray_available`**：托盘没加上就绝不隐藏，否则窗口关掉后既没图标也没
+  界面，进程变关不掉的幽灵。
+- **`mesh_platform_handler.cpp`**：构造函数末尾 `EnsureTrayIcon()`——托盘从启动就挂上，
+  不必等第一条通知行为才变；`FindRunnerWindow()` 按**窗口类名
+  `FLUTTER_RUNNER_WIN32_WINDOW` + 进程 ID** 定位主窗口（**不能按可见性过滤**：隐藏后
+  `IsWindowVisible` 就是 false，「显示主界面」会永远找不到窗口）；右键托盘出菜单
+  「显示主界面 / 退出 DeviceMesh」，退出 = `close_to_tray()=false` + `PostMessage(WM_CLOSE)`，
+  复用同一条退出路径不引入跨文件回调；双击托盘图标唤回窗口。
+
+**验证**：桌面端行为需 CI `build-desktop` 编译通过 + 真机点一遍（关窗口 → 托盘双击唤回
+→ 右键退出进程消失）。纯算术断言六套不受影响。

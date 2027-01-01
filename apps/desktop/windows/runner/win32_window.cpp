@@ -4,6 +4,7 @@
 #include <flutter_windows.h>
 
 #include "resource.h"
+#include "tray_bridge.h"
 
 namespace {
 
@@ -179,6 +180,15 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_CLOSE:
+      // 后台常驻：托盘图标在的情况下，「关闭」只收起界面，连接与文件传输继续跑。
+      // 用户要真退出走托盘右键菜单（它会把 close_to_tray 置 false 再重发 WM_CLOSE）。
+      if (mesh_tray::close_to_tray() && mesh_tray::tray_available()) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      break;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
