@@ -47,3 +47,34 @@ jobs:
           name: device-mesh-windows
           path: apps/desktop/build/windows/x64/runner/Release
           retention-days: 30
+
+  # 安装器脚本的「真编译」验证：release.yml 只在打 tag 时跑，脚本写错了要等发版
+  # 才发现。这里用一棵假产物树跑一遍 makensis，脚本语法错、路径写错、define 名
+  # 拼错都会在普通 push 上红，而不是留到发版当晚。
+  installer:
+    name: 校验 Windows 安装器脚本
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 NSIS
+        shell: pwsh
+        run: choco install nsis --no-progress -y
+
+      - name: 用假产物树打一遍安装器
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $env:RUNNER_TEMP 'fake-release'
+          New-Item -ItemType Directory -Force -Path (Join-Path $src 'data\flutter_assets') | Out-Null
+          Set-Content -Path (Join-Path $src 'device_mesh.exe') -Value 'fake'
+          Set-Content -Path (Join-Path $src 'data\flutter_assets\AssetManifest.bin') -Value 'fake'
+          Set-Content -Path (Join-Path $src 'flutter_windows.dll') -Value 'fake'
+          $out = Join-Path $env:RUNNER_TEMP 'device-mesh-setup.exe'
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' /V2 /DVERSION=0.0.0-test `
+            "/DSRC=$src" "/DOUTFILE=$out" 'installer/windows/device-mesh.nsi'
+          if ($LASTEXITCODE -ne 0) { throw "makensis 失败：$LASTEXITCODE" }
+          $size = (Get-Item $out).Length
+          if ($size -lt 10000) { throw "安装器体积异常：$size 字节" }
+          Write-Host "安装器校验通过：$size 字节"

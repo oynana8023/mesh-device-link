@@ -33,7 +33,15 @@
 2. 点击安装包，系统提示「未知来源应用」时，按引导给当前浏览器 / 文件管理器开放安装权限。
 3. 安装完成后打开应用图标。
 
-### Windows（电脑）
+### Windows（电脑）——安装版（推荐，v0.4.0 起）
+1. 下载 `device-mesh-windows-<版本>-setup.exe`，双击下一步装完即自动打开。
+2. 装到 `%LOCALAPPDATA%\Programs\DeviceMesh`，**不弹 UAC、不需要管理员**；
+   开始菜单会有 `DeviceMesh` 组，卸载从「设置 → 应用 → 已安装的应用 → DeviceMesh」走。
+3. 卸载**只删程序**，配对记录、设置与日志留在 `%LOCALAPPDATA%\DeviceMesh`；
+   想彻底清空就手动删这个目录。
+4. 开机自启不归安装器管：装在应用内「设置 → 开机自启」开关里，装完自己去开就行。
+
+### Windows（电脑）——绿色版（解压即用）
 1. 解压 `device-mesh-windows.zip`，**保留整个 Release 文件夹结构**，不要只把 `DeviceMesh.exe` 单独挪出来——依赖 DLL 和 Flutter 运行数据都在同目录。
 2. 双击 `DeviceMesh.exe` 运行；若被 SmartScreen 拦截，选「更多信息 → 仍要运行」（包未做数字签名，属正常）。
 3. 若提示缺少 Visual C++ 运行库，安装最新 `VC++ Redistributable (x64)` 后再开。

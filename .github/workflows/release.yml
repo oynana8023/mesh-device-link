@@ -113,11 +113,33 @@ jobs:
           Compress-Archive -Path "$src/*" -DestinationPath $out -CompressionLevel Optimal
           Write-Host "已生成 $out"
 
+      # 安装器：给不想解压、想要开始菜单和卸载入口的人。NSIS 走 choco，不额外
+      # 下 exe；脚本里不写死版本，全部由命令行 define 传。
+      - name: 安装 NSIS
+        shell: pwsh
+        run: choco install nsis --no-progress -y
+
+      - name: 构建安装器
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) { throw "找不到 makensis：$makensis" }
+          $src = (Resolve-Path 'apps/desktop/build/windows/x64/runner/Release').Path
+          $out = Join-Path $env:GITHUB_WORKSPACE 'device-mesh-windows-${{ steps.version.outputs.name }}-setup.exe'
+          & $makensis /V2 "/DVERSION=${{ steps.version.outputs.name }}" `
+            "/DSRC=$src" "/DOUTFILE=$out" 'installer/windows/device-mesh.nsi'
+          if ($LASTEXITCODE -ne 0) { throw "makensis 失败：$LASTEXITCODE" }
+          if (-not (Test-Path $out)) { throw "安装器没产出：$out" }
+          Get-Item $out | Select-Object Name, Length
+
       - name: 上传 Windows 产物
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: device-mesh-windows-*.zip
+          path: |
+            device-mesh-windows-*.zip
+            device-mesh-windows-*-setup.exe
           retention-days: 7
 
   publish:
@@ -153,7 +175,11 @@ jobs:
             - `device-mesh-android-arm64-v8a-release.apk` 等：按 ABI 分包的 Android 安装包。
               当前用调试签名（Flutter 默认），装的时候系统可能提示「未知来源」，
               自己用请忽略；要上架应用商店必须换成自己的 keystore。
+            - `device-mesh-windows-*-setup.exe`：Windows 安装器，双击下一步即可装完，
+              自带开始菜单与「应用和功能」里的卸载入口；装到
+              `%LOCALAPPDATA%\Programs\DeviceMesh`，**不弹 UAC、不需要管理员**。
             - `device-mesh-windows-*.zip`：Windows 免安装绿色版，解压双击 `device_mesh.exe`。
+              两个包内容一致，任选其一；卸载安装版不会删配对记录和设置。
 
             装好两台设备后：同一 Wi-Fi 下会自动发现，配对一次即可互控；跨网时在设置里填中继地址。
             需要的端口：37021（UDP 发现）、37022（信令）、37023（媒体）、37024（文件直连）。

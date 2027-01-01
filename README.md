@@ -27,10 +27,11 @@
 | Android | [app-armeabi-v7a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-armeabi-v7a-release.apk) | 老机型 / 32 位 |
 | Android | [app-x86_64-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-x86_64-release.apk) | 模拟器 / x86 平板 |
 | Windows | [device-mesh-windows-0.3.0.zip](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/device-mesh-windows-0.3.0.zip) | 免安装绿色版，解压双击 `device_mesh.exe` |
+| Windows | `device-mesh-windows-<版本>-setup.exe` | **v0.4.0 起提供**：下一步装完的安装器，自带开始菜单与卸载入口，装到 `%LOCALAPPDATA%\Programs\DeviceMesh`，不弹 UAC、不需要管理员；卸载不删配对记录与设置 |
 
 全部产物见 [Releases](https://github.com/oynana8023/mesh-device-link/releases)。APK 目前用 Flutter 默认调试签名，装机时系统会提示「未知来源」，自己用忽略即可；要上架商店必须换自己的 keystore。Windows 版要求 Win10 1809+（Flutter 桌面端官方下限，Win7/8 不支持）。
 
-**发版流程**：`git tag vX.Y.Z && git push origin vX.Y.Z` → `release` 流水线自动构建 Android（按 ABI 分包）与 Windows 绿色包，并建 Release 挂上四个文件；手动触发该流水线只做「干跑」，构建验收完不发布。
+**发版流程**：`git tag vX.Y.Z && git push origin vX.Y.Z` → `release` 流水线自动构建 Android（按 ABI 分包）、Windows 绿色包与安装器，并建 Release 一起挂上；手动触发该流水线只做「干跑」，构建验收完不发布。安装器脚本由 `build-desktop` 的「校验 Windows 安装器脚本」任务用假产物树每次 push 真打一遍，脚本写错不会拖到发版才发现。
 
 ---
 

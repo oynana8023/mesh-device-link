@@ -2983,3 +2983,30 @@ CI 三流水线（analyze / build-android / build-desktop）真编译 Kotlin 与
 低端机可能比 HAL 直出 JPEG 更费电，实测不行就退回 JPEG 路线只保留桌面侧）；
 桌面摄像头的开摄回执目前只在 `codecNote` 里写字面编码，等用户拿到真机截图再决定
 要不要把「H.264 ↔ JPEG」做成可手选的开关（现在完全按协商走，不给假开关）。
+
+### 107. Windows 安装器：从「解压 zip」到「下一步装完」
+
+绿色 zip 对愿意解压的人够用，但对「下载了软件」这条最常见的路径不友好：没有
+开始菜单入口、没有卸载入口、装完了不知道自己装在哪。这一轮补上 NSIS 安装器，
+并且**把它的编译验证纳入日常 CI**——安装器脚本属于「一年只跑几次」的代码，
+最容易被写坏而无人发现。
+
+- **脚本** `installer/windows/device-mesh.nsi`：`RequestExecutionLevel user` +
+  装到 `$LOCALAPPDATA\Programs\DeviceMesh`，全程不弹 UAC（公司电脑常见不给管理员）；
+  版本 / 源目录 / 输出名全部由命令行 `define` 传入，脚本里不写死任何版本号。
+  开始菜单组 + 卸载快捷方式 + 控制面板「应用和功能」注册项（含 `EstimatedSize`）。
+- **刻意不做的事**：安装时顺手写开机自启。自启归应用内「设置 → 开机自启」管，
+  安装器再写一遍就成了两个主子，用户关一个还剩一个。卸载时反而要把它摘掉，
+  否则会留下指向空路径的启动项。
+- **卸载边界**：删程序目录、快捷方式、注册表项；**保留** `%LOCALAPPDATA%\DeviceMesh`
+  （配对记录 / 设置 / 日志）。删配对记录等于逼用户重新配一次，这个决定留给用户。
+- **CI 双保险**：`build-desktop.yml` 新增 `installer` 任务，用一棵假产物树
+  （`device_mesh.exe` + `data/flutter_assets/...` + `flutter_windows.dll`）跑一遍
+  `makensis`，并断言产物体积；`release.yml` 在真产物上再打一次并挂进 Release。
+  这样脚本里的拼写错误在普通 push 上就红，不用等发版。
+
+**验证**：`analyze` / `build-android` / `build-desktop`（含 `installer` 任务）三绿；
+安装器实机安装 / 卸载流程待用户双击验证（云端无法执行 Windows 安装程序）。
+
+**仍欠**：正式签名与自动更新（更新器要签名校验才能防中间人，私钥只能用户持有）；
+macOS / iOS 端仍未开工。
