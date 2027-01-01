@@ -297,6 +297,19 @@ class AppStringsDictionary {
       _isEn ? 'Camera switched to front' : AppStrings.captureFacingFront;
   String get captureFacingBack =>
       _isEn ? 'Camera switched to back' : AppStrings.captureFacingBack;
+  String get settingNotifyAccessTitle =>
+      _isEn ? 'Notification access' : AppStrings.settingNotifyAccessTitle;
+  String get settingNotifyAccessChecking => _isEn
+      ? 'Checking system permission…'
+      : AppStrings.settingNotifyAccessChecking;
+  String get settingNotifyAccessGranted => _isEn
+      ? 'Granted — the peer can read this device\'s notifications'
+      : AppStrings.settingNotifyAccessGranted;
+  String get settingNotifyAccessMissing => _isEn
+      ? 'Not granted — without it the switch above syncs nothing'
+      : AppStrings.settingNotifyAccessMissing;
+  String get settingNotifyAccessOpen =>
+      _isEn ? 'Open system settings' : AppStrings.settingNotifyAccessOpen;
 
   // ---- Wake-on-LAN ----
   String get deviceWakeAction => _isEn ? 'Wake' : '唤醒';

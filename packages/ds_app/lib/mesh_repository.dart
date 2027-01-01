@@ -3828,6 +3828,39 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 通知使用权是否已授予本机（Android 的「通知使用权」，系统设置里单独一档）。
+  ///
+  /// 没有这项授权时，`notifySync` 打开的只是「愿意同步」的意向：原生读不到别的
+  /// 应用的通知（`getActiveNotifications` 永远空表），所以设置页必须把真实状态
+  /// 告诉用户并给跳转入口，否则用户只会觉得"开关打开了却什么都没发生"。
+  /// 桥不可用 / 非 Android 平台一律回 true（Windows 无需此权限）。
+  Future<bool> notificationAccessEnabled() async {
+    final bridge = _platformBridge;
+    if (bridge == null) return true;
+    try {
+      final raw =
+          await bridge.invokeMethod<Object?>('isNotificationAccessEnabled');
+      if (raw is bool) return raw;
+      if (raw is Map) return raw['enabled'] == true;
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// 跳系统「通知使用权」设置页；返回是否成功拉起（非 Android 按成功）。
+  Future<bool> openNotificationSettings() async {
+    final bridge = _platformBridge;
+    if (bridge == null) return true;
+    try {
+      final opened =
+          await bridge.invokeMethod<Object?>('openNotificationSettings');
+      return opened == null ? true : opened == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 某对端会话快照（公开入口）：UI 需要按对端平台 / 硬件清单决定露哪些入口。
   /// 未配对或已断开时返回 null。
   PeerSession? sessionOf(String peerId) => _sessionOf(peerId);

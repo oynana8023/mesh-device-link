@@ -22,6 +22,11 @@ abstract final class AppStrings {
   static const cameraFacingBackLabel = '后置';
   static const captureFacingFront = '摄像头改用前置';
   static const captureFacingBack = '摄像头改用后置';
+  static const settingNotifyAccessTitle = '通知使用权';
+  static const settingNotifyAccessChecking = '正在查询系统授权…';
+  static const settingNotifyAccessGranted = '已授权：对端能看到本机的通知内容';
+  static const settingNotifyAccessMissing = '未授权：系统里没给「通知使用权」，开关打开也读不到任何通知';
+  static const settingNotifyAccessOpen = '去系统设置开启';
 
   // ---- 底部导航 ----
 

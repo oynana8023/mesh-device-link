@@ -3268,3 +3268,23 @@ ds_app 495 → 500。
 **验证**：`capture_target_test.dart` 增至 14 条（朝向归一化与审计去重、
 `startCameraCapture` 真带 `facing:back`、改朝向后重开变 `facing:front`、
 非 Android 场景不露入口）。
+
+### 118. 通知使用权状态卡：把「读不到通知」的真实原因摆到设置页
+
+**问题**：Android 侧车早有 `isNotificationAccessEnabled` / `openNotificationSettings`
+两条桥方法，但没有任何 Dart 代码调用它们。而「通知使用权」（
+`Settings.Secure.enabled_notification_listeners`）是独立于运行时权限的另一档系统授权：
+没它时原生 `getActiveNotifications` 永远回空表。于是用户打开 `notifySync` 开关后
+什么都不会发生，也不知道该去哪授权——功能等于没通。
+
+- **仓库**：`notificationAccessEnabled()`（认 `bool` 与 `{enabled: bool}` 两种返回；
+  桥不可用 / 抛异常一律回 true，避免在桌面或测试环境把功能误判成坏）、
+  `openNotificationSettings()`（桥回 false / 抛异常如实回 false）。
+- **UI**（`_NotificationAccessCard`，仅手机端渲染）：标题「通知使用权」+ 一行真实状态
+  （已授权 / 未授权 / 查询中），未授权时给「去系统设置开启」按钮；从系统设置返回时按
+  生命周期 `resumed` 重新查询，不停留在旧状态；已授权时不摆空按钮（不留半个空容器）。
+- **文案**：两条分支都写明白后果——「未授权：系统里没给通知使用权，开关打开也读不到
+  任何通知」，避免用户以为是连接问题。
+
+**验证**：新 `notification_access_test.dart` 9 条（true/false 转达、map 形态、抛异常回落、
+无桥回落、跳转成功 / 失败 / 系统拒绝、卡片两种状态、按钮真调原生）。

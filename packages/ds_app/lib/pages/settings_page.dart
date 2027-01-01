@@ -92,6 +92,11 @@ class SettingsPage extends StatelessWidget {
               repository.updateSettings(settings.copyWith(notifySync: v)),
         ),
         const SizedBox(height: 12),
+        // 通知使用权：Android 上这是独立一档系统授权，没它则读不到任何通知，
+        // 开关打开也「什么都没发生」。这里把真实状态摆出来并给跳转入口。
+        if (repository.platform == AppPlatformKind.mobile)
+          _NotificationAccessCard(repository: repository),
+        const SizedBox(height: 12),
         // 手势控制（无障碍）：只有手机端需要，且必须用户自己去系统设置开启。
         if (repository.platform == AppPlatformKind.mobile) ...[
           SectionHeader(title: strings.sectionGestureControl),
@@ -723,4 +728,97 @@ Future<void> _pickInboxDir(
   }
   if (path == null) return;
   repository.updateSettings(settings.copyWith(transferInboxPath: path));
+}
+
+/// 通知使用权状态卡：已授权 / 未授权 + 跳系统设置。
+///
+/// 为什么需要它：`notifySync` 只表达「愿意同步」，真正能读到别的应用通知的前提是
+/// 系统里的「通知使用权」（`Settings.Secure.enabled_notification_listeners`）已授予
+/// 本应用。没授权时原生 `getActiveNotifications` 永远回空表，用户只会以为功能坏了。
+/// 从系统设置返回时按生命周期 `resumed` 重新查询，不会停留在旧状态。
+class _NotificationAccessCard extends StatefulWidget {
+  final MeshRepository repository;
+
+  const _NotificationAccessCard({required this.repository});
+
+  @override
+  State<_NotificationAccessCard> createState() =>
+      _NotificationAccessCardState();
+}
+
+class _NotificationAccessCardState extends State<_NotificationAccessCard>
+    with WidgetsBindingObserver {
+  bool? _enabled;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final enabled = await widget.repository.notificationAccessEnabled();
+    if (!mounted) return;
+    setState(() => _enabled = enabled);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
+    final enabled = _enabled;
+    final status = enabled == null
+        ? strings.settingNotifyAccessChecking
+        : (enabled
+            ? strings.settingNotifyAccessGranted
+            : strings.settingNotifyAccessMissing);
+    return GlassPanel(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            strings.settingNotifyAccessTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            status,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: enabled == false
+                      ? DSTheme.warning
+                      : DSTheme.textSecondary,
+                ),
+          ),
+          if (enabled == false) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: () async {
+                  await widget.repository.openNotificationSettings();
+                  // 用户可能立刻切回来，稍等一帧再查一次。
+                  await Future<void>.delayed(const Duration(milliseconds: 300));
+                  await _refresh();
+                },
+                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                label: Text(strings.settingNotifyAccessOpen),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
