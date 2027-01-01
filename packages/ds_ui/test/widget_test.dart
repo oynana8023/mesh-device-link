@@ -180,6 +180,34 @@ void main() {
     expect(find.text('已连上，等待首帧画面…'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 编码行如实展示当前编码，未协商时不占位', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      codecLabel: 'H.264',
+    )));
+    expect(find.text('H.264'), findsOneWidget);
+
+    // 回落时字面必须跟着变，不能还挂 H.264 骗人。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      state: PeripheralStreamState.active,
+      codecLabel: '逐帧 JPEG',
+      fallback: true,
+    )));
+    expect(find.text('H.264'), findsNothing);
+    expect(find.text('逐帧 JPEG'), findsOneWidget);
+    expect(find.text('已降级'), findsOneWidget);
+
+    // 没有会话 / 未协商：不显示任何编码行。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.camera,
+      available: true,
+    )));
+    expect(find.text('H.264'), findsNothing);
+    expect(find.text('逐帧 JPEG'), findsNothing);
+  });
+
   testWidgets('PeripheralCard 预览区按会话视频规格取宽高比，缺省仍 16:10', (tester) async {
     // 1080p 屏幕推过来时按 16:9 显示，避免上下留黑边，也避免画面被拉伸。
     await tester.pumpWidget(wrap(const PeripheralCard(

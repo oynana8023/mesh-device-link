@@ -267,6 +267,27 @@ abstract final class AppStrings {
   static const pairTooltip = '配对 / 手动加入';
   static const unavailable = '不可用';
 
+  /// 当前链路真正在用的编码（技术名词，两种语言都写原样）。
+  ///
+  /// 不做「智能选择」这种含糊表述：用户要能一眼看出这路是在真压缩，还是回落到
+  /// 逐帧 JPEG，否则画质变糊时无从判断是链路问题还是编码问题。
+  static String videoEncodingLabel(VideoEncoding encoding) =>
+      switch (encoding) {
+        VideoEncoding.h264 => 'H.264',
+        VideoEncoding.h265 => 'H.265',
+        VideoEncoding.rawYuv => '未压缩 YUV',
+        VideoEncoding.mjpeg => '逐帧 JPEG',
+      };
+
+  /// 音频编码标签：PCM16 与 IMA-ADPCM 差 4 倍码率，值得写在卡片上。
+  static String audioEncodingLabel(AudioEncoding encoding) =>
+      switch (encoding) {
+        AudioEncoding.pcm16 => 'PCM16 裸流',
+        AudioEncoding.opus => 'Opus',
+        AudioEncoding.aac => 'AAC',
+        AudioEncoding.imaAdpcm => 'IMA-ADPCM 4:1',
+      };
+
   // ---- 通用按钮 ----
 
   static const cancel = '取消';

@@ -237,6 +237,22 @@ class UiStringsDictionary {
   String get statusFallback =>
       _isEn ? 'Fallback' : fallback.AppStrings.statusFallback;
 
+  /// 视频编码标签（技术名词，两种语言都保留原写法）。
+  String videoEncodingLabel(VideoEncoding encoding) => switch (encoding) {
+        VideoEncoding.h264 => 'H.264',
+        VideoEncoding.h265 => 'H.265',
+        VideoEncoding.rawYuv => _isEn ? 'Raw YUV' : '未压缩 YUV',
+        VideoEncoding.mjpeg => _isEn ? 'Per-frame JPEG' : '逐帧 JPEG',
+      };
+
+  /// 音频编码标签。
+  String audioEncodingLabel(AudioEncoding encoding) => switch (encoding) {
+        AudioEncoding.pcm16 => _isEn ? 'PCM16 raw' : 'PCM16 裸流',
+        AudioEncoding.opus => 'Opus',
+        AudioEncoding.aac => 'AAC',
+        AudioEncoding.imaAdpcm => 'IMA-ADPCM 4:1',
+      };
+
   /// 入站会话等待本地决策副标题。
   String get pendingSubtitle => _isEn
       ? 'Peer request pending decision'

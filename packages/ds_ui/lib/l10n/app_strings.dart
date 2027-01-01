@@ -216,6 +216,25 @@ String peripheralRoleLabel(PeripheralRole role) => switch (role) {
       PeripheralRole.extendedScreen => '副屏扩展',
     };
 
+/// 视频编码中文标签：卡片上写明「这一路到底走的是什么」。
+///
+/// 不写成「H.264 / JPEG 智能选择」这种含糊话——用户要能一眼看出当前这路是真的
+/// 在压缩，还是回落到了逐帧 JPEG，否则画质变糊时无从判断是链路问题还是编码问题。
+String videoEncodingLabel(VideoEncoding encoding) => switch (encoding) {
+      VideoEncoding.h264 => 'H.264',
+      VideoEncoding.h265 => 'H.265',
+      VideoEncoding.rawYuv => '未压缩 YUV',
+      VideoEncoding.mjpeg => '逐帧 JPEG',
+    };
+
+/// 音频编码中文标签：PCM16 与 IMA-ADPCM 差 4 倍码率，值得写在卡片上。
+String audioEncodingLabel(AudioEncoding encoding) => switch (encoding) {
+      AudioEncoding.pcm16 => 'PCM16 裸流',
+      AudioEncoding.opus => 'Opus',
+      AudioEncoding.aac => 'AAC',
+      AudioEncoding.imaAdpcm => 'IMA-ADPCM 4:1',
+    };
+
 /// 外设串流方向中文标签：sink 为本机接收对端码流并外放 / 挂载；source 为本机采集并推流给对端。
 String peripheralDirectionLabel(PeripheralStreamDirection direction) =>
     switch (direction) {

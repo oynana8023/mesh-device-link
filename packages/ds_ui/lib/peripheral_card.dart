@@ -33,6 +33,11 @@ class PeripheralCard extends StatelessWidget {
   /// 当前视频画质档位文案（如 `JPEG 50% · 8fps`）；非视频会话或未调节为 null。
   final String? tuningLabel;
 
+  /// 当前链路真正在用的编码（如 `H.264` / `IMA-ADPCM 4:1`）；未知或未协商为 null。
+  ///
+  /// 这一行是「别骗人」的关键：协商回落、编码器失灵回落，都会在这里如实变字。
+  final String? codecLabel;
+
   /// 会话错误信息；无错误为 null。
   final String? errorMessage;
 
@@ -86,6 +91,7 @@ class PeripheralCard extends StatelessWidget {
     this.state,
     this.quality,
     this.tuningLabel,
+    this.codecLabel,
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
@@ -232,6 +238,17 @@ class PeripheralCard extends StatelessWidget {
                   ? Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: qualityLine,
+                    )
+                  : const SizedBox.shrink(),
+              // 编码：写清这一路到底走的什么，回落时字面会跟着变。
+              codecLabel != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        codecLabel!,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: DSTheme.textSecondary),
+                      ),
                     )
                   : const SizedBox.shrink(),
               // 画质档位：让用户知道系统正在自动降 / 升，而不是画面莫名变糊。

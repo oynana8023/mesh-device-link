@@ -423,6 +423,16 @@ List<Widget> _peripheralSection(
               peerId != null
           ? repository.videoQualityOf(peerId, role).label
           : null,
+      // 编码行：只写会话真的协商成了什么，没有会话就不写。
+      codecLabel: session == null
+          ? null
+          : (isVideo
+              ? (session.videoSpec == null
+                  ? null
+                  : strings.videoEncodingLabel(session.videoSpec!.encoding))
+              : (session.spec == null
+                  ? null
+                  : strings.audioEncodingLabel(session.spec!.encoding))),
       errorMessage: session?.errorMessage,
       previewAspect: previewAspect,
       // 视频会话已 active 但还没有首帧时给一行提示，别让用户对着空白猜。

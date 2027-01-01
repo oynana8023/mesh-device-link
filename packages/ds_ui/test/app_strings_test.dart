@@ -68,4 +68,17 @@ void main() {
     expect(AppStrings.clipboardImage, isNotEmpty);
     expect(AppStrings.kindOther, isNotEmpty);
   });
+
+  test('编码标签：视频 / 音频各档都有非空且互不相同的文案', () {
+    final videos = VideoEncoding.values.map(videoEncodingLabel).toList();
+    expect(videos.every((l) => l.trim().isNotEmpty), isTrue);
+    expect(videos.toSet().length, videos.length);
+
+    final audios = AudioEncoding.values.map(audioEncodingLabel).toList();
+    expect(audios.every((l) => l.trim().isNotEmpty), isTrue);
+    expect(audios.toSet().length, audios.length);
+    // 技术名词要写准，别被翻译成「先进视频编码」这种看不懂的东西。
+    expect(videoEncodingLabel(VideoEncoding.h264), 'H.264');
+    expect(audioEncodingLabel(AudioEncoding.imaAdpcm), 'IMA-ADPCM 4:1');
+  });
 }
