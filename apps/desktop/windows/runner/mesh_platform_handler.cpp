@@ -2019,8 +2019,29 @@ HWND g_tray_hwnd = nullptr;
 NOTIFYICONDATAW g_tray_nid{};
 bool g_tray_ready = false;
 
+/// 把本进程已有的可见窗口拉到前台。
+///
+/// 为什么不 ShellExecute 自己：那会起第二个实例（无单实例锁时会出现两个主界面）。
+/// 按进程 ID 找到自己那个可见窗口再 `SW_RESTORE` 更干净。
+BOOL CALLBACK ActivateOwnWindowProc(HWND hwnd, LPARAM) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid != GetCurrentProcessId()) return TRUE;
+  if (!IsWindowVisible(hwnd)) return TRUE;
+  if (GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;  // 跳过弹窗等从属窗口
+  ShowWindow(hwnd, SW_RESTORE);
+  SetForegroundWindow(hwnd);
+  return FALSE;  // 找到主窗口即停止枚举
+}
+
 LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wparam,
                              LPARAM lparam) {
+  // 点托盘气泡时把应用窗口叫到前台：用户看到「微信 · 小明的手机」这条提示，
+  // 下一步动作必然是「打开 DeviceMesh 看哪条消息」，不该让他自己去任务栏找。
+  if (msg == WM_APP + 101 && lparam == NIN_BALLOONUSERCLICK) {
+    EnumWindows(ActivateOwnWindowProc, 0);
+    return 0;
+  }
   return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
 

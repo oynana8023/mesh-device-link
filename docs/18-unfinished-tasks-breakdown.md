@@ -3320,7 +3320,9 @@ ds_app 495 → 500。
   托盘项 + `NIIF_INFO`）；析构里 `NIM_DELETE` 清掉托盘图标，不留死图标。
   **为什么不用 WinRT Toast**：`Windows.UI.Notifications` 要求已注册的 AUMID（快捷方式
   + `AppUserModelID`），Flutter runner 默认没有，没注册时 toast 静默失败——比不弹更糟。
-  如实记录限制：气泡归属「DeviceMesh」托盘项，点气泡不会拉起本应用。
+  点气泡（`NIN_BALLOONUSERCLICK`）按进程 ID `EnumWindows` 找到自己的可见主窗口
+  `SW_RESTORE` + `SetForegroundWindow` 拉到前台——不用 `ShellExecute` 起新实例，
+  避免出现第二个主界面。气泡仍归属「DeviceMesh」托盘项，不冒用被同步应用的名字。
 - **Android（`MainActivity.kt`）**：`showLocalNotification` 走独立渠道
   `devicemesh_remote_notify`（`IMPORTANCE_HIGH`，与前台服务的低优先级常驻通知分开，
   用户可单独静音）；Android 13+ 未授予 `POST_NOTIFICATIONS` 时如实 `false` 而不是
