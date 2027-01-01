@@ -2879,6 +2879,19 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(!path.empty() && LaunchInstaller(Utf8ToWide(path)));
     return;
   }
+  if (method == "setCloseToTray") {
+    // 入参 {"enabled": bool}：关掉后「关闭窗口」就是退出进程。
+    bool enabled = true;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      if (auto it = args->find(flutter::EncodableValue("enabled"));
+          it != args->end()) {
+        if (const auto* flag = std::get_if<bool>(&it->second)) enabled = *flag;
+      }
+    }
+    mesh_tray::close_to_tray() = enabled;
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
   if (method == "showLocalNotification") {
     // 入参：{"title": "...", "body": "..."}；两端各自决定怎么「弹」。
     std::string title;

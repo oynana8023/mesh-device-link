@@ -85,6 +85,27 @@ class SettingsPage extends StatelessWidget {
           const SizedBox(height: 12),
         ],
         const SizedBox(height: 12),
+        // 关闭窗口的行为只对桌面有意义：开着是「收起界面继续跑」，关掉才是退进程。
+        if (repository.platform != AppPlatformKind.mobile) ...[
+          SettingsTile(
+            title: strings.settingCloseToTray,
+            value: settings.closeToTray,
+            onChanged: (v) =>
+                repository.updateSettings(settings.copyWith(closeToTray: v)),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 2, right: 2),
+            child: Text(
+              strings.settingCloseToTrayHint,
+              style: TextStyle(
+                fontSize: 12,
+                color: DSTheme.textSecondary,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         SettingsTile(
           title: strings.settingNotifySync,
           value: settings.notifySync,

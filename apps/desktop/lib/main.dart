@@ -167,6 +167,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _repo.bootstrapBackgroundKeepAlive();
     _repo.bootstrapClipboardSync();
+    // 托盘行为：把落盘的「关闭即收起」设置同步给原生，避免运行期与设置不一致。
+    _repo.bootstrapCloseToTray();
     unawaited(_repo.bootstrapLocalHardware());
     _repo.installGlobalErrorReporting();
     _repo.startLocalPolling();

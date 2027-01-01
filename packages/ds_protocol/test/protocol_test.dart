@@ -507,6 +507,7 @@ void main() {
         language: 'en',
         backgroundKeepAlive: false,
         transferInboxPath: '/home/user/Downloads',
+        closeToTray: false,
       );
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.autoStart, false);
@@ -520,6 +521,23 @@ void main() {
       expect(restored.language, 'en');
       expect(restored.backgroundKeepAlive, false);
       expect(restored.transferInboxPath, '/home/user/Downloads');
+      expect(restored.closeToTray, false);
+    });
+
+    test('关闭即收起托盘默认开；旧配置缺键也按开处理', () {
+      expect(const AppSettings().closeToTray, isTrue);
+      expect(AppSettings.fromJson(const {}).closeToTray, isTrue);
+      expect(
+        AppSettings.fromJson(const {'closeToTray': false}).closeToTray,
+        isFalse,
+      );
+      // 脏值回落 true：默认行为是"关窗口不退出"，符合后台常驻的用户预期。
+      expect(
+        AppSettings.fromJson(const {'closeToTray': 'nope'}).closeToTray,
+        isTrue,
+      );
+      expect(const AppSettings().copyWith(closeToTray: false).closeToTray,
+          isFalse);
     });
 
     test('后台常驻默认开；旧配置没这个键也按开处理', () {

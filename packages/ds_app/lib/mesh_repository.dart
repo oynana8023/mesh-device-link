@@ -856,6 +856,7 @@ class MeshRepository extends ChangeNotifier {
     _applyAutoStart(settings.autoStart);
     _applyBackgroundKeepAlive(settings.backgroundKeepAlive);
     unawaited(_applyClipboardWatch(settings.clipboardSync));
+    _applyCloseToTray(settings.closeToTray);
     _notify();
   }
 
@@ -897,6 +898,15 @@ class MeshRepository extends ChangeNotifier {
     }
     _notify();
   }
+
+  /// 把「关闭窗口最小化到托盘」开关下发到原生（Windows）；无此语义的平台静默忽略。
+  void _applyCloseToTray(bool enabled) {
+    _platformBridge?.invokeMethod<bool>(
+        'setCloseToTray', {'enabled': enabled}).catchError((_) => null);
+  }
+
+  /// 启动时按设置同步一次托盘行为，避免落盘的设置与运行期不一致。
+  void bootstrapCloseToTray() => _applyCloseToTray(_settings.closeToTray);
 
   /// 把自启动开关下发到原生侧车落盘；桌面侧车未落地该方法或缺桥接时静默忽略。
   void _applyAutoStart(bool enabled) {

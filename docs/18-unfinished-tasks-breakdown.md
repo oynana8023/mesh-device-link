@@ -3361,3 +3361,23 @@ ds_app 495 → 500。
 
 **验证**：桌面端行为需 CI `build-desktop` 编译通过 + 真机点一遍（关窗口 → 托盘双击唤回
 → 右键退出进程消失）。纯算术断言六套不受影响。
+
+### 122. 「关闭即收起」写死成常开，用户改不了
+
+**问题**：上一段把 `WM_CLOSE` 改成隐藏到托盘，但没有任何开关——有人就是想关窗口即退出，
+也只能绕道托盘菜单，行为不由自己定。设置页里也没有任何地方说明「关窗口不等于退出」。
+
+- **ds_protocol（`AppSettings`）**：加 `closeToTray`（默认 `true`）并进 `copyWith` /
+  `toJson` / `fromJson`；脏值（非布尔）回落 `true`——默认行为保持「不退出」，
+  与后台常驻的用户预期一致，缺键的老配置也按开处理。
+- **ds_app（`MeshRepository`）**：`updateSettings` 里 `_applyCloseToTray` 下发
+  `setCloseToTray {enabled}`（桥缺失 / 非 Windows 静默忽略，与 `setAutoStart` 同风格）；
+  新增 `bootstrapCloseToTray()`，桌面 `main.dart` 启动时调一次，避免落盘设置与运行期不一致。
+- **Windows**：`mesh_platform_handler.cpp` 加 `setCloseToTray` 分支，直接置
+  `mesh_tray::close_to_tray()`。
+- **设置页**：仅在非移动端渲染 `SettingsTile` + 一句说明（写明「关闭只是收起界面，
+  要彻底退出请右键托盘图标选退出」），不摆空按钮、不留大块空白。
+
+**验证**：`protocol_test.dart` 加 1 条（默认 true / 缺键 true / 显式 false / 脏值 true /
+copyWith），`close_to_tray_test.dart` 新 4 条（改设置 true/false 都下发、bootstrap 默认开、
+落盘关时下发 false、无桥不抛）→ ds_app 535 条、ds_protocol 173 条。

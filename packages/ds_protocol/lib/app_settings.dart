@@ -34,6 +34,12 @@ class AppSettings {
   /// 让用户把收件箱指到「下载」这类自己找得到的目录，而不是埋在临时目录里。
   final String transferInboxPath;
 
+  /// 关闭窗口时是否最小化到托盘（默认开，仅桌面端有意义）。
+  ///
+  /// 关掉后「关闭」等于退出进程；开着则只收起界面，会话 / 传输 / 投屏继续跑，
+  /// 退出统一走托盘右键菜单。后台常驻的用户预期就是这个，但必须让用户能改。
+  final bool closeToTray;
+
   /// 后台连接常驻（默认开）：锁屏 / 熄屏 / 切后台时用前台服务托住通道。
   /// 关闭后交给系统回收，适合「只在用的时候连」的场景，但会明显更易掉线。
   final bool backgroundKeepAlive;
@@ -50,6 +56,7 @@ class AppSettings {
     this.language = '',
     this.backgroundKeepAlive = true,
     this.transferInboxPath = '',
+    this.closeToTray = true,
   });
 
   AppSettings copyWith({
@@ -64,6 +71,7 @@ class AppSettings {
     String? language,
     bool? backgroundKeepAlive,
     String? transferInboxPath,
+    bool? closeToTray,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -77,6 +85,7 @@ class AppSettings {
         language: language ?? this.language,
         backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
         transferInboxPath: transferInboxPath ?? this.transferInboxPath,
+        closeToTray: closeToTray ?? this.closeToTray,
       );
 
   Map<String, dynamic> toJson() => {
@@ -91,6 +100,7 @@ class AppSettings {
         'language': language,
         'backgroundKeepAlive': backgroundKeepAlive,
         'transferInboxPath': transferInboxPath,
+        'closeToTray': closeToTray,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -108,5 +118,6 @@ class AppSettings {
         language: asStringOrNull(json['language']) ?? '',
         backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
         transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
+        closeToTray: asBoolOr(json['closeToTray'], true),
       );
 }

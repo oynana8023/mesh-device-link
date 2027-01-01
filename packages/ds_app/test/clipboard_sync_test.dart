@@ -298,7 +298,10 @@ void main() {
 
     repo.updateSettings(const AppSettings(clipboardSync: false));
     await Future<void>.delayed(Duration.zero);
-    expect((bridge.calls.last.value as Map)['enabled'], isFalse);
+    // updateSettings 还会顺带下发托盘行为，按方法名筛出 clipboardWatch 再断言。
+    final watchCalls =
+        bridge.calls.where((e) => e.key == 'clipboardWatch').toList();
+    expect((watchCalls.last.value as Map)['enabled'], isFalse);
     expect(bridge.methods.where((m) => m == 'clipboardWatch'), hasLength(2));
 
     repo.dispose();

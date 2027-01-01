@@ -229,6 +229,9 @@ abstract final class AppStrings {
       '小米 / 华为 / OPPO / vivo 等还需在系统设置里允许「自启动」与「后台运行」，'
       '否则系统仍可能冻结本应用。';
   static const settingNotifySync = '通知流转';
+  static const settingCloseToTray = '关闭窗口时最小化到托盘';
+  static const settingCloseToTrayHint = '开启后点窗口关闭只是收起界面，会话、文件传输与投屏继续运行；'
+      '要彻底退出请右键托盘图标选「退出 DeviceMesh」。关闭本项则关闭即退出。';
   static const sectionMaintain = '维护';
   static const sectionPeripheral = '外设复用';
   static const sectionDir = '共享目录（只读）';

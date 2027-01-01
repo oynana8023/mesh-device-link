@@ -175,6 +175,15 @@ class AppStringsDictionary {
   String get settingNotifySync =>
       _isEn ? 'Notification relay' : AppStrings.settingNotifySync;
 
+  String get settingCloseToTray =>
+      _isEn ? 'Minimize to tray on close' : AppStrings.settingCloseToTray;
+
+  String get settingCloseToTrayHint => _isEn
+      ? 'Closing the window only hides it: sessions, transfers and screen '
+          'sharing keep running. Right-click the tray icon and pick '
+          '"Quit DeviceMesh" to actually exit.'
+      : AppStrings.settingCloseToTrayHint;
+
   // ---- 卸载 ----
 
   String get uninstallTitle =>
