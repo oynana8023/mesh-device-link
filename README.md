@@ -17,6 +17,23 @@
 
 ## 功能现状
 
+## 下载安装（v0.3.0）
+
+直接下载现成安装包，两台设备各装一个、配对一次就能互控：
+
+| 平台 | 文件 | 说明 |
+|---|---|---|
+| Android | [app-arm64-v8a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-arm64-v8a-release.apk) | 现代手机（绝大多数机型） |
+| Android | [app-armeabi-v7a-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-armeabi-v7a-release.apk) | 老机型 / 32 位 |
+| Android | [app-x86_64-release.apk](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/app-x86_64-release.apk) | 模拟器 / x86 平板 |
+| Windows | [device-mesh-windows-0.3.0.zip](https://github.com/oynana8023/mesh-device-link/releases/download/v0.3.0/device-mesh-windows-0.3.0.zip) | 免安装绿色版，解压双击 `device_mesh.exe` |
+
+全部产物见 [Releases](https://github.com/oynana8023/mesh-device-link/releases)。APK 目前用 Flutter 默认调试签名，装机时系统会提示「未知来源」，自己用忽略即可；要上架商店必须换自己的 keystore。Windows 版要求 Win10 1809+（Flutter 桌面端官方下限，Win7/8 不支持）。
+
+**发版流程**：`git tag vX.Y.Z && git push origin vX.Y.Z` → `release` 流水线自动构建 Android（按 ABI 分包）与 Windows 绿色包，并建 Release 挂上四个文件；手动触发该流水线只做「干跑」，构建验收完不发布。
+
+---
+
 > 口径说明：本项目在云端 Linux 环境开发，**无真机、无 Windows / Android 原生工具链**。下表区分“云端代码 + 单测 + CI 编译兜底已就位”与“必须上机联调才能验收”两类状态，未落地的功能在界面上保持禁用 / 空态，**不伪造成功回执**。
 
 ### 云端已就位（Dart / Node 代码 + 单测 + CI 门禁）

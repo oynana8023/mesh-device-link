@@ -2835,3 +2835,35 @@ ds_app 390 条、ds_control 270 条全绿，七处 analyze 0 issue。
 root 运行则跳过断言不硬判）。ds_app 399 条全绿，七处 analyze 0 issue。
 
 **仍欠**：磁盘满只在单测层面覆盖（造不出真满盘的容器盘）。
+
+### 103. 安装包分发落地：`release` 流水线 + v0.3.0 正式发版
+
+**问题**：一直只有「Actions 里的 artifact」，90 天后过期，用户还得登录 GitHub 翻
+流水线页面下载。这一步之前被记成「安装包签名分发未落地」。
+
+**做法**：
+- 新增 `.github/workflows/release.yml`，三个 job：
+  - `android`：`flutter build apk --release --split-per-abi --build-name=<tag>`
+    （版本号取自 tag，产物名与 Release 里显示的版本一致，不再是 pubspec 里那个
+    固定值）；
+  - `windows`：手动解压 Flutter SDK 构建 Release，再 `Compress-Archive` 成
+    `device-mesh-windows-<ver>.zip`（绿色版，解压即跑）；
+  - `publish`：`needs: [android, windows]`，`if: startsWith(github.ref, 'refs/tags/')`
+  - `softprops/action-gh-release@v2` 挂四个文件（3 个 ABI APK + 1 个 Windows zip）。
+- 触发面收窄：**只有打 tag 才发版**，`workflow_dispatch` 是干跑（构建验收、不发布），
+  main 上的日常提交不会堆出一堆 Release。
+- `permissions: contents: write` 只给这个文件，其余流水线保持默认最小权限。
+- README 顶部加「下载安装」表，直接给四个 download 链接；正文写明 APK 用 Flutter
+  默认调试签名、上架需换 keystore，Windows 版要求 Win10 1809+。
+
+**验证**：
+- 手动 dispatch 干跑一次 → `release` run `#53070469270` **success**（两个包都构建出来）。
+- `git tag v0.3.0 && git push origin v0.3.0` → run `#53071012764` **success**，
+  Release `v0.3.0` 已发布，附件实测大小：
+  `app-arm64-v8a-release.apk` 18.5 MB、`app-armeabi-v7a-release.apk` 16.4 MB、
+  `app-x86_64-release.apk` 19.7 MB、`device-mesh-windows-0.3.0.zip` 12.3 MB。
+- 同期 main 的三条流水线（analyze / build-android / build-desktop）在 `b8444c0`
+  上仍全 success。
+
+**仍欠**：真 release 签名（keystore 属于私钥，不进仓库也不进 CI 变量由我代持）；
+Windows 安装器（NSIS/MSIX）没做，现在是绿色 zip；没有自动更新通道。
