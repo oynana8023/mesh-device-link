@@ -2,6 +2,8 @@
 
 #include "camera_capture.h"
 #include "desktop_capture.h"
+#include "h264_annexb.h"
+#include "h264_decoder.h"
 #include "h264_encoder.h"
 
 #include <windows.h>
@@ -1622,6 +1624,13 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
         flutter::EncodableValue(encode_ok ? std::string("可用")
                                           : std::string("不可用")),
         detail));
+    std::string decode_detail;
+    const bool decode_ok = mesh_video::H264DecoderAvailable(&decode_detail);
+    probes.push_back(ProbeEntry("video.h264.decode", "Media Foundation",
+        "CLSID_CMSH264DecoderMFT", decode_ok ? "ok" : "error",
+        flutter::EncodableValue(decode_ok ? std::string("可用")
+                                          : std::string("不可用")),
+        decode_detail));
     probes.push_back(ProbeEntry("video.h264.capture", "mesh_capture",
         "DesktopCaptureH264Active",
         mesh_capture::DesktopCaptureH264Active() ? "ok" : "empty",
@@ -2625,7 +2634,16 @@ void MeshPlatformHandler::HandleMethodCall(
 
   if (method == "stopVideoRender") {
     // 视频 sink 的帧在 Dart 侧直接 Image.memory 解码显示，原生没有渲染资源可释放；
-    // 这条方法是「停止」轨道的对称收尾，如实回答「已停止」而不是 unsupported。
+    // 但入站 H.264 解码器（Media Foundation MFT）必须在这里放掉，否则一条会话
+    // 结束后解码器会一直挂到进程退出。
+    {
+      std::lock_guard<std::mutex> lock(h264_decode_mutex_);
+      if (h264_decoder_ != nullptr) {
+        h264_decoder_->Stop();
+        h264_decoder_.reset();
+      }
+      h264_decode_error_.clear();
+    }
     result->Success(flutter::EncodableMap{
         {"success", true},
         {"message", "视频预览已停止"},
@@ -2858,14 +2876,67 @@ void MeshPlatformHandler::HandleMethodCall(
     result->Success(flutter::EncodableMap{{"success", true}});
     return;
   }
+  if (method == "decodeH264Frame") {
+    // 入站 H.264 帧：Annex-B → Media Foundation 解码 → NV12 → BGRA → JPEG。
+    // 参数取自 call.arguments()（Dart 直接把帧字节扔过来）。
+    std::vector<uint8_t> payload;
+    if (const auto* bytes =
+            std::get_if<std::vector<uint8_t>>(call.arguments())) {
+      payload = *bytes;
+    }
+    if (payload.empty()) {
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    std::vector<uint8_t> jpeg;
+    std::string error;
+    bool ok = false;
+    {
+      std::lock_guard<std::mutex> lock(h264_decode_mutex_);
+      if (h264_decoder_ == nullptr) {
+        h264_decoder_ = std::make_unique<mesh_video::H264Decoder>();
+      }
+      const int64_t now_ms = static_cast<int64_t>(GetTickCount64());
+      ok = h264_decoder_->Decode(payload.data(), payload.size(), now_ms, &jpeg,
+                                 &error);
+      if (!ok) {
+        // 解码器进坏状态就丢掉，下一帧重新用码流里的 SPS/PPS 建。
+        h264_decoder_->Stop();
+        h264_decoder_.reset();
+        h264_decode_error_ = error;
+      } else if (!jpeg.empty()) {
+        h264_decode_error_.clear();
+      }
+    }
+    if (!ok || jpeg.empty()) {
+      // 没画面（解码器攒延迟 / 失败）如实回 null，由 Dart 侧按失败计数处理。
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    result->Success(flutter::EncodableValue(jpeg));
+    return;
+  }
   if (method == "videoCodecSupport") {
     // 本机原生编解码探测：只有真的能编 / 能解才让 Dart 声明 h264，
     // 不挂假开关。Windows 侧编码走 Media Foundation，解码暂由 Dart 直接显示 JPEG。
     std::string detail;
     const bool encode = mesh_video::H264EncoderAvailable(&detail);
+    std::string decode_detail;
+    const bool decode = mesh_video::H264DecoderAvailable(&decode_detail);
+    if (!decode_detail.empty()) {
+      if (!detail.empty()) detail += "；";
+      detail += decode_detail;
+    }
+    {
+      std::lock_guard<std::mutex> lock(h264_decode_mutex_);
+      if (!h264_decode_error_.empty()) {
+        if (!detail.empty()) detail += "；";
+        detail += "入站解码最近失败：" + h264_decode_error_;
+      }
+    }
     flutter::EncodableMap map;
     map[flutter::EncodableValue("encodeH264")] = flutter::EncodableValue(encode);
-    map[flutter::EncodableValue("decodeH264")] = flutter::EncodableValue(false);
+    map[flutter::EncodableValue("decodeH264")] = flutter::EncodableValue(decode);
     map[flutter::EncodableValue("detail")] = flutter::EncodableValue(detail);
     map[flutter::EncodableValue("captureH264Active")] =
         flutter::EncodableValue(mesh_capture::DesktopCaptureH264Active());
@@ -3243,7 +3314,18 @@ void MeshPlatformHandler::HandleMethodCall(
     if (command == "videoQualitySet") {
       const double quality = numericArg("quality");
       const double max_fps = numericArg("maxFps");
+      // 只求关键帧（接收端解不出来了）：不新建命令，靠这个参数复用同一条
+      // 命令，老版本收到多余参数会忽略，不会整条拒收。
+      const bool force_key_frame = chordBool("forceKeyFrame");
       if (!hasNumericArg("quality") && !hasNumericArg("maxFps")) {
+        if (force_key_frame) {
+          const bool ok = mesh_capture::RequestDesktopCaptureKeyFrame();
+          result->Success(flutter::EncodableMap{
+              {"success", ok},
+              {"message", ok ? std::string("已请求关键帧")
+                             : std::string("当前没有在跑的 H.264 编码器")}});
+          return;
+        }
         result->Success(flutter::EncodableMap{
             {"success", false},
             {"errorCode", "invalid-arg"},
@@ -3257,10 +3339,12 @@ void MeshPlatformHandler::HandleMethodCall(
       const int q = hasNumericArg("quality") ? static_cast<int>(quality) : 0;
       mesh_capture::SetDesktopCaptureQuality(q, interval);
       mesh_camera::SetCameraCaptureQuality(q, interval);
+      if (force_key_frame) mesh_capture::RequestDesktopCaptureKeyFrame();
       result->Success(flutter::EncodableMap{
           {"success", true},
           {"quality", q},
           {"intervalMs", interval},
+          {"forceKeyFrame", force_key_frame},
           {"message", "画质已更新"}});
       return;
     }

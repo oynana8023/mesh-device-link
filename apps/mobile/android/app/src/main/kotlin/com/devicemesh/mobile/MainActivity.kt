@@ -138,6 +138,17 @@ class MainActivity : FlutterActivity() {
   private var pendingScreenResult: MethodChannel.Result? = null
   /// 上一帧上行时间（elapsedRealtime）：限制到 10fps，避免把无线带宽打满。
   private var lastVideoFrameAt = 0L
+  /// 屏幕上行的 H.264 编码器（协商出 h264 且本机有硬编时才建；失败即回落 JPEG）。
+  private var screenEncoder: H264FrameEncoder? = null
+  /// 屏幕上行当前实际编码：`h264` / `mjpeg`。编码器失灵后立刻改回 mjpeg，
+  /// 每帧都带这个标签上行，对端不会按错格式解。
+  @Volatile
+  private var screenVideoCodec = "mjpeg"
+  /// 屏幕上行编码器不可用的原因（进诊断/回执，不吞掉）。
+  private var screenEncodeFailure = ""
+  /// 启动请求带的编码与码率：授权回调是异步的，先存着。
+  private var pendingScreenCodec = "mjpeg"
+  private var pendingScreenBitrate = 0
 
   /// 系统声采集（AudioPlaybackCapture）：MediaProjection 令牌 / 采集轨道 / 线程。
   /// 每次会话都要用户重新授权；未授权、低版本或初始化失败一律回执 unsupported。
@@ -394,30 +405,52 @@ class MainActivity : FlutterActivity() {
 
         // 原生编解码能力探测：只回报真的能用的能力。
         "videoCodecSupport" -> {
-          val available = try {
+          val decodeAvailable = try {
             h264Decoder().isAvailable()
           } catch (e: Exception) {
             false
           }
+          val encodeAvailable = try {
+            H264FrameEncoder().isAvailable()
+          } catch (e: Exception) {
+            false
+          }
+          val status = screenCaptureCodecStatus()
+          val parts = mutableListOf<String>()
+          parts.add(if (encodeAvailable) "MediaCodec video/avc 编码可用" else "无 H.264 编码器")
+          parts.add(if (decodeAvailable) "解码可用" else "无 H.264 解码器")
+          val failure = status["failure"] as? String
+          if (!failure.isNullOrEmpty()) parts.add("屏幕上行回落：$failure")
           result.success(
             mapOf(
-              "encodeH264" to false,
-              "decodeH264" to available,
-              "detail" to if (available) {
-                "MediaCodec video/avc 解码可用"
-              } else {
-                "本机没有可用的 H.264 解码器"
-              },
+              "encodeH264" to encodeAvailable,
+              "decodeH264" to decodeAvailable,
+              "detail" to parts.joinToString("；"),
+              "captureH264Active" to (status["active"] as? Boolean ?: false),
+              "captureH264Status" to (status["codec"] as? String ?: "mjpeg"),
             )
           )
         }
 
-        // 关键帧请求：解码端缺参考帧时用；本机不做编码，如实回 false。
-        "requestKeyFrame" -> result.success(false)
+        // 关键帧请求：解码端缺参考帧时用。手机端只有屏幕上行在编码，
+        // 没有活动编码器时如实回 false。
+        "requestKeyFrame" -> {
+          val encoder = screenEncoder
+          if (encoder == null) {
+            result.success(false)
+          } else {
+            encoder.requestKeyFrame()
+            result.success(true)
+          }
+        }
 
         // 副屏采集：启动 / 停止本机屏幕画面采集（MediaProjection），
         // 帧经 onVideoFrame 上行；真实投影管线待真机落地。
-        "startScreenCapture" -> startScreenCapture(result)
+        "startScreenCapture" -> startScreenCapture(
+          result,
+          call.argument<String>("codec"),
+          (call.argument<Number>("bitrate"))?.toInt() ?: 0,
+        )
         "stopScreenCapture" -> {
           stopScreenCapture()
           result.success(true)
@@ -2059,7 +2092,11 @@ class MainActivity : FlutterActivity() {
     result.success(jpeg)
   }
 
-  private fun startScreenCapture(result: MethodChannel.Result) {
+  private fun startScreenCapture(
+    result: MethodChannel.Result,
+    codec: String?,
+    bitrate: Int,
+  ) {
     if (screenCapturing && screenVirtualDisplay != null) {
       result.success(ok("屏幕采集已在运行"))
       return
@@ -2074,6 +2111,8 @@ class MainActivity : FlutterActivity() {
       return
     }
     pendingScreenResult = result
+    pendingScreenCodec = if (codec == "h264") "h264" else "mjpeg"
+    pendingScreenBitrate = bitrate
     try {
       startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST_CODE_SCREEN)
     } catch (_: Exception) {
@@ -2158,6 +2197,38 @@ class MainActivity : FlutterActivity() {
       return
     }
 
+    // H.264 编码器：协商结果是 h264 且本机有硬编才建；建不起来就如实回落
+    // JPEG，并把原因记下来（回执 / 诊断都能看见），绝不发错编码标签的帧。
+    screenEncoder = null
+    screenVideoCodec = "mjpeg"
+    screenEncodeFailure = ""
+    if (pendingScreenCodec == "h264") {
+      val targetBitrate = if (pendingScreenBitrate > 0) {
+        pendingScreenBitrate
+      } else {
+        (width * height * 15 * 2).coerceIn(300_000, 8_000_000)
+      }
+      val encoder = H264FrameEncoder()
+      val failure = encoder.configure(width, height, targetBitrate, 15)
+      if (failure == null) {
+        encoder.onEncoded = { bytes, keyFrame ->
+          if (bytes.isNotEmpty() && screenCapturing) {
+            emitVideoFrame(bytes, "h264", keyFrame)
+          }
+        }
+        encoder.onFailure = { reason ->
+          screenEncodeFailure = reason
+          screenVideoCodec = "mjpeg"
+          screenEncoder = null
+        }
+        screenEncoder = encoder
+        screenVideoCodec = "h264"
+      } else {
+        screenEncodeFailure = failure
+        encoder.release()
+      }
+    }
+
     reader.setOnImageAvailableListener({ r ->
       val image = try {
         r.acquireLatestImage()
@@ -2169,9 +2240,28 @@ class MainActivity : FlutterActivity() {
         // 限速：超频帧直接丢弃（看投屏不需要 60fps，无线带宽才是瓶颈）。
         if (now - lastVideoFrameAt >= videoFrameMinIntervalMs) {
           lastVideoFrameAt = now
-          val jpeg = imageToJpeg(image, width, height)
-          if (jpeg != null && jpeg.isNotEmpty()) {
-            channel.invokeMethod("onVideoFrame", jpeg)
+          // 优先走 H.264：硬编不成 / 中途失灵的那一帧立刻回落 JPEG，
+          // 并把标签改成 mjpeg 一起上行。
+          val encoder = screenEncoder
+          var encoded = false
+          if (encoder != null && screenVideoCodec == "h264") {
+            val plane = image.planes.firstOrNull()
+            if (plane != null) {
+              encoded = encoder.encodeRgba(
+                plane.buffer,
+                plane.pixelStride,
+                plane.rowStride,
+                width,
+                height,
+                now,
+              )
+            }
+          }
+          if (!encoded) {
+            val jpeg = imageToJpeg(image, width, height)
+            if (jpeg != null && jpeg.isNotEmpty()) {
+              emitVideoFrame(jpeg, "mjpeg", false)
+            }
           }
         }
       } catch (_: Exception) {
@@ -2230,6 +2320,9 @@ class MainActivity : FlutterActivity() {
   /// 停止屏幕采集并释放虚拟屏 / 帧读取器 / 投影令牌；重复调用安全。
   private fun stopScreenCapture() {
     screenCapturing = false
+    screenEncoder?.release()
+    screenEncoder = null
+    screenVideoCodec = "mjpeg
     try {
       screenVirtualDisplay?.release()
     } catch (_: Exception) {
@@ -2256,6 +2349,26 @@ class MainActivity : FlutterActivity() {
     lastVideoFrameAt = 0L
   }
 
+  /// 上行一帧视频：带编码标签（h264 / mjpeg）与是否关键帧。
+  /// 老版本 Dart 只认裸字节，这里仍按 map 发；Dart 侧兼容 map 与裸字节两种。
+  private fun emitVideoFrame(payload: ByteArray, codec: String, keyFrame: Boolean) {
+    try {
+      channel.invokeMethod(
+        "onVideoFrame",
+        mapOf("data" to payload, "codec" to codec, "keyframe" to keyFrame),
+      )
+    } catch (_: Exception) {
+      // 通道已销毁（页面重建 / 进程收尾）时忽略这一帧。
+    }
+  }
+
+  /// 屏幕上行当前的编码与不可用原因（能力探测 / 诊断用）。
+  private fun screenCaptureCodecStatus(): Map<String, Any?> = mapOf(
+    "codec" to screenVideoCodec,
+    "failure" to screenEncodeFailure,
+    "active" to (screenEncoder != null),
+  )
+
   /// 统一命令分发：能在 Android 落地的命令映射到系统 API；未落地的回执 unsupported。
   /// 锁屏 / 注销 / 重启等受系统权限与二次确认约束，不在普通应用内强制执行。
   private fun executeCommand(
@@ -2268,9 +2381,24 @@ class MainActivity : FlutterActivity() {
       "videoQualitySet" -> {
         val quality = (args["quality"] as? Number)?.toInt() ?: 0
         val maxFps = (args["maxFps"] as? Number)?.toInt() ?: 0
+        // 只求关键帧（对端解不出画面时用）：不新增命令，复用本条命令的参数，
+        // 老版本收到多余参数会忽略，不会整条拒收。
+        val forceKeyFrame = args["forceKeyFrame"] == true
         if (quality <= 0 && maxFps <= 0) {
+          if (forceKeyFrame) {
+            val encoder = screenEncoder
+            if (encoder == null) {
+              return mapOf(
+                "success" to false,
+                "message" to "当前没有在跑的 H.264 编码器",
+              )
+            }
+            encoder.requestKeyFrame()
+            return mapOf("success" to true, "message" to "已请求关键帧")
+          }
           return failed("invalid-arg", "缺少 quality / maxFps")
         }
+        if (forceKeyFrame) screenEncoder?.requestKeyFrame()
         if (quality > 0) videoFrameQuality = quality.coerceIn(10, 95)
         if (maxFps > 0) {
           videoFrameMinIntervalMs = (1000 / maxFps).coerceIn(33, 1000).toLong()

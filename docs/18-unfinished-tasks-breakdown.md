@@ -2906,3 +2906,43 @@ ds_ui 86、ds_sensor 18、desktop 9、mobile 4、relay 42 全绿，七处 analyz
 收 H.264 仍走 MJPEG，等 Android 侧编码器落地后再补 MF `CLSID_CMSH264DecoderMFT`）；
 Android 侧 H.264 **编码**未接（`encodeH264` 如实报 false）；摄像头通道仍走 JPEG
 （编码器只接在桌面采集上）；Opus/AAC 仍未动。
+
+### 105. H.264 补成四象限：手机上行编码 + 电脑入站解码，双向都不再只有 MJPEG
+
+**问题**：第 104 段只通了「电脑编 → 手机解」。「手机推屏给电脑」和「电脑收 H.264」
+两头还是空的，所以整条视频链路实际只能一个方向吃压缩，另一个方向回到 JPEG
+（1080p 下每帧两三百 KB，无线扛不住）。
+
+**做法**：
+- **手机上行编码**（新 `H264FrameEncoder.kt`）：`MediaProjection → ImageReader
+  (RGBA_8888)` 的画面在本机转 NV12 后喂硬编 `video/avc`。色度取 2×2 平均，
+  系数与桌面侧 `BgraToNv12` 同一套 BT.601 limited range，两端颜色才对得上。
+  优先 `COLOR_FormatYUV420SemiPlanar`（一次线性写），拿不到就退
+  `COLOR_FormatYUV420Flexible`（按 `Image` 的 plane 跨距写）。
+  参数集从 `outputFormat` 的 `csd-0/csd-1` 读；如果某个输出块里没有 SPS，
+  就把参数集补在前面——否则对端 Media Foundation 拿不到参数集只能黑屏。
+- **电脑入站解码**（新 `h264_decoder.{h,cpp}`）：`CLSID_CMSH264DecoderMFT`
+  + `MF_TRANSFORM_ASYNC_UNLOCK`（硬解 MFT 多是异步的）+ `MF_LOW_LATENCY`
+  + 真实时间戳（按发送端采集时间换算 REFERENCE_TIME，同毫秒多帧给最小步进，
+  避免被当重复帧丢掉）。输出只接 NV12 / YV12，NV12 → BGRA → WIC JPEG，
+  重压上限 1280 长边 / q65：手机预览区就这么大，再大是白烧带宽。
+- **Annex-B 解析独立成可测件**（新 `h264_annexb.h`）：拆 NAL（3 / 4 字节起始码
+  混用都认）、判 IDR、抽 SPS+PPS 并统一成 4 字节起始码。这段决定解码器建不建
+  得起来，所以放进云端 g++ 测试（`tools/native/h264_annexb_test.cpp` 23 条断言），
+  不靠「Windows 编过了」当结论。
+- **解不出画面时主动求关键帧**：连续 2 帧解不出来就让对端立刻编一个 IDR，
+  复用 `videoQualitySet` 的 `forceKeyFrame` 参数（不新增命令；老版本忽略多余
+  参数，不会整条拒收）。每段失败最多求两次，连续失败到 5 帧才放弃并落审计——
+  放弃之前先把「补关键帧能不能救」试完，而不是一断就黑屏。
+- **按方向的能力声明继续生效**：现在 Windows 两份都声明（能编 + 能解），
+  Android 也两份都声明，四个方向组合都自然落到 H.264；任一端探测不到就只声明
+  MJPEG，界面上的开关跟着真实能力走，没有假开关。
+
+**验证**：`h264_annexb_test` 23 条；`video_h264_pipeline_test.dart` 17 条
+（新增：接收方向协商、失败求关键帧且最多两次、对端没声明命令时不发无谓往返、
+成功一次后重新获得求关键帧机会）。ds_app 416、ds_protocol 172、ds_control 270、
+ds_ui 86、ds_sensor 18、desktop 9、mobile 4、relay 42 全绿，七处 analyze 0 issue。
+
+**仍欠**：Kotlin 编码器与 MSVC 解码器只在 CI 编译过，**真机观感（颜色、延迟、
+CPU 占用）要用户实测**；摄像头通道仍固定 JPEG；Opus/AAC 未动；`video.h264`
+在 Vulkan/D3D 硬解不可用的老机器上会落到软解，性能未做基准测试。

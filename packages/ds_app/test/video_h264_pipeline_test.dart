@@ -198,6 +198,39 @@ void main() {
       repo.dispose();
     });
 
+    test('本机是接收方：本机能解 + 对端能编 H.264 时选 H.264', () async {
+      final channel = _StubControlChannel();
+      final repo = MeshRepository(
+        localDeviceId: 'local',
+        channel: channel,
+        capability: const DeviceCapability(
+          supportedVideoEncodings: [VideoEncoding.mjpeg, VideoEncoding.h264],
+          supportedVideoDecodeEncodings: [
+            VideoEncoding.mjpeg,
+            VideoEncoding.h264,
+          ],
+        ),
+      );
+      repo.upsertPeer(PeerSession(
+        device: _peer('p1'),
+        status: ConnectionStatus.connected,
+        capability: const DeviceCapability(
+          supportedVideoEncodings: [VideoEncoding.h264],
+          supportedVideoDecodeEncodings: [VideoEncoding.mjpeg],
+        ),
+      ));
+      await repo.startPeripheral(
+        role: PeripheralRole.extendedScreen,
+        direction: PeripheralStreamDirection.sink,
+        videoSpec: const VideoStreamSpec(width: 960, height: 540),
+        peerId: 'p1',
+      );
+      // 对端只会编 H.264（例如 Android 只有硬编），本机能解，就该走 H.264；
+      // 对端不解 H.264 也不影响——这是它收，不是它发。
+      expect(repo.peripheralSession?.videoSpec?.encoding, VideoEncoding.h264);
+      repo.dispose();
+    });
+
     test('本机只声明解码器时不会主动选 H.264 发出去', () async {
       final channel = _StubControlChannel();
       final repo = MeshRepository(
@@ -405,6 +438,119 @@ void main() {
       // 仍是上一张可解码的 JPEG，而不是被 H.264 原始码流覆盖。
       expect(
           repo.latestVideoFrameOf('p1', PeripheralRole.extendedScreen), jpeg);
+      repo.dispose();
+    });
+  });
+
+  group('解码失败补救：向对端求关键帧', () {
+    /// 对端是本机 Windows 的对端：声明能编 H.264，且支持画质热调（关键帧请求
+    /// 复用这条命令的参数，不新增协议位）。
+    PeerSession _peerWithQuality() => PeerSession(
+          device: _peer('p1'),
+          status: ConnectionStatus.connected,
+          capability: const DeviceCapability(
+            supportedVideoEncodings: [VideoEncoding.h264, VideoEncoding.mjpeg],
+            supportedCommands: [DeviceCommand.videoQualitySet],
+          ),
+        );
+
+    test('连续失败时求关键帧，且最多求两次', () async {
+      final channel = _StubControlChannel();
+      final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+      repo.h264FrameDecoder = (frame) async => null;
+      repo.upsertPeer(_peerWithQuality());
+      await repo.startPeripheral(
+        role: PeripheralRole.extendedScreen,
+        direction: PeripheralStreamDirection.sink,
+        videoSpec: const VideoStreamSpec(width: 960, height: 540),
+        peerId: 'p1',
+      );
+      final stream = _StubStreamChannel();
+      repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, stream);
+
+      for (var i = 0; i < 8; i++) {
+        stream.emit(Uint8List.fromList([1, 2, 3]), codec: VideoEncoding.h264);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(Duration.zero);
+
+      // 只数「只求关键帧」的那几条（画质自适应走同一命令，但不是这件事）。
+      final requests = channel.sent
+          .where((m) =>
+              m['command'] == DeviceCommand.videoQualitySet.name &&
+              m['forceKeyFrame'] == true)
+          .toList();
+      expect(requests.length, 2);
+      for (final request in requests) {
+        expect(request['forceKeyFrame'], true);
+        // 只求关键帧，不顺带改画质（否则会把对端画质降到 0 帧）。
+        expect(request.containsKey('quality'), false);
+        expect(request.containsKey('maxFps'), false);
+      }
+      repo.dispose();
+    });
+
+    test('对端没声明画质命令时不发无谓的往返', () async {
+      final channel = _StubControlChannel();
+      final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+      repo.h264FrameDecoder = (frame) async => null;
+      repo.upsertPeer(
+          PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+      await repo.startPeripheral(
+        role: PeripheralRole.extendedScreen,
+        direction: PeripheralStreamDirection.sink,
+        videoSpec: const VideoStreamSpec(width: 960, height: 540),
+        peerId: 'p1',
+      );
+      final stream = _StubStreamChannel();
+      repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, stream);
+      for (var i = 0; i < 4; i++) {
+        stream.emit(Uint8List.fromList([1]), codec: VideoEncoding.h264);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(Duration.zero);
+      // 会话启动本身会发 peripheralStart，这里只关心有没有多发画质命令。
+      expect(
+        channel.sent
+            .where((m) => m['command'] == DeviceCommand.videoQualitySet.name),
+        isEmpty,
+      );
+      repo.dispose();
+    });
+
+    test('解码成功后重新获得求关键帧的机会', () async {
+      final channel = _StubControlChannel();
+      final repo = MeshRepository(localDeviceId: 'local', channel: channel);
+      var attempt = 0;
+      repo.h264FrameDecoder = (frame) async {
+        attempt++;
+        // 第 1、2 次失败（各求一次关键帧），第 3 次成功，之后又失败两次。
+        return attempt == 3 ? Uint8List.fromList([0xFF, 0xD8]) : null;
+      };
+      repo.upsertPeer(_peerWithQuality());
+      await repo.startPeripheral(
+        role: PeripheralRole.extendedScreen,
+        direction: PeripheralStreamDirection.sink,
+        videoSpec: const VideoStreamSpec(width: 960, height: 540),
+        peerId: 'p1',
+      );
+      final stream = _StubStreamChannel();
+      repo.attachStreamChannel('p1', PeripheralRole.extendedScreen, stream);
+      for (var i = 0; i < 6; i++) {
+        stream.emit(Uint8List.fromList([5]), codec: VideoEncoding.h264);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(Duration.zero);
+      final requests = channel.sent
+          .where((m) =>
+              m['command'] == DeviceCommand.videoQualitySet.name &&
+              m['forceKeyFrame'] == true)
+          .length;
+      // 第一次掉帧阶段求 1 次（第 2 帧失败时）；成功一次后计数清零，
+      // 第二段连续失败又能再求（上限仍是每段 2 次），所以总共 3 次。
+      expect(requests, 3);
       repo.dispose();
     });
   });

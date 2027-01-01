@@ -436,8 +436,14 @@ class MeshRepository extends ChangeNotifier {
   /// 已放弃 H.264 解码的会话：对端编码协商不会自动改回来，避免每帧都空转。
   final Set<String> _h264DecodeDisabled = {};
 
+  /// 每个会话已向对端求过几次关键帧（补 IDR 是补救手段，别求个没完）。
+  final Map<String, int> _h264KeyFrameRequests = {};
+
   /// 连续失败阈值：5 帧 ≈ 半秒，足够扛过网络抖造成的缺参考帧。
   static const int _h264DecodeFailureLimit = 5;
+
+  /// 每个会话最多求两次关键帧：一次救不回来（真解不了）就别再烦对端。
+  static const int _h264KeyFrameRequestLimit = 2;
 
   /// 入站 H.264 帧解码钩子（测试注入；默认走平台侧车 `decodeH264Frame`）。
   Future<Uint8List?> Function(Uint8List frame)? h264FrameDecoder;
@@ -3848,6 +3854,7 @@ class MeshRepository extends ChangeNotifier {
     _videoGovernors.remove(key);
     _lastVideoTuneAt.remove(key);
     _h264DecodeFailures.remove(key);
+    _h264KeyFrameRequests.remove(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
@@ -3981,6 +3988,14 @@ class MeshRepository extends ChangeNotifier {
     if (jpeg == null || jpeg.isEmpty) {
       final failures = (_h264DecodeFailures[key] ?? 0) + 1;
       _h264DecodeFailures[key] = failures;
+      // 解不出来常见原因是「参考帧丢了 / 解码器刚建好还没等到 IDR」，
+      // 这时候最有效的一招是让对端立刻补一个关键帧，而不是放着干等。
+      // 阈值前每 key 最多求一次，避免每帧都去骚扰对端。
+      final attempts = _h264KeyFrameRequests[key] ?? 0;
+      if (failures >= 2 && attempts < _h264KeyFrameRequestLimit) {
+        _h264KeyFrameRequests[key] = attempts + 1;
+        unawaited(_requestPeerKeyFrame(key));
+      }
       if (failures >= _h264DecodeFailureLimit) {
         _h264DecodeDisabled.add(key);
         final sep = key.lastIndexOf(':');
@@ -4002,12 +4017,34 @@ class MeshRepository extends ChangeNotifier {
       return;
     }
     _h264DecodeFailures.remove(key);
+    _h264KeyFrameRequests.remove(key);
     _latestVideoFrames[key] = jpeg;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final lastAt = _lastVideoNotifyAt[key] ?? 0;
     if (nowMs - lastAt >= _videoNotifyMinIntervalMs) {
       _lastVideoNotifyAt[key] = nowMs;
       _notify();
+    }
+  }
+
+  /// 让对端立刻编一个关键帧（走 `videoQualitySet` 的 `forceKeyFrame` 参数，
+  /// 不新增协议命令：老版本收到多余参数会忽略，不会因为不识命令而整条拒收）。
+  ///
+  /// 失败一律静默：这只是补救手段，不该把一次解码失败升级成会话错误。
+  Future<void> _requestPeerKeyFrame(String key) async {
+    final sep = key.lastIndexOf(':');
+    if (sep <= 0) return;
+    final peerId = key.substring(0, sep);
+    final commands = _sessionOf(peerId)?.capability?.supportedCommands;
+    if (commands == null || !commands.contains(DeviceCommand.videoQualitySet)) {
+      return;
+    }
+    try {
+      await sendCommand(peerId, DeviceCommand.videoQualitySet, {
+        'forceKeyFrame': true,
+      });
+    } catch (_) {
+      // 对端不在 / 通道已断：这条补救没意义，让失败计数继续走自己的路。
     }
   }
 
@@ -4130,6 +4167,7 @@ class MeshRepository extends ChangeNotifier {
     _lastVideoTuneAt.remove(key);
     // 新一段码流：解码失败计数与「已放弃」标记都归零，重新给一次机会。
     _h264DecodeFailures.remove(key);
+    _h264KeyFrameRequests.remove(key);
     _h264DecodeDisabled.remove(key);
     final session = _peripheralControllers[key]?.session;
     if (session == null ||
@@ -4168,6 +4206,7 @@ class MeshRepository extends ChangeNotifier {
         return;
       }
       _h264DecodeFailures.remove(key);
+      _h264KeyFrameRequests.remove(key);
       // 视频帧留在 Dart 侧渲染：MJPEG 是完整帧，`Image.memory` 直接解码即可，
       // 不需要原生渲染管线；原生 `renderVideoFrame` 留作将来硬件解码接入点。
       _latestVideoFrames[key] = packet.payload;

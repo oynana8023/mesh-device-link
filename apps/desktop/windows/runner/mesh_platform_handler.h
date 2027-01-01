@@ -14,6 +14,7 @@
 #include "audio_format_convert.h"
 #include "audio_pcm_ring.h"
 #include "gpu_telemetry.h"
+#include "h264_decoder.h"
 
 /// 音频转换状态沿用可移植实现，桌面侧车与 CI 算法测试共用同一份代码。
 using AudioConvertState = mesh_audio::AudioConvertState;
@@ -76,6 +77,13 @@ class MeshPlatformHandler {
   WAVEFORMATEX* capture_format_ = nullptr;
   /// 采集转换状态：输入为端点混音格式，输出为会话协商规格（PCM16）。
   AudioConvertState capture_convert_;
+
+  /// 入站 H.264 解码（Media Foundation）：Annex-B 进，JPEG 出，交 Dart 的
+  /// `Image.memory` 渲染。惰性创建，几帧解不出来就 Stop 掉重来，不常驻占资源。
+  std::mutex h264_decode_mutex_;
+  std::unique_ptr<mesh_video::H264Decoder> h264_decoder_;
+  /// 最近一次解码失败原因（进诊断 / 回执，不吞）。
+  std::string h264_decode_error_;
 
   // 渲染恒定速率线程：网络线程只往环形缓冲里塞，渲染线程按引擎剩余空间匀速抽，
   // 抽空处补静音。没有这一层，一包一写会在两包之间把缓冲抽干（断续 / 爆音）。
