@@ -2946,3 +2946,40 @@ ds_ui 86、ds_sensor 18、desktop 9、mobile 4、relay 42 全绿，七处 analyz
 **仍欠**：Kotlin 编码器与 MSVC 解码器只在 CI 编译过，**真机观感（颜色、延迟、
 CPU 占用）要用户实测**；摄像头通道仍固定 JPEG；Opus/AAC 未动；`video.h264`
 在 Vulkan/D3D 硬解不可用的老机器上会落到软解，性能未做基准测试。
+
+### 106. 摄像头通道接 H.264，与屏幕同一套编解码基建
+
+屏幕那条线通了 H.264 之后，摄像头还死守 JPEG（1080p 一张 q60 大概 150~250KB，
+10fps 就是 1.5~2.5MB/s），在 Wi-Fi 上会和屏幕抢带宽。这一轮把摄像头也接到同一套
+编解码基建上，两端各自按协商结果选路：
+
+- **桌面（C++ `camera_capture.cpp`）**：`CameraCaptureOptions` 新增
+  `prefer_h264` / `h264_bitrate` / `h264_keyframe_interval`；采集线程内
+  `EnsureEncoder()` 用 `mesh_video::FitWithin` 定目标尺寸（长边 ≤960 且偶数）
+  后起 `H264Encoder`。`CopyAndEncode` 先试编码——**空包表示编码器还在攒延迟，
+  不算失败**；真失败就 `DropEncoder` 掉并让这一帧走 JPEG 发出去，下一帧再尝试
+  重建（MFT 偶发一次失败不该让画面永久掉成低清）。分辨率变化时重置编码器，
+  否则画面会被拉花。
+- **新增可热调的三个入口**：`SetCameraCaptureBitrate`（码率改了不硬改 MFT，
+  改成「检测到不一致就重建编码器」，只丢一帧）、`RequestCameraKeyFrame`
+  （编码器句柄只活在采集线程里，外部置位、线程在下一帧前落地）、
+  `CameraCaptureH264Active`（诊断与回执读它，如实说「在用 / 回落原因」）。
+- **手机（Kotlin `MainActivity.kt`）**：协商成 `h264` 且硬编可用 → 会话开
+  `ImageFormat.YUV_420_888`（`pickYuvSize` 挑档并对齐偶数），帧交
+  `H264FrameEncoder.encodeYuv420`（按 plane 的 `rowStride`/`pixelStride` 逐行取，
+  越界回落中性 128）。否则沿用 `ImageFormat.JPEG` 由 HAL 直出。
+- **编码器中途失灵必须重开会话**：摄像头会话的图像格式在 `ImageReader` 的
+  Surface 上就定死了，改编码没法热切。`onFailure` 里把标签改成 `mjpeg`、
+  `restartCameraInJpeg(spec)` 重开一次 JPEG 会话（`cameraFallbackRestart` 防重入），
+  宁可变低清也不黑屏。配置阶段就失败的更直接——按 JPEG 会话启动，回执里写明原因。
+- **桌面侧车回调换签名**：`onVideoFrame` 从裸 `vector<uint8_t>` 改成
+  `{data, codec, keyframe}` map，`startCameraCapture` 读 `codec` / `bitrate`。
+  Dart 侧入站分派本来就只看 `packet.videoCodec`，所以渲染层零改动。
+
+**验证**：七处 analyze 0 issue、五包 + 双端 + relay 测试全绿、原生四套断言照跑；
+CI 三流水线（analyze / build-android / build-desktop）真编译 Kotlin 与 MSVC 侧。
+
+**仍欠**：摄像头 H.264 的**画质与 CPU 占用要真机实测**（手机端 NV12 逐行拷贝在
+低端机可能比 HAL 直出 JPEG 更费电，实测不行就退回 JPEG 路线只保留桌面侧）；
+桌面摄像头的开摄回执目前只在 `codecNote` 里写字面编码，等用户拿到真机截图再决定
+要不要把「H.264 ↔ JPEG」做成可手选的开关（现在完全按协商走，不给假开关）。

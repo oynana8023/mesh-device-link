@@ -24,6 +24,15 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
 
 void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms) {}
 
+void SetCameraCaptureBitrate(int bitrate_bps) { (void)bitrate_bps; }
+
+bool RequestCameraKeyFrame() { return false; }
+
+bool CameraCaptureH264Active(std::string* detail) {
+  if (detail != nullptr) *detail = "摄像头 H.264 仅支持 Windows";
+  return false;
+}
+
 void StopCameraCapture() {}
 
 bool CameraCaptureRunning() { return false; }
@@ -52,6 +61,8 @@ std::string CameraCaptureDeviceName() { return std::string(); }
 #include <string>
 #include <vector>
 
+#include "h264_encoder.h"
+#include "h264_pixel_convert.h"
 #include "jpeg_encoder.h"
 #include "video_frame_util.h"
 
@@ -71,6 +82,12 @@ struct CameraState {
   // 运行期热调的两个旋钮，采集循环每帧读取。
   std::atomic<int> jpeg_quality{60};
   std::atomic<int> min_interval_ms{100};
+  // H.264 上行：码率可热调，是否真的在用由采集线程回填（诊断 / 能力探测看它）。
+  std::atomic<int> h264_bitrate{0};
+  std::atomic<bool> keyframe_requested{false};
+  std::atomic<bool> h264_active{false};
+  std::mutex h264_mutex;
+  std::string h264_error;
 };
 
 CameraState& State() {
@@ -81,6 +98,15 @@ CameraState& State() {
 int LiveJpegQuality() { return State().jpeg_quality.load(); }
 
 int LiveIntervalMs() { return State().min_interval_ms.load(); }
+
+int LiveH264Bitrate() { return State().h264_bitrate.load(); }
+
+void SetH264Status(bool active, const std::string& error) {
+  CameraState& state = State();
+  state.h264_active.store(active);
+  std::lock_guard<std::mutex> guard(state.h264_mutex);
+  state.h264_error = error;
+}
 
 void SetLastError(const std::string& message) {
   CameraState& state = State();
@@ -340,8 +366,16 @@ class CameraWorker {
 
     if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0) {
       SelectOutputType();  // 分辨率变化时重建缓冲区；失败下一帧仍会再试。
+      // 分辨率变了编码器尺寸也得跟着变，否则画面会被拉花。
+      encoder_.reset();
+      encode_width_ = 0;
+      encode_height_ = 0;
     }
 
+    // 对端解不出画面时会请求一个关键帧：这里在下一帧真正编码前落地。
+    if (State().keyframe_requested.exchange(false)) {
+      if (encoder_ != nullptr) encoder_->RequestKeyFrame();
+    }
     const long long now_ms = NowMs();
     const bool emit = mesh_video::ShouldEmitFrame(last_emit_ms_, now_ms,
                                                  LiveIntervalMs());
@@ -352,6 +386,41 @@ class CameraWorker {
     }
     SafeRelease(&sample);
     return true;
+  }
+
+  /// 建 H.264 编码器（帧尺寸变化时重建）。返回 false 表示这次只能用 JPEG。
+  bool EnsureEncoder() {
+    if (encoder_ != nullptr) return true;
+    if (encode_width_ <= 0 || encode_height_ <= 0) {
+      const mesh_video::FrameSize target =
+          mesh_video::FitWithin(width_, height_, options_.max_long_side);
+      encode_width_ = target.width & ~1;
+      encode_height_ = target.height & ~1;
+      if (encode_width_ <= 0 || encode_height_ <= 0) {
+        h264_error_ = "摄像头帧尺寸无效（长边过小）";
+        SetH264Status(false, h264_error_);
+        return false;
+      }
+    }
+    auto encoder = std::make_unique<mesh_video::H264Encoder>();
+    std::string error;
+    if (!encoder->Start(encode_width_, encode_height_, 15, LiveH264Bitrate(),
+                        30, &error)) {
+      h264_error_ = error.empty() ? "摄像头 H.264 编码器启动失败" : error;
+      SetH264Status(false, h264_error_);
+      return false;
+    }
+    encoder_ = std::move(encoder);
+    active_bitrate_ = LiveH264Bitrate();
+    h264_error_.clear();
+    SetH264Status(true, std::string());
+    return true;
+  }
+
+  void DropEncoder(const std::string& reason) {
+    encoder_.reset();
+    h264_error_ = reason;
+    SetH264Status(false, reason);
   }
 
   bool CopyAndEncode(IMFSample* sample) {
@@ -395,6 +464,34 @@ class CameraWorker {
     buffer->Unlock();
     SafeRelease(&buffer);
 
+    // 码率被外部改过：MFT 不能在流中间改码率，重建一个再继续（只丢一帧）。
+    if (encoder_ != nullptr && LiveH264Bitrate() != active_bitrate_) {
+      DropEncoder("码率变更，重建编码器");
+    }
+
+    // 先试 H.264：编码器把自己吃的延迟算在内部，产出空包表示「这帧还没有
+    // 可发数据」，属于正常攒延迟，不当失败。
+    if (options_.prefer_h264 && EnsureEncoder()) {
+      std::vector<uint8_t> annexb;
+      bool keyframe = false;
+      std::string error;
+      if (encoder_->Encode(pixels_.data(), row_bytes_, width_, height_, &annexb,
+                           &keyframe, &error)) {
+        if (annexb.empty()) return true;
+        State().frames.fetch_add(1);
+        if (on_frame_) {
+          CameraFrame frame;
+          frame.data = std::move(annexb);
+          frame.codec = "h264";
+          frame.keyframe = keyframe;
+          on_frame_(std::move(frame));
+        }
+        return true;
+      }
+      // 编码失败：立刻丢掉编码器并回落 JPEG，这一帧照常发出去。
+      DropEncoder(error.empty() ? "摄像头 H.264 编码失败" : error);
+    }
+
     if (!writer_) {
       writer_ = std::make_unique<mesh_capture::JpegWriter>();
     }
@@ -411,7 +508,11 @@ class CameraWorker {
     }
     State().frames.fetch_add(1);
     if (on_frame_) {
-      on_frame_(std::move(jpeg));
+      CameraFrame frame;
+      frame.data = std::move(jpeg);
+      frame.codec = "mjpeg";
+      frame.keyframe = false;
+      on_frame_(std::move(frame));
     }
     return true;
   }
@@ -425,6 +526,10 @@ class CameraWorker {
   void Cleanup() {
     SafeRelease(&reader_);
     writer_.reset();
+    encoder_.reset();
+    encode_width_ = 0;
+    encode_height_ = 0;
+    SetH264Status(false, h264_error_);
   }
 
   CameraCaptureOptions options_;
@@ -433,6 +538,14 @@ class CameraWorker {
 
   IMFSourceReader* reader_ = nullptr;
   std::unique_ptr<mesh_capture::JpegWriter> writer_;
+  std::unique_ptr<mesh_video::H264Encoder> encoder_;
+  /// H.264 目标尺寸（长边 ≤ max_long_side 且为偶数）。
+  int encode_width_ = 0;
+  int encode_height_ = 0;
+  /// 编码器起不来 / 中途失败的原因；非空且 encoder_ 为空表示已回落 JPEG。
+  std::string h264_error_;
+  /// 编码器启动时用的码率；和外部设置的码率不一致就重建编码器。
+  int active_bitrate_ = 0;
   std::vector<uint8_t> pixels_;
   int width_ = 0;
   int height_ = 0;
@@ -448,6 +561,9 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
   CameraState& state = State();
   state.jpeg_quality.store(options.jpeg_quality);
   state.min_interval_ms.store(options.min_interval_ms);
+  state.keyframe_requested.store(false);
+  // 上一次采集留下的失败原因不清掉会误导诊断与回执。
+  if (!state.running.load()) SetH264Status(false, std::string());
   if (state.running.load()) {
     if (error != nullptr) {
       *error = "摄像头已在采集";
@@ -500,6 +616,34 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
     return false;
   }
   return true;
+}
+
+void SetCameraCaptureBitrate(int bitrate_bps) {
+  State().h264_bitrate.store(bitrate_bps < 0 ? 0 : bitrate_bps);
+}
+
+bool RequestCameraKeyFrame() {
+  // 编码器句柄只活在采集线程里，外部拿不到；置位后由采集线程在下一帧前落地。
+  CameraState& state = State();
+  if (!state.h264_active.load()) return false;
+  state.keyframe_requested.store(true);
+  return true;
+}
+
+bool CameraCaptureH264Active(std::string* detail) {
+  CameraState& state = State();
+  const bool active = state.h264_active.load();
+  if (detail != nullptr) {
+    std::lock_guard<std::mutex> guard(state.h264_mutex);
+    if (active) {
+      *detail = state.h264_error.empty() ? "摄像头正在用 H.264 上行"
+                                         : state.h264_error;
+    } else {
+      *detail = state.h264_error.empty() ? "摄像头当前未用 H.264（或未在采集）"
+                                         : state.h264_error;
+    }
+  }
+  return active;
 }
 
 void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms) {

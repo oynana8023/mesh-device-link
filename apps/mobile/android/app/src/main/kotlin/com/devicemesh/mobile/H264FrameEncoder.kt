@@ -204,6 +204,75 @@ class H264FrameEncoder {
     return true
   }
 
+  /**
+   * 编码一帧 YUV_420_888（Camera2 直接给的格式）。返回 false 表示没编成。
+   *
+   * 相机这条路本来是让 HAL 直接出 JPEG 的；要发 H.264 就得自己拿 YUV 喂编码器。
+   * YUV 三平面的 rowStride / pixelStride 跟机型有关（有些机型的 U/V 是交错存、
+   * pixelStride 为 2），所以逐行按 stride 取，不能假设紧凑排列。
+   */
+  @Synchronized
+  fun encodeYuv420(image: android.media.Image, timestampMs: Long): Boolean {
+    val active = codec ?: return false
+    if (!started) return false
+    val frameWidth = image.width
+    val frameHeight = image.height
+    if (frameWidth <= 0 || frameHeight <= 0) return false
+    val planes = image.planes
+    if (planes.size < 3) return false
+
+    val inputIndex = try {
+      active.dequeueInputBuffer(2_000)
+    } catch (e: Exception) {
+      fail("取编码输入缓冲失败：${e.message}")
+      return false
+    }
+    if (inputIndex < 0) return false
+
+    val fed = try {
+      if (useSemiPlanar) {
+        val target = active.getInputBuffer(inputIndex) ?: return false
+        target.clear()
+        if (!fillNv12FromYuv(target, planes, frameWidth, frameHeight)) {
+          active.queueInputBuffer(inputIndex, 0, 0, 0, 0)
+          return false
+        }
+        val ptsUs = frameIndex * 1000L * 1000L / 15
+        active.queueInputBuffer(inputIndex, 0, target.position(), ptsUs, 0)
+        frameIndex++
+        true
+      } else {
+        val outImage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          active.getInputImage(inputIndex)
+        } else {
+          null
+        }
+        if (outImage == null) {
+          active.queueInputBuffer(inputIndex, 0, 0, 0, 0)
+          fail("编码器未提供输入画面")
+          return false
+        }
+        fillFlexibleFromYuv(outImage, planes, frameWidth, frameHeight)
+        val ptsUs = frameIndex * 1000L * 1000L / 15
+        active.queueInputBuffer(
+          inputIndex,
+          0,
+          outImage.planes[0].buffer.capacity(),
+          ptsUs,
+          0,
+        )
+        frameIndex++
+        true
+      }
+    } catch (e: Exception) {
+      fail("喂入编码数据失败：${e.message}")
+      false
+    }
+    if (!fed) return false
+    drain()
+    return true
+  }
+
   /** 请求下一个输出帧为关键帧（对端丢参考帧 / 新接入时用）。 */
   @Synchronized
   fun requestKeyFrame() {
@@ -439,6 +508,99 @@ class H264FrameEncoder {
           val cv = (((V_R * r + V_G * g + V_B * b) shr 8) + 128).coerceIn(0, 255)
           uOut.put((y / 2) * uPlane.rowStride + (x / 2) * uPlane.pixelStride, cu.toByte())
           vOut.put((y / 2) * vPlane.rowStride + (x / 2) * vPlane.pixelStride, cv.toByte())
+        }
+      }
+    }
+  }
+
+  /** YUV_420_888 三平面 → 连续 NV12（Y 全量 + UV 交错，色度取每 2×2 的第一个样本）。 */
+  private fun fillNv12FromYuv(
+    target: ByteBuffer,
+    planes: Array<android.media.Image.Plane>,
+    frameWidth: Int,
+    frameHeight: Int,
+  ): Boolean {
+    val w = minOf(frameWidth, width)
+    val h = minOf(frameHeight, height)
+    if (w <= 0 || h <= 0) return false
+    val size = width * height * 3 / 2
+    if (target.capacity() < size) return false
+
+    val yPlane = planes[0]
+    val uPlane = planes[1]
+    val vPlane = planes[2]
+    val yBuf = yPlane.buffer.duplicate()
+    val uBuf = uPlane.buffer.duplicate()
+    val vBuf = vPlane.buffer.duplicate()
+    val yBase = yBuf.position()
+    val uBase = uBuf.position()
+    val vBase = vBuf.position()
+
+    val yOut = ByteArray(width * height)
+    for (y in 0 until h) {
+      val rowStart = yBase + y * yPlane.rowStride
+      for (x in 0 until w) {
+        val at = rowStart + x * yPlane.pixelStride
+        if (at >= 0 && at < yBuf.capacity()) {
+          yOut[y * width + x] = yBuf.get(at)
+        }
+      }
+      for (x in w until width) {
+        yOut[y * width + x] = yOut[y * width + w - 1]
+      }
+    }
+    for (y in h until height) {
+      System.arraycopy(yOut, (h - 1) * width, yOut, y * width, width)
+    }
+
+    val uvOut = ByteArray(width * height / 2)
+    var uvAt = 0
+    for (y in 0 until height step 2) {
+      for (x in 0 until width step 2) {
+        val srcY = minOf(y, h - 1)
+        val srcX = minOf(x, w - 1)
+        val uAt = uBase + (srcY / 2) * uPlane.rowStride + (srcX / 2) * uPlane.pixelStride
+        val vAt = vBase + (srcY / 2) * vPlane.rowStride + (srcX / 2) * vPlane.pixelStride
+        // 越界（对齐填充区）时回落中性值 128，避免整块偏色。
+        uvOut[uvAt] = if (uAt < uBuf.capacity()) uBuf.get(uAt) else 128.toByte()
+        uvOut[uvAt + 1] = if (vAt < vBuf.capacity()) vBuf.get(vAt) else 128.toByte()
+        uvAt += 2
+      }
+    }
+
+    target.clear()
+    target.put(yOut)
+    target.put(uvOut)
+    return true
+  }
+
+  /** YUV_420_888 三平面 → 编码器的 Flexible 输入画面（按目标 plane 跨距逐行）。 */
+  private fun fillFlexibleFromYuv(
+    target: android.media.Image,
+    planes: Array<android.media.Image.Plane>,
+    frameWidth: Int,
+    frameHeight: Int,
+  ) {
+    val w = minOf(frameWidth, target.width)
+    val h = minOf(frameHeight, target.height)
+    val sources = arrayOf(planes[0], planes[1], planes[2])
+    for (p in 0 until 3) {
+      val src = sources[p].buffer.duplicate()
+      val srcBase = src.position()
+      val srcRowStride = sources[p].rowStride
+      val srcPixelStride = sources[p].pixelStride
+      val dst = target.planes[p].buffer
+      val dstRowStride = target.planes[p].rowStride
+      val dstPixelStride = target.planes[p].pixelStride
+      val planeWidth = if (p == 0) w else w / 2
+      val planeHeight = if (p == 0) h else h / 2
+      for (y in 0 until planeHeight) {
+        for (x in 0 until planeWidth) {
+          val at = srcBase + y * srcRowStride + x * srcPixelStride
+          if (at >= src.capacity()) continue
+          val value = src.get(at)
+          val dstAt = y * dstRowStride + x * dstPixelStride
+          if (dstAt < dst.capacity()) dst.put(dstAt, value)
         }
       }
     }

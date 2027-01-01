@@ -1631,6 +1631,13 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
         flutter::EncodableValue(decode_ok ? std::string("可用")
                                           : std::string("不可用")),
         decode_detail));
+    std::string camera_detail;
+    const bool camera_ok = mesh_camera::CameraCaptureH264Active(&camera_detail);
+    probes.push_back(ProbeEntry("video.h264.camera", "mesh_camera",
+        "CameraCaptureH264Active", camera_ok ? "ok" : "empty",
+        flutter::EncodableValue(std::string(camera_ok ? "摄像头正在用 H.264"
+                                                     : "摄像头未用 H.264")),
+        camera_detail));
     probes.push_back(ProbeEntry("video.h264.capture", "mesh_capture",
         "DesktopCaptureH264Active",
         mesh_capture::DesktopCaptureH264Active() ? "ok" : "empty",
@@ -2713,15 +2720,39 @@ void MeshPlatformHandler::HandleMethodCall(
         }
       }
 
+      // 协商成 h264 才让采集层去建编码器；建不起来它自己逐帧回落 JPEG，
+      // 每帧带 codec 标签上行，Dart 侧跟着改通道标签。
+      options.prefer_h264 = true;
+      if (const auto* top = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        auto codec_it = top->find(flutter::EncodableValue("codec"));
+        if (codec_it != top->end()) {
+          const auto* codec = std::get_if<std::string>(&codec_it->second);
+          options.prefer_h264 = (codec != nullptr && *codec == "h264");
+        }
+        auto bitrate_it = top->find(flutter::EncodableValue("bitrate"));
+        if (bitrate_it != top->end()) {
+          if (const auto* i32 = std::get_if<int32_t>(&bitrate_it->second)) {
+            options.h264_bitrate = *i32;
+          } else if (const auto* i64 =
+                         std::get_if<int64_t>(&bitrate_it->second)) {
+            options.h264_bitrate = static_cast<int>(*i64);
+          }
+        }
+      }
+
       auto channel = channel_.get();
       std::string error;
       const bool started = mesh_camera::StartCameraCapture(
           options,
-          [channel](std::vector<uint8_t> jpeg) {
-            if (channel == nullptr || jpeg.empty()) return;
+          [channel](mesh_camera::CameraFrame frame) {
+            if (channel == nullptr || frame.data.empty()) return;
             channel->InvokeMethod(
                 "onVideoFrame",
-                std::make_unique<flutter::EncodableValue>(std::move(jpeg)));
+                std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+                    {"data", flutter::EncodableValue(frame.data)},
+                    {"codec", flutter::EncodableValue(frame.codec)},
+                    {"keyframe", flutter::EncodableValue(frame.keyframe)},
+                }));
           },
           &error);
       if (!started) {
@@ -3319,7 +3350,10 @@ void MeshPlatformHandler::HandleMethodCall(
       const bool force_key_frame = boolArg("forceKeyFrame", false);
       if (!hasNumericArg("quality") && !hasNumericArg("maxFps")) {
         if (force_key_frame) {
-          const bool ok = mesh_capture::RequestDesktopCaptureKeyFrame();
+          // 屏幕与摄像头两路各自独立：哪一路在编 H.264 就给哪一路补 IDR。
+          const bool screen_ok = mesh_capture::RequestDesktopCaptureKeyFrame();
+          const bool camera_ok = mesh_camera::RequestCameraKeyFrame();
+          const bool ok = screen_ok || camera_ok;
           result->Success(flutter::EncodableMap{
               {"success", ok},
               {"message", ok ? std::string("已请求关键帧")
@@ -3339,7 +3373,10 @@ void MeshPlatformHandler::HandleMethodCall(
       const int q = hasNumericArg("quality") ? static_cast<int>(quality) : 0;
       mesh_capture::SetDesktopCaptureQuality(q, interval);
       mesh_camera::SetCameraCaptureQuality(q, interval);
-      if (force_key_frame) mesh_capture::RequestDesktopCaptureKeyFrame();
+      if (force_key_frame) {
+        mesh_capture::RequestDesktopCaptureKeyFrame();
+        mesh_camera::RequestCameraKeyFrame();
+      }
       result->Success(flutter::EncodableMap{
           {"success", true},
           {"quality", q},

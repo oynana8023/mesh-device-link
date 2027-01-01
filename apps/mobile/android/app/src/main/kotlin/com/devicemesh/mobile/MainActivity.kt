@@ -384,6 +384,8 @@ class MainActivity : FlutterActivity() {
         "startCameraCapture" -> startCameraCapture(
           result,
           call.argument<Map<String, Any?>>("spec"),
+          call.argument<String>("codec"),
+          (call.argument<Number>("bitrate"))?.toInt() ?: 0,
         )
         "stopCameraCapture" -> {
           stopCameraCapture()
@@ -416,11 +418,19 @@ class MainActivity : FlutterActivity() {
             false
           }
           val status = screenCaptureCodecStatus()
+          val cameraNote = if (cameraVideoCodec == "h264") {
+            "摄像头在用 H.264"
+          } else if (cameraEncodeFailure.isNotEmpty()) {
+            "摄像头回落 JPEG：$cameraEncodeFailure"
+          } else {
+            ""
+          }
           val parts = mutableListOf<String>()
           parts.add(if (encodeAvailable) "MediaCodec video/avc 编码可用" else "无 H.264 编码器")
           parts.add(if (decodeAvailable) "解码可用" else "无 H.264 解码器")
           val failure = status["failure"] as? String
           if (!failure.isNullOrEmpty()) parts.add("屏幕上行回落：$failure")
+          if (cameraNote.isNotEmpty()) parts.add(cameraNote)
           result.success(
             mapOf(
               "encodeH264" to encodeAvailable,
@@ -1914,8 +1924,58 @@ class MainActivity : FlutterActivity() {
     return chosen.width to chosen.height
   }
 
+  /// 回落重开时用的空回执：这条重开是自救动作，没有调用方在等回执。
+  private val noopResult = object : MethodChannel.Result {
+    override fun success(result: Any?) {}
+    override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+    override fun notImplemented() {}
+  }
+
+  /// 编码器在中途失灵后把摄像头会话换成 JPEG 重开一次（防重入）。
+  private fun restartCameraInJpeg(spec: Map<String, Any?>?) {
+    if (cameraFallbackRestart) return
+    cameraFallbackRestart = true
+    val thread = cameraThread
+    val handler = cameraHandler
+    if (thread == null || handler == null) {
+      cameraFallbackRestart = false
+      return
+    }
+    handler.post {
+      val stillSameThread = cameraThread === thread
+      cameraFallbackRestart = false
+      if (!stillSameThread) return@post
+      releaseCamera()
+      startCameraCapture(noopResult, spec, "mjpeg", 0)
+    }
+  }
+
+  /// YUV_420_888 的输出尺寸：同样按长边 ≤960 挑最接近的档，再对齐到偶数
+  /// （NV12 要求宽高偶数）。
+  private fun pickYuvSize(manager: CameraManager, cameraId: String): Pair<Int, Int> {
+    val sizes = try {
+      val map = manager.getCameraCharacteristics(cameraId)
+        .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+      map?.getOutputSizes(ImageFormat.YUV_420_888)?.toList().orEmpty()
+    } catch (_: Exception) {
+      emptyList()
+    }
+    val usable = sizes.filter { it.width > 1 && it.height > 1 }
+    if (usable.isEmpty()) return 640 to 480
+    val fits = usable.filter { maxOf(it.width, it.height) <= VIDEO_FRAME_MAX_LONG_SIDE }
+    val chosen = (if (fits.isNotEmpty()) fits else usable)
+      .minByOrNull { maxOf(it.width, it.height) }
+      ?: return 640 to 480
+    return (chosen.width / 2 * 2).coerceAtLeast(2) to
+      (chosen.height / 2 * 2).coerceAtLeast(2)
+  }
+
   /// 释放相机会话 / 设备 / ImageReader / 后台线程；逆序释放，重复调用安全。
   private fun releaseCamera() {
+    cameraEncoder?.release()
+    cameraEncoder = null
+    cameraVideoCodec = "mjpeg"
+    cameraUseYuv = false
     try { cameraSession?.stopRepeating() } catch (_: Exception) { }
     cameraSession?.close()
     cameraSession = null
@@ -1937,6 +1997,8 @@ class MainActivity : FlutterActivity() {
   private fun startCameraCapture(
     result: MethodChannel.Result,
     specArgs: Map<String, Any?>?,
+    codec: String?,
+    bitrate: Int,
   ) {
     if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
@@ -1962,9 +2024,67 @@ class MainActivity : FlutterActivity() {
 
     val thread = HandlerThread("dm-camera").also { it.start() }
     val handler = Handler(thread.looper)
-    // Camera2 直接出 JPEG：省掉 YUV→NV21→JPEG 的软件编码，编码器在 HAL 里跑。
-    val (frameW, frameH) = pickJpegSize(manager, cameraId)
-    val reader = ImageReader.newInstance(frameW, frameH, ImageFormat.JPEG, 2)
+    // 编码选择：协商成 h264 且本机有硬编 → 走 YUV_420_888 + MediaCodec；
+    // 否则沿用 Camera2 直出 JPEG（编码在 HAL 里跑，CPU 最省）。
+    cameraEncoder = null
+    cameraVideoCodec = "mjpeg"
+    cameraEncodeFailure = ""
+    var wantH264 = codec == "h264"
+    if (wantH264 && !H264FrameEncoder().isAvailable()) {
+      wantH264 = false
+      cameraEncodeFailure = "本机没有可用的 H.264 编码器"
+    }
+    var frameW = 0
+    var frameH = 0
+    if (wantH264) {
+      val (yuvW, yuvH) = pickYuvSize(manager, cameraId)
+      val targetBitrate = if (bitrate > 0) {
+        bitrate
+      } else {
+        (yuvW * yuvH * 15 * 2).coerceIn(300_000, 8_000_000)
+      }
+      val encoder = H264FrameEncoder()
+      val failure = encoder.configure(yuvW, yuvH, targetBitrate, 15)
+      if (failure == null) {
+        encoder.onEncoded = { bytes, keyFrame ->
+          if (bytes.isNotEmpty() && cameraCapturing) {
+            emitVideoFrame(bytes, "h264", keyFrame)
+          }
+        }
+        encoder.onFailure = { reason ->
+          // 编码器中途失灵：这一帧起改发 JPEG，标签一起改，绝不错标。
+          cameraEncodeFailure = reason
+          cameraVideoCodec = "mjpeg"
+          cameraEncoder = null
+          // 摄像头会话的图像格式在 ImageReader / Surface 上就定死了，改编码必须
+          // 重开会话；不重开就只能一直丢帧（界面看着像卡死）。这里换一个
+          // JPEG 会话继续采，采不到才会真的没画面。
+          restartCameraInJpeg(specArgs)
+        }
+        cameraEncoder = encoder
+        cameraVideoCodec = "h264"
+        frameW = yuvW
+        frameH = yuvH
+      } else {
+        // 配不起编码器就别开 YUV 会话：YUV 帧当不了图片，开了也是空转，
+        // 直接按 JPEG 会话启动并在回执里说明原因。
+        cameraEncodeFailure = failure
+        encoder.release()
+        wantH264 = false
+      }
+    }
+    if (!wantH264) {
+      val (jpegW, jpegH) = pickJpegSize(manager, cameraId)
+      frameW = jpegW
+      frameH = jpegH
+    }
+    cameraUseYuv = wantH264
+    val reader = ImageReader.newInstance(
+      frameW,
+      frameH,
+      if (wantH264) ImageFormat.YUV_420_888 else ImageFormat.JPEG,
+      2,
+    )
 
     reader.setOnImageAvailableListener({ imageReader ->
       val image = try {
@@ -1975,14 +2095,22 @@ class MainActivity : FlutterActivity() {
       try {
         val now = SystemClock.elapsedRealtime()
         if (now - lastVideoFrameAt >= videoFrameMinIntervalMs) {
-          val plane = image.planes.firstOrNull()
-          val buffer = plane?.buffer
-          if (buffer != null) {
-            lastVideoFrameAt = now
-            val jpeg = ByteArray(buffer.remaining())
-            buffer.get(jpeg)
-            if (jpeg.isNotEmpty()) {
-              channel.invokeMethod("onVideoFrame", jpeg)
+          lastVideoFrameAt = now
+          val encoder = cameraEncoder
+          var encoded = false
+          if (encoder != null && cameraVideoCodec == "h264") {
+            encoded = encoder.encodeYuv420(image, now)
+          }
+          if (!encoded) {
+            // YUV 帧没法直接当图片显示：编码器失灵时如果还在 YUV 模式，
+            // 这一帧直接丢（下一帧若仍失败，编码器已置空，画面停止但不黑屏骗人）。
+            if (image.format == ImageFormat.JPEG) {
+              val buffer = image.planes.firstOrNull()?.buffer
+              if (buffer != null) {
+                val jpeg = ByteArray(buffer.remaining())
+                buffer.get(jpeg)
+                if (jpeg.isNotEmpty()) emitVideoFrame(jpeg, "mjpeg", false)
+              }
             }
           }
         }
@@ -2012,13 +2140,24 @@ class MainActivity : FlutterActivity() {
                 val builder =
                   device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                 builder.addTarget(reader.surface)
-                builder.set(
-                  CaptureRequest.JPEG_QUALITY,
-                  videoFrameQuality.toByte(),
-                )
+                if (!cameraUseYuv) {
+                  builder.set(
+                    CaptureRequest.JPEG_QUALITY,
+                    videoFrameQuality.toByte(),
+                  )
+                }
                 try {
                   session.setRepeatingRequest(builder.build(), null, handler)
-                  cameraPendingResult?.success(ok("摄像头采集已启动 ${frameW}x$frameH"))
+                  val codecNote = if (cameraVideoCodec == "h264") {
+                    "H.264"
+                  } else if (cameraEncodeFailure.isEmpty()) {
+                    "JPEG"
+                  } else {
+                    "JPEG（H.264 回落：$cameraEncodeFailure）"
+                  }
+                  cameraPendingResult?.success(
+                    ok("摄像头采集已启动 ${frameW}x$frameH / $codecNote")
+                  )
                 } catch (e: Exception) {
                   releaseCamera()
                   cameraPendingResult?.success(unsupported("预览会话启动失败：${e.message}"))
@@ -2361,6 +2500,16 @@ class MainActivity : FlutterActivity() {
       // 通道已销毁（页面重建 / 进程收尾）时忽略这一帧。
     }
   }
+
+  /// 摄像头上行的 H.264 编码器（协商 h264 且本机有硬编才建；失败即回落 JPEG）。
+  private var cameraEncoder: H264FrameEncoder? = null
+  @Volatile
+  private var cameraVideoCodec = "mjpeg"
+  private var cameraEncodeFailure = ""
+  /// 当前摄像头帧读取用的图像格式：JPEG（HAL 直出）或 YUV_420_888（自己编码）。
+  private var cameraUseYuv = false
+  /// 回落重开防重入：编码器连续失败时不能并发重开多个会话。
+  private var cameraFallbackRestart = false
 
   /// 屏幕上行当前的编码与不可用原因（能力探测 / 诊断用）。
   private fun screenCaptureCodecStatus(): Map<String, Any?> = mapOf(
