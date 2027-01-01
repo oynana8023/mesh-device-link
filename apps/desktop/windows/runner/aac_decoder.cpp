@@ -17,6 +17,7 @@
 
 #include <mutex>
 
+#include "aac_mft.h"
 #include "audio_adts.h"
 
 using Microsoft::WRL::ComPtr;
@@ -132,11 +133,14 @@ struct AacDecoder::Impl {
       return false;
     }
 
-    const HRESULT create_hr = CoCreateInstance(
-        CLSID_CMSAACDecMFT, nullptr, CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&transform));
+    std::string activate_error;
+    const HRESULT create_hr = ActivateAacTransform(
+        false, transform.GetAddressOf(), &activate_error);
     if (FAILED(create_hr) || transform == nullptr) {
-      if (error != nullptr) *error = HResultText("创建 AAC 解码器", create_hr);
+      if (error != nullptr) {
+        *error = activate_error.empty() ? HResultText("创建 AAC 解码器", create_hr)
+                                        : activate_error;
+      }
       return false;
     }
 
@@ -386,11 +390,14 @@ bool AacDecoderAvailable(std::string* detail) {
     return false;
   }
   ComPtr<IMFTransform> transform;
-  const HRESULT hr = CoCreateInstance(CLSID_CMSAACDecMFT, nullptr,
-                                      CLSCTX_INPROC_SERVER,
-                                      IID_PPV_ARGS(&transform));
+  std::string activate_error;
+  const HRESULT hr =
+      ActivateAacTransform(false, transform.GetAddressOf(), &activate_error);
   if (FAILED(hr) || transform == nullptr) {
-    if (detail != nullptr) *detail = HResultText("探测 AAC 解码器", hr);
+    if (detail != nullptr) {
+      *detail = activate_error.empty() ? HResultText("探测 AAC 解码器", hr)
+                                       : activate_error;
+    }
     return false;
   }
   if (detail != nullptr) *detail = "Media Foundation AAC 解码可用";

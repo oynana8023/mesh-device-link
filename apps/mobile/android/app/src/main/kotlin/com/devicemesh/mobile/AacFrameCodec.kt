@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
  * 尾巴留在 [pending] 等下次——返回空数组是正常现象，不是失败。
  */
 object Adts {
-  private const val SAMPLE_RATES = intArrayOf(
+  private val SAMPLE_RATES = intArrayOf(
     96000, 88200, 64000, 48000, 44100, 32000, 24000,
     22050, 16000, 12000, 11025, 8000, 7350,
   )

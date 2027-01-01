@@ -18,6 +18,7 @@
 
 #include <mutex>
 
+#include "aac_mft.h"
 #include "audio_adts.h"
 
 using Microsoft::WRL::ComPtr;
@@ -182,12 +183,13 @@ bool AacEncoder::Start(int sample_rate, int channels, int bitrate_bps,
   s.frame_index = 0;
   s.pending.clear();
 
-  HRESULT hr = CoCreateInstance(CLSID_CMSAACEncoderMFT, nullptr,
-                                CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&s.transform));
+  std::string activate_error;
+  HRESULT hr = ActivateAacTransform(true, s.transform.GetAddressOf(),
+                                    &activate_error);
   if (FAILED(hr) || s.transform == nullptr) {
     s.transform.Reset();
-    return fail(HResultText("创建 AAC 编码器", hr));
+    return fail(activate_error.empty() ? HResultText("创建 AAC 编码器", hr)
+                                       : activate_error);
   }
 
   // 编码器必须先定输出类型，再定输入类型（MF 的编码器约定）。
@@ -331,11 +333,14 @@ bool AacEncoderAvailable(std::string* detail) {
     return false;
   }
   ComPtr<IMFTransform> transform;
-  const HRESULT hr = CoCreateInstance(CLSID_CMSAACEncoderMFT, nullptr,
-                                      CLSCTX_INPROC_SERVER,
-                                      IID_PPV_ARGS(&transform));
+  std::string activate_error;
+  const HRESULT hr =
+      ActivateAacTransform(true, transform.GetAddressOf(), &activate_error);
   if (FAILED(hr) || transform == nullptr) {
-    if (detail != nullptr) *detail = HResultText("探测 AAC 编码器", hr);
+    if (detail != nullptr) {
+      *detail = activate_error.empty() ? HResultText("探测 AAC 编码器", hr)
+                                       : activate_error;
+    }
     return false;
   }
   if (detail != nullptr) *detail = "Media Foundation AAC 编码可用";
