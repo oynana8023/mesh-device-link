@@ -91,6 +91,9 @@ abstract final class AppStrings {
   static const sysFlashlight = '闪光灯';
   static const sysRing = '响铃寻机';
   static const sysVolumeNote = '以目标值下发，未同步对端当前值';
+  static const sysDisplayOff = '熄屏';
+  static const sysDisplayOn = '亮屏';
+  static const sysDisplayPowerNote = '只关显示器，系统与下载照常运行';
 
   // ---- 文件 / 剪贴板 / 外设 ----
 

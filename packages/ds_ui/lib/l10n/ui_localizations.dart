@@ -309,6 +309,13 @@ class UiStringsDictionary {
   String get sysVolumeNote => _isEn
       ? 'Target value sent; current peer value not synced'
       : fallback.AppStrings.sysVolumeNote;
+  String get sysDisplayOff =>
+      _isEn ? 'Screen off' : fallback.AppStrings.sysDisplayOff;
+  String get sysDisplayOn =>
+      _isEn ? 'Screen on' : fallback.AppStrings.sysDisplayOn;
+  String get sysDisplayPowerNote => _isEn
+      ? 'Turns the monitor off only; the system keeps running'
+      : fallback.AppStrings.sysDisplayPowerNote;
 
   // ---- 文件 / 剪贴板 ----
 

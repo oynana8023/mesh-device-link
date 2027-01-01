@@ -3288,3 +3288,21 @@ ds_app 495 → 500。
 
 **验证**：新 `notification_access_test.dart` 9 条（true/false 转达、map 形态、抛异常回落、
 无桥回落、跳转成功 / 失败 / 系统拒绝、卡片两种状态、按钮真调原生）。
+
+### 119. 亮屏 / 熄屏进系统控制面板（命令落地了，界面还是空的）
+
+**问题**：`displayPower` 上一批已经进了 desktop 落地目录（Windows 侧车真实现
+`SC_MONITORPOWER`），但系统控制面板只有音量 / 亮度 / 闪光灯 / 响铃 / 媒体停止五个
+入口——用户在手机上根本找不到"熄电脑屏"的按钮，等于这条能力只存在于目录里。
+
+- **ds_ui**（`system_control_panel.dart`）：加 `canDisplayPower` + `onDisplayPower`，
+  按钮做成一键两态：亮着时写「熄屏」，点完变「亮屏」，图标同步从
+  `brightness_5` 换 `brightness_2_outlined`，回传 `on = !next`（熄屏发 false）。
+  本地初始态按「亮着」，避免一进页面就误以为已经把对端屏关了。
+- **字典**：`sysDisplayOff` / `sysDisplayOn` / `sysDisplayPowerNote`（含中英），
+  说明文案写明「只关显示器，系统与下载照常运行」——这是和休眠最关键的区别。
+- **ds_app**（概览页）：`canDisplayPower: canRun(DeviceCommand.displayPower)`，
+  `onDisplayPower` 走 `_dispatch` 下发 `{'on': bool}`。对端没声明时按钮置灰。
+
+**验证**：`system_control_panel_test.dart` 补 2 条（点一下切换文案与回传 false/true；
+未声明能力时点了不发命令）→ ds_ui 4 → 6 条。

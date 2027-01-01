@@ -181,6 +181,7 @@ class _OverviewPageState extends State<OverviewPage> {
         canFlashlight: canRun(DeviceCommand.flashlightToggle),
         canRing: canRun(DeviceCommand.ringPhone),
         canStop: canRun(DeviceCommand.mediaStop),
+        canDisplayPower: canRun(DeviceCommand.displayPower),
         volume: repository.metricValueOf(activeId, 'audio.volume')?.round(),
         brightness:
             repository.metricValueOf(activeId, 'display.brightness')?.round(),
@@ -194,6 +195,8 @@ class _OverviewPageState extends State<OverviewPage> {
             _dispatch(context, repository, peerId, DeviceCommand.ringPhone),
         onStop: () =>
             _dispatch(context, repository, peerId, DeviceCommand.mediaStop),
+        onDisplayPower: (on) => _dispatch(context, repository, peerId,
+            DeviceCommand.displayPower, {'on': on}),
       ),
       if (controlHint != null)
         Padding(

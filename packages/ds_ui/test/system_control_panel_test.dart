@@ -79,4 +79,38 @@ void main() {
     expect(sliders[0].value, 50);
     expect(sliders[1].value, 50);
   });
+
+  testWidgets('熄屏按钮：声明能力才可用，点一下切换文案并回传亮/灭', (tester) async {
+    final calls = <bool>[];
+    await tester.pumpWidget(wrap(SystemControlPanel(
+      canDisplayPower: true,
+      onDisplayPower: calls.add,
+    )));
+
+    // 初始态是「亮着」：按钮写「熄屏」。
+    expect(find.text('熄屏'), findsOneWidget);
+    expect(find.text('亮屏'), findsNothing);
+
+    await tester.tap(find.text('熄屏'));
+    await tester.pump();
+    // 点后变「熄屏中」，按钮改成「亮屏」，回传 on=false 表示熄屏。
+    expect(find.text('亮屏'), findsOneWidget);
+    expect(calls, [false]);
+
+    await tester.tap(find.text('亮屏'));
+    await tester.pump();
+    expect(find.text('熄屏'), findsOneWidget);
+    expect(calls, [false, true]);
+  });
+
+  testWidgets('对端没声明 displayPower 时按钮置灰、点了不发命令', (tester) async {
+    final calls = <bool>[];
+    await tester.pumpWidget(wrap(SystemControlPanel(
+      onDisplayPower: calls.add,
+    )));
+
+    await tester.tap(find.text('熄屏'), warnIfMissed: false);
+    await tester.pump();
+    expect(calls, isEmpty);
+  });
 }

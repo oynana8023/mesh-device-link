@@ -26,6 +26,9 @@ class SystemControlPanel extends StatefulWidget {
   /// 媒体停止命令是否可下发。
   final bool canStop;
 
+  /// 亮屏 / 熄屏命令是否可下发（只有 Windows 对端认；只关显示器）。
+  final bool canDisplayPower;
+
   /// 对端当前音量档位（0-100）；未收到遥测读数为 null。
   final int? volume;
 
@@ -47,6 +50,9 @@ class SystemControlPanel extends StatefulWidget {
   /// 媒体停止回调。
   final VoidCallback? onStop;
 
+  /// 亮屏 / 熄屏回调；参数为 true 表示点亮。
+  final void Function(bool on)? onDisplayPower;
+
   const SystemControlPanel({
     super.key,
     this.canVolume = false,
@@ -54,6 +60,7 @@ class SystemControlPanel extends StatefulWidget {
     this.canFlashlight = false,
     this.canRing = false,
     this.canStop = false,
+    this.canDisplayPower = false,
     this.volume,
     this.brightness,
     this.onVolume,
@@ -61,6 +68,7 @@ class SystemControlPanel extends StatefulWidget {
     this.onFlashlight,
     this.onRing,
     this.onStop,
+    this.onDisplayPower,
   });
 
   @override
@@ -76,6 +84,9 @@ class _SystemControlPanelState extends State<SystemControlPanel> {
 
   /// 闪光灯本地开关态。
   bool _flashlightOn = false;
+
+  /// 熄屏本地开关态（默认「亮着」，避免一进来就以为已经把对端屏关了）。
+  bool _screenOff = false;
 
   /// 音量滑块是否正在被拖动；拖动期间不被外部遥测刷新打断。
   bool _volumeDragging = false;
@@ -169,6 +180,24 @@ class _SystemControlPanelState extends State<SystemControlPanel> {
                 label: strings.mediaStop,
                 enabled: widget.canStop,
                 onTap: widget.canStop ? widget.onStop : null,
+              ),
+              // 熄屏 / 亮屏：只有对端声明了 displayPower 才给；点一下切换，
+              // 图标与文案跟着变，用户不用猜当前是哪一态。
+              _ActionButton(
+                icon: _screenOff
+                    ? Icons.brightness_2_outlined
+                    : Icons.brightness_5,
+                label:
+                    _screenOff ? strings.sysDisplayOn : strings.sysDisplayOff,
+                active: _screenOff,
+                enabled: widget.canDisplayPower,
+                onTap: widget.canDisplayPower && widget.onDisplayPower != null
+                    ? () {
+                        final next = !_screenOff;
+                        setState(() => _screenOff = next);
+                        widget.onDisplayPower!(!next);
+                      }
+                    : null,
               ),
             ],
           ),
