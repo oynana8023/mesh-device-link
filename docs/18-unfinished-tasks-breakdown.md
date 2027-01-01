@@ -3381,3 +3381,18 @@ ds_app 495 → 500。
 **验证**：`protocol_test.dart` 加 1 条（默认 true / 缺键 true / 显式 false / 脏值 true /
 copyWith），`close_to_tray_test.dart` 新 4 条（改设置 true/false 都下发、bootstrap 默认开、
 落盘关时下发 false、无桥不抛）→ ds_app 535 条、ds_protocol 173 条。
+
+### 123. 通知弹窗没有总量闸门，多应用连推会刷屏
+
+**问题**：上一段只做了「同一条 5 秒内不重复弹」。对端被十几个应用连着推时，每条 key
+都不同、去重全放行，本机通知中心会被刷成一堵墙——用户反而会关掉整个通知开关。
+
+- **`MeshRepository`**：加 60 秒滑动窗口（`localNotificationWindowMs`）内最多
+  `localNotificationWindowMax = 6` 条弹窗；超出的只入库不弹，但**条数不丢**——
+  累到 `_suppressedNotifyCount`，下次真正放行时在正文前补一句「另有 N 条通知」，
+  既不刷屏也不静默吞消息。
+- 限流窗口用**可写实例字段**而非 `static const`：测试把窗口缩成 0（所有已记录时刻
+  都算过期）就能验证「压制后放开」，不必等真实时间，并行跑也不抖。
+
+**验证**：`local_notification_test.dart` 加 2 条（10 个应用连推只弹 6 条但全部入库；
+窗口过期后放开且正文以「另有 1 条通知」开头）→ 该文件 10 条、ds_app 537 条。

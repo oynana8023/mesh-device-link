@@ -226,4 +226,46 @@ void main() {
     expect(repo.notifications, isEmpty);
     expect(bridge.notificationCount, 0);
   });
+
+  test('滑动窗口限流：窗口内最多 6 条弹窗，超出的静默压制', () async {
+    final bridge = _Bridge('devicemesh/notify-limit', reply: (m, a) => true);
+    final repo = _repo(bridge.channel);
+
+    // 10 个不同应用各推一条：全部入库，但弹窗只放行上限 6 条。
+    for (var i = 0; i < 10; i++) {
+      repo.handleInboxMessage(
+          _notificationMessage(appName: '应用$i', title: '标题$i'));
+    }
+    await Future<void>.delayed(Duration.zero);
+
+    expect(repo.notifications.length, 10);
+    expect(bridge.notificationCount, 6);
+  });
+
+  test('滑动窗口限流：窗口过期后放开，并把压制的条数以「另有 N 条」补上', () async {
+    final bridge =
+        _Bridge('devicemesh/notify-limit-open', reply: (m, a) => true);
+    final repo = _repo(bridge.channel)
+      ..localNotificationWindowMs = 600000
+      ..localNotificationWindowMax = 2;
+
+    // 前两条正常弹，第三条被压制（窗口内已达上限）。
+    repo.handleInboxMessage(_notificationMessage(appName: 'A', title: 'a1'));
+    repo.handleInboxMessage(_notificationMessage(appName: 'B', title: 'b1'));
+    repo.handleInboxMessage(_notificationMessage(appName: 'C', title: 'c1'));
+    await Future<void>.delayed(Duration.zero);
+    expect(bridge.notificationCount, 2);
+
+    // 把窗口缩成 0：所有已记录时刻都算过期（`nowMs - stamp >= 0` 恒真），
+    // 于是下一条必然放行——不用等真实时间，测试在并行跑时也不会抖。
+    repo.localNotificationWindowMs = 0;
+    repo.handleInboxMessage(_notificationMessage(appName: 'D', title: 'd1'));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(bridge.notificationCount, 3);
+    expect(
+      bridge.lastNotificationArgs['body'].toString(),
+      startsWith('另有 1 条通知'),
+    );
+  });
 }

@@ -3868,7 +3868,7 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
-  /// 入站通知是否值得弹本机提示：去重 + 开关 + 平台桥都过才弹。
+  /// 入站通知是否值得弹本机提示：去重 + 限流 + 开关 + 平台桥都过才弹。
   void _popLocalNotification(String from, DeviceNotification notification) {
     if (!_settings.notifySync) return;
     final key = '$from|${notification.appName}|${notification.title}';
@@ -3877,6 +3877,15 @@ class MeshRepository extends ChangeNotifier {
         nowMs - _lastLocalNotifyAt < localNotificationMinIntervalMs) {
       return;
     }
+    // 滑动窗口限流：一台对端被上百个应用狂推时，不该把本机通知中心刷成瀑布。
+    // 被压制的条数不丢——下次真正弹的时候用一句「另有 N 条」补上。
+    _localNotifyWindow
+        .removeWhere((stampMs) => nowMs - stampMs >= localNotificationWindowMs);
+    if (_localNotifyWindow.length >= localNotificationWindowMax) {
+      _suppressedNotifyCount += 1;
+      return;
+    }
+    _localNotifyWindow.add(nowMs);
     _lastLocalNotifyKey = key;
     _lastLocalNotifyAt = nowMs;
     // 标题带上应用名与来源设备，一眼看清是哪台手机上的哪个应用。
@@ -3886,16 +3895,32 @@ class MeshRepository extends ChangeNotifier {
       if (appLabel.isNotEmpty) appLabel,
       if (deviceLabel.isNotEmpty) deviceLabel,
     ];
+    var body = notification.body.trim().isEmpty
+        ? notification.title
+        : '${notification.title}\n${notification.body}';
+    if (_suppressedNotifyCount > 0) {
+      body = '另有 $_suppressedNotifyCount 条通知\n$body';
+      _suppressedNotifyCount = 0;
+    }
     unawaited(showLocalNotification(
       title: titleParts.isEmpty ? 'DeviceMesh' : titleParts.join(' · '),
-      body: notification.body.trim().isEmpty
-          ? notification.title
-          : '${notification.title}\n${notification.body}',
+      body: body,
     ));
   }
 
   /// 同一条通知的最小弹窗间隔（毫秒）。
   static const int localNotificationMinIntervalMs = 5000;
+
+  /// 本机弹窗的限流窗口（毫秒）与窗口内上限条数。
+  ///
+  /// 用可写字段而不是 `static const`：测试要把窗口缩到 1ms 才能验证「压制后放开」
+  /// 这条路径，时间不能造假就得让窗口可调。
+  int localNotificationWindowMs = 60000;
+  int localNotificationWindowMax = 6;
+
+  /// 最近窗口内已弹的时刻（毫秒）与因超限被压制的条数。
+  final List<int> _localNotifyWindow = <int>[];
+  int _suppressedNotifyCount = 0;
 
   /// 通知使用权是否已授予本机（Android 的「通知使用权」，系统设置里单独一档）。
   ///
