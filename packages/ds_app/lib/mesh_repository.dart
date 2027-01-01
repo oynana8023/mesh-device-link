@@ -28,6 +28,9 @@ import 'audio_output.dart';
 import 'background_keepalive.dart';
 import 'l10n/app_localizations.dart';
 import 'settings_store.dart';
+import 'update/app_version.dart';
+import 'update/release_feed.dart';
+import 'update/update_service.dart';
 
 /// 设备链路状态：驱动界面加载 / 在线 / 离线 / 错误态。
 enum MeshLinkStatus {
@@ -77,7 +80,11 @@ class MeshRepository extends ChangeNotifier {
     Future<ServerSocket> Function(int port)? mediaServerBinder,
     Future<ServerSocket> Function(int port)? fileServerBinder,
     TransferHistoryStore? transferHistory,
+    UpdateService? updateService,
+    String appVersion = '',
   })  : _channel = channel,
+        _updateService = updateService,
+        _appVersion = appVersion,
         _transferHistory = transferHistory,
         _localCollector = localCollector,
         _relay = relay,
@@ -201,6 +208,10 @@ class MeshRepository extends ChangeNotifier {
 
   /// 接收目录（Android SAF）：收到的文件默认落内部收件箱，配了它再导出一份。
   final SafIncomingDirectory _safIncomingDir;
+
+  /// 自动更新服务/版本号：可注入（测试与自更新场景），也可懒建。
+  UpdateService? _updateService;
+  final String _appVersion;
 
   SafIncomingDirectory get safIncomingDir => _safIncomingDir;
   final CommandExecutor? _localExecutor;
@@ -1405,6 +1416,117 @@ class MeshRepository extends ChangeNotifier {
     } catch (_) {
       return false;
     }
+  }
+
+  /// 本应用版本号（由各端 `main.dart` 从 pubspec 的版本传入）。
+  String get appVersion => _appVersion;
+
+  /// 自动更新走的仓库（与 CI 发布同源）。
+  static const String updateRepoSlug = 'oynana8023/mesh-device-link';
+
+  /// 自动更新服务：懒建，只有真的点「检查更新」才建。
+  UpdateService get updateService => _updateService ??= _buildUpdateService();
+
+  UpdateService _buildUpdateService() {
+    final platformName =
+        platform == AppPlatformKind.desktop ? 'windows' : 'android';
+    final transport = HttpUpdateTransport();
+    return UpdateService(
+      releasesUri: Uri.parse(
+          'https://api.github.com/repos/$updateRepoSlug/releases?per_page=20'),
+      currentVersion:
+          AppVersion.tryParse(_appVersion) ?? const AppVersion(0, 0, 0),
+      platform: platformName,
+      fetchJson: transport.fetchJson,
+      fetchBytes: transport.fetchBytes,
+      launchInstaller: _launchInstaller,
+      stagingDirectory: _updateStagingDirectory,
+    );
+  }
+
+  /// 安装包暂存在系统临时目录下的独立子目录，装完/失败都不会混进收件箱。
+  Future<String> _updateStagingDirectory() async =>
+      '${Directory.systemTemp.path}${Platform.pathSeparator}device-mesh-updates';
+
+  Future<bool> _launchInstaller(String path) async {
+    final bridge = _platformBridge;
+    if (bridge == null || path.isEmpty) return false;
+    try {
+      return await bridge
+              .invokeMethod<bool>('launchInstaller', {'path': path}) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 检查更新。失败不抛异常，只写一条审计让用户在流水里看到发生了什么。
+  Future<UpdateCheckResult> checkForUpdate() async {
+    final result = await updateService.check();
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'update.check',
+      permission: null,
+      result: result.ok ? AuditResult.success : AuditResult.failed,
+      errorCode: result.ok ? null : 'update-check',
+      channel: 'local',
+      summary: !result.ok
+          ? '检查更新失败：${result.error}'
+          : result.hasUpdate
+              ? '发现新版本 ${result.candidate!.version}'
+              : '已是最新版本 ${result.latest ?? currentVersionText}',
+      requestId: 'upd-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    return result;
+  }
+
+  String get currentVersionText => _appVersion.isEmpty ? '?' : _appVersion;
+
+  /// 下载新版本安装包（下载前后各留一条审计，校验结论写进摘要）。
+  Future<UpdateDownloadResult> downloadUpdate(
+    UpdateCandidate candidate, {
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final result =
+        await updateService.download(candidate, onProgress: onProgress);
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'update.download',
+      permission: null,
+      result: result.ok ? AuditResult.success : AuditResult.failed,
+      errorCode: result.ok ? null : 'update-download',
+      channel: 'local',
+      summary: result.ok
+          ? '已下载 ${candidate.version}（${result.bytes} 字节，'
+              '${result.checksumVerified ? "SHA-256 校验通过" : "远端未提供摘要"}）'
+          : '下载 ${candidate.version} 失败：${result.error}',
+      requestId: 'upd-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    return result;
+  }
+
+  /// 起安装器；返回 false 时上层要如实提示（安卓多半是没开「安装未知应用」）。
+  Future<bool> installUpdate(String path) async {
+    final ok = await updateService.install(path);
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'update.install',
+      permission: null,
+      result: ok ? AuditResult.success : AuditResult.failed,
+      errorCode: ok ? null : 'update-install',
+      channel: 'local',
+      summary: ok ? '已交给系统安装器：$path' : '起安装器失败：$path',
+      requestId: 'upd-${DateTime.now().microsecondsSinceEpoch}',
+    ));
+    return ok;
   }
 
   /// 按开关启停原生剪贴板监听；启动时调一次，设置变更时再调。

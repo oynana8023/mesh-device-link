@@ -3089,3 +3089,33 @@ ds_app 新增 13 条（`audio_aac_pipeline_test.dart`：探测解析、能编能
 `relative_path_sink_test.dart` 加「同名不互相覆盖」4 条 → ds_app 429 → 442。
 
 **仍欠**：真机验收（选目录后实际落盘位置、二次同名是否真出 `(1)`）。
+
+### 111. 自动更新（检查 → 下载 → SHA-256 校验 → 交给系统安装器）
+
+**问题**：发版只能靠用户自己去 Releases 页找包、下载、双击；装完还不知道自己是不是
+旧版。这一步不补，前面所有功能更新都到不了用户手上。
+
+- **不引第三方依赖**：SHA-256 自己写（`update/sha256.dart`，增量式，公开测试向量
+  逐字节对过）。多一个包就多一份「哪天它换了实现」的风险，而这段是安全链路上的一环。
+- **只看 GitHub 的发布列表**（`update/release_feed.dart`）：跳过 draft 与 prerelease；
+  版本必须严格高于本机；坏 JSON 一律当「没有发布」，不让一段 500 页面把设置页卡住。
+- **按平台挑包**：Windows 优先 `*-setup.exe`（有开始菜单与卸载入口），安卓优先
+  `*-arm64-v8a*.apk`；挑不到就当作没有更新，不给一个点不动的按钮。
+- **下载先校验再落盘**：大小必须等于 asset 声明值，有 `digest` 就必须对上
+  SHA-256，任何一项不符都判失败且**不写文件**；文件名只取最后一段，防止远端用
+  `../../x.exe` 把文件写到别的目录。
+- **装由系统来做**：Windows 走 `ShellExecuteW("open", setup.exe)`（等于用户双击），
+  安卓走 `ACTION_VIEW` + FileProvider 交给系统安装器；安卓 8+ 没开「安装未知应用」
+  时原生直接回 false，UI 给一句能照做的提示，而不是转圈。
+- **版本号不许漂**：两端各有一个 `kAppVersion` 常量，`test/app_version_test.dart`
+  拿 pubspec 的 `version:` 做一致性断言 —— 改了 pubspec 忘了改常量，CI 直接红。
+- **审计留痕**：`update.check` / `update.download` / `update.install` 三条审计，
+  摘要里写明「发现 v9.9.9」「SHA-256 校验通过」「起安装器失败」这类实情。
+
+**验证**：`update_service_test.dart` 28 条（向量、版本比较、发布解析、选包、
+检查更新四种结果、下载的摘要/大小/空包/穿越/超限分支、安装失败回落）+
+`update_repository_test.dart` 7 条（三条审计、桥接成功与失败、无桥回落、版本透出）
+→ ds_app 442 → 477。
+
+**仍欠**：正式签名（安装包的签名校验要私钥，只能用户持有）；真机验收（Windows
+装一次 setup.exe、安卓 8+ 授权后能否装上）。

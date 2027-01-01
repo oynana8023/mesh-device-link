@@ -267,6 +267,38 @@ class AppStringsDictionary {
   String get transferExportSafFailed => _isEn
       ? 'Export failed — check the folder permission in Settings'
       : '导出失败——请到设置里检查文件夹授权';
+  // ---- 软件更新（自动更新）----
+  String get settingUpdateTitle => _isEn ? 'Software update' : '软件更新';
+  String get settingUpdateSub => _isEn
+      ? 'Checks GitHub releases; the package is verified with SHA-256 before it is handed to the system installer.'
+      : '从 GitHub 发布页检查新版本，下载后先验 SHA-256 再交给系统安装器。';
+  String get settingUpdateCheck => _isEn ? 'Check for updates' : '检查更新';
+  String get settingUpdateChecking => _isEn ? 'Checking…' : '检查中…';
+  String get settingUpdateDownload => _isEn ? 'Download & verify' : '下载并校验';
+  String settingUpdateDownloading(int percent) => _isEn
+      ? 'Downloading $percent%'
+      : percent > 0
+          ? '下载中 $percent%'
+          : '下载中…';
+  String get settingUpdateInstall => _isEn ? 'Install' : '安装';
+  String get settingUpdateInstalling => _isEn ? 'Launching…' : '正在拉起…';
+  String settingUpdateFound(String version) =>
+      _isEn ? 'New version $version available' : '发现新版本 $version';
+  String settingUpdateLatest(String version) =>
+      _isEn ? 'Up to date ($version)' : '已是最新（$version）';
+  String settingUpdateFailed(String error) =>
+      _isEn ? 'Check failed: $error' : '检查失败：$error';
+  String settingUpdateDownloaded(bool checksumVerified) => checksumVerified
+      ? (_isEn ? 'Downloaded and verified (SHA-256)' : '已下载并校验通过（SHA-256）')
+      : (_isEn
+          ? 'Downloaded — this release has no checksum to compare'
+          : '已下载——该版本没有提供摘要可供比对');
+  String settingUpdateDownloadFailed(String error) =>
+      _isEn ? 'Download failed: $error' : '下载失败：$error';
+  String get settingUpdateInstallFailed => _isEn
+      ? 'The installer did not start. On Android, allow "install unknown apps" for DeviceMesh first.'
+      : '安装器没起来——安卓请先到系统设置里允许 DeviceMesh「安装未知应用」。';
+
   String get settingSafInbox =>
       _isEn ? 'Android save location (system folder)' : '安卓保存位置（系统文件夹）';
   String get settingSafInboxNone => _isEn

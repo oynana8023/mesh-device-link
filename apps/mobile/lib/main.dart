@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
+import 'app_version.dart';
 
 import 'android_sensor_collector.dart';
 
@@ -84,6 +85,7 @@ Future<void> main() async {
   final repo = MeshRepository(
     localDeviceId: deviceId,
     platform: AppPlatformKind.mobile,
+    appVersion: kAppVersion,
     localCollector: localCollector,
     relay: relay,
     lan: lan,

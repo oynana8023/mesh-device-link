@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:ds_app/ds_app.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:ds_ui/ds_ui.dart';
+import 'app_version.dart';
 import 'desktop_sensor_collector.dart';
 
 /// DeviceMesh Windows 客户端入口。
@@ -94,6 +95,7 @@ Future<void> main() async {
     platformBridge: const MethodChannel('com.devicemesh/control'),
     // 传输历史落盘：重启后还能看见上次传过什么，不需要重新传一遍才记得。
     transferHistory: TransferHistoryStore(),
+    appVersion: kAppVersion,
     localDisplayName: 'Windows 电脑',
     localType: DeviceType.windows,
     settings: settings,

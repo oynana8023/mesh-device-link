@@ -1814,6 +1814,18 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
   return probes;
 }
 
+/// 起安装器：把这个 exe 交给系统「打开」，等于用户双击它。
+/// 只关心「是否真的拉起来了」，不等安装结束——后面的事归安装器自己。
+bool LaunchInstaller(const std::wstring& path) {
+  const DWORD attr = GetFileAttributesW(path.c_str());
+  if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    return false;
+  }
+  const HINSTANCE launched = ShellExecuteW(nullptr, L"open", path.c_str(),
+                                           nullptr, nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<intptr_t>(launched) > 32;
+}
+
 }  // namespace
 
 namespace {
@@ -2488,6 +2500,17 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
     result->Success(!path.empty() && OpenInExplorer(Utf8ToWide(path)));
+    return;
+  }
+  if (method == "launchInstaller") {
+    std::string path;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("path"));
+      if (it != args->end()) {
+        if (const auto* s = std::get_if<std::string>(&it->second)) path = *s;
+      }
+    }
+    result->Success(!path.empty() && LaunchInstaller(Utf8ToWide(path)));
     return;
   }
   if (method == "clipboardWatch") {

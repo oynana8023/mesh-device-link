@@ -331,6 +331,7 @@ class MainActivity : FlutterActivity() {
 
         // 用系统里能打开该文件的应用打开收件箱文件（经 FileProvider 授权）
         "openPath" -> result.success(openPath(call.argument<String>("path")))
+        "launchInstaller" -> result.success(launchInstaller(call.argument<String>("path")))
 
         // 媒体：读取当前活跃媒体会话状态
         "getMediaState" -> result.success(readMediaState())
@@ -939,6 +940,33 @@ class MainActivity : FlutterActivity() {
       startActivity(chooser)
       true
     } catch (e: Exception) {
+      false
+    }
+  }
+
+  /// 起 APK 安装器（自动更新下载完的那一步）。
+  ///
+  /// Android 8+ 要求「安装未知应用」授权，没开就返回 false，让上层弹出可照做
+  /// 的提示；别在这里静默失败留个转圈。授权页面自己跳到设置里由用户动手。
+  private fun launchInstaller(path: String?): Boolean {
+    if (path.isNullOrEmpty()) return false
+    val target = File(path)
+    if (!target.exists() || target.isDirectory) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+      !packageManager.canRequestPackageInstalls()
+    ) {
+      return false
+    }
+    return try {
+      val uri = FileProvider.getUriForFile(this, "$packageName.meshfiles", target)
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+      true
+    } catch (e: Exception) {
+      Log.w(LOG_TAG, "launchInstaller 失败: ${e.message}")
       false
     }
   }

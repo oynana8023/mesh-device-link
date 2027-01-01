@@ -5,6 +5,8 @@ import 'package:ds_protocol/ds_protocol.dart';
 
 import '../diagnostics/diagnostic_collector.dart';
 import '../file_transfer/saf_incoming_dir.dart';
+import '../update/release_feed.dart';
+import '../update/update_service.dart';
 import '../files/local_folder_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
@@ -192,6 +194,7 @@ class SettingsPage extends StatelessWidget {
         ),
         if (repository.safIncomingDir.available)
           _SafInboxCard(repository: repository),
+        _UpdateCard(repository: repository),
         SectionHeader(title: strings.sectionMaintain),
         GlassPanel(
           padding: const EdgeInsets.all(16),
@@ -349,6 +352,243 @@ class SettingsPage extends StatelessWidget {
             ? strings.diagExportSaved
             : strings.diagExportSaveFallback),
       ),
+    );
+  }
+}
+
+/// 软件更新：检查 GitHub 上的新发布 → 下载 → 校验 SHA-256 → 交给系统安装器。
+///
+/// 尺寸全部由内容撑起来：没结果时只有一行按钮，有结果才多出「更新说明」与
+/// 进度条，不会出现「大面板装一行字」的空旷。
+class _UpdateCard extends StatefulWidget {
+  const _UpdateCard({required this.repository});
+
+  final MeshRepository repository;
+
+  @override
+  State<_UpdateCard> createState() => _UpdateCardState();
+}
+
+class _UpdateCardState extends State<_UpdateCard> {
+  bool _checking = false;
+  bool _downloading = false;
+  bool _installing = false;
+  UpdateCheckResult? _result;
+  UpdateDownloadResult? _download;
+  double? _progress;
+  int _received = 0;
+  int? _total;
+
+  Future<void> _check() async {
+    if (_checking || _downloading) return;
+    setState(() {
+      _checking = true;
+      _download = null;
+      _progress = null;
+      _result = null;
+    });
+    final result = await widget.repository.checkForUpdate();
+    if (!mounted) return;
+    setState(() {
+      _result = result;
+      _checking = false;
+    });
+  }
+
+  Future<void> _startDownload(UpdateCandidate candidate) async {
+    if (_downloading || _installing) return;
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+      _received = 0;
+      _total = candidate.asset.sizeBytes > 0 ? candidate.asset.sizeBytes : null;
+      _download = null;
+    });
+    final result = await widget.repository.downloadUpdate(
+      candidate,
+      onProgress: (received, total) {
+        if (!mounted) return;
+        setState(() {
+          _received = received;
+          _total = total ?? _total;
+          final totalBytes = _total;
+          _progress = totalBytes != null && totalBytes > 0
+              ? (received / totalBytes).clamp(0.0, 1.0)
+              : null;
+        });
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _download = result;
+      _downloading = false;
+      _progress = result.ok ? 1 : null;
+    });
+  }
+
+  Future<void> _install(String path) async {
+    if (_installing) return;
+    setState(() => _installing = true);
+    final ok = await widget.repository.installUpdate(path);
+    if (!mounted) return;
+    setState(() => _installing = false);
+    if (!ok) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(
+            AppLocalizations.of(context).strings.settingUpdateInstallFailed),
+      ));
+    }
+  }
+
+  String _bytesLabel(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
+    final result = _result;
+    final candidate = result?.candidate;
+    final download = _download;
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        GlassPanel(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.system_update_alt, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(strings.settingUpdateTitle,
+                        style: theme.textTheme.titleMedium),
+                  ),
+                  Text(
+                    'v${widget.repository.appVersion.isEmpty ? "?" : widget.repository.appVersion}',
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                strings.settingUpdateSub,
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: DSTheme.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: _checking || _downloading ? null : _check,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(_checking
+                        ? strings.settingUpdateChecking
+                        : strings.settingUpdateCheck),
+                  ),
+                  if (candidate != null && download?.ok != true)
+                    OutlinedButton.icon(
+                      onPressed:
+                          _downloading ? null : () => _startDownload(candidate),
+                      icon: const Icon(Icons.download, size: 18),
+                      label: Text(_downloading
+                          ? strings.settingUpdateDownloading((_progress == null
+                                  ? null
+                                  : (_progress! * 100).round()) ??
+                              0)
+                          : strings.settingUpdateDownload),
+                    ),
+                  if (download?.ok == true)
+                    FilledButton.icon(
+                      onPressed:
+                          _installing ? null : () => _install(download!.path),
+                      icon: const Icon(Icons.install_desktop, size: 18),
+                      label: Text(_installing
+                          ? strings.settingUpdateInstalling
+                          : strings.settingUpdateInstall),
+                    ),
+                ],
+              ),
+              if (_downloading) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _progress,
+                    minHeight: 6,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _total == null
+                      ? _bytesLabel(_received)
+                      : '${_bytesLabel(_received)} / ${_bytesLabel(_total!)}',
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: DSTheme.textSecondary),
+                ),
+              ],
+              if (result != null && !_checking) ...[
+                const SizedBox(height: 10),
+                Text(
+                  !result.ok
+                      ? strings.settingUpdateFailed(result.error)
+                      : result.hasUpdate
+                          ? strings.settingUpdateFound(
+                              result.candidate!.version.toString())
+                          : strings.settingUpdateLatest(
+                              (result.latest ?? result.candidate?.version)
+                                      ?.toString() ??
+                                  widget.repository.appVersion),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: result.ok
+                        ? (result.hasUpdate
+                            ? DSTheme.primary
+                            : DSTheme.textSecondary)
+                        : DSTheme.danger,
+                  ),
+                ),
+                if (result.hasUpdate &&
+                    result.candidate!.notes.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        result.candidate!.notes.trim(),
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: DSTheme.textSecondary),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+              if (download != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  download.ok
+                      ? strings
+                          .settingUpdateDownloaded(download.checksumVerified)
+                      : strings.settingUpdateDownloadFailed(download.error),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: download.ok ? DSTheme.textSecondary : DSTheme.danger,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
