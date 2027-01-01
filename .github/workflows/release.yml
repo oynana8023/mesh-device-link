@@ -1,0 +1,159 @@
+name: release
+
+# 打 tag 才发 Release；手动触发只做「干跑」，把两个包构建出来验收，不发布。
+# 这样 main 上的日常提交不会堆出一堆 Release，而发版是一个显式动作。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: 构建 Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 缓存 Gradle / Android
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle
+            ~/.android
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: 安装 Melos 并引导工作区
+        run: |
+          dart pub global activate melos
+          melos bootstrap
+
+      # tag 形如 v1.2.0：版本号取 tag 去掉前缀 v，产物里能看到真实版本，
+      # 而不是每次都是 pubspec 里那个 1.0.0。
+      - name: 解析版本号
+        id: version
+        shell: bash
+        run: |
+          ref='${{ github.ref_name }}'
+          if [[ "$ref" == v* ]]; then
+            echo "name=${ref#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=$(grep -m1 '^version:' apps/mobile/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 构建 Release APK（按 ABI 分包）
+        working-directory: apps/mobile
+        run: flutter build apk --release --split-per-abi --build-name=${{ steps.version.outputs.name }}
+
+      - name: 上传 APK 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: apps/mobile/build/app/outputs/flutter-apk/*-release.apk
+          retention-days: 7
+
+  windows:
+    name: 构建 Windows 包
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 同 build-desktop：runner 的 Git Bash 缺 unzip，改手动解压官方 SDK。
+      - name: 安装 Flutter 3.50.2（手动解压）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.2-stable.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath 'C:\' -Force
+          Add-Content $env:GITHUB_PATH 'C:\flutter\bin'
+
+      - name: 解析版本号
+        id: version
+        shell: bash
+        run: |
+          ref='${{ github.ref_name }}'
+          if [[ "$ref" == v* ]]; then
+            echo "name=${ref#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=$(grep -m1 '^version:' apps/desktop/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 拉取工程依赖
+        working-directory: apps/desktop
+        shell: bash
+        run: flutter pub get
+
+      - name: 构建 Windows Release
+        working-directory: apps/desktop
+        shell: bash
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.name }}
+
+      # 绿色版直接压一个 zip：用户解压双击就能跑，不用装。
+      - name: 打包成 zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'apps/desktop/build/windows/x64/runner/Release'
+          $out = "device-mesh-windows-${{ steps.version.outputs.name }}.zip"
+          Compress-Archive -Path "$src/*" -DestinationPath $out -CompressionLevel Optimal
+          Write-Host "已生成 $out"
+
+      - name: 上传 Windows 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: device-mesh-windows-*.zip
+          retention-days: 7
+
+  publish:
+    name: 发布 Release
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    # 手动触发只是干跑：构建验收完就结束，不打 tag、不发版。
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist
+
+      - name: 列出待发布文件
+        run: ls -lh dist
+
+      - name: 创建 Release 并上传安装包
+        uses: softprops/action-gh-release@v2
+        with:
+          name: DeviceMesh ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            DeviceMesh ${{ github.ref_name }}
+
+            - `device-mesh-android-arm64-v8a-release.apk` 等：按 ABI 分包的 Android 安装包。
+              当前用调试签名（Flutter 默认），装的时候系统可能提示「未知来源」，
+              自己用请忽略；要上架应用商店必须换成自己的 keystore。
+            - `device-mesh-windows-*.zip`：Windows 免安装绿色版，解压双击 `device_mesh.exe`。
+
+            装好两台设备后：同一 Wi-Fi 下会自动发现，配对一次即可互控；跨网时在设置里填中继地址。
+            需要的端口：37021（UDP 发现）、37022（信令）、37023（媒体）、37024（文件直连）。

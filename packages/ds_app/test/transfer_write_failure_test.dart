@@ -131,6 +131,8 @@ void main() {
     final payload = (cancelFrame['payload'] as Map).cast<String, Object?>();
     expect(payload['taskId'], 'dl-x');
     expect(payload['reason'], 'writeFailed');
+    // 归类码随帧一起发：对端据此显示同一句原因。
+    expect(payload['detail'], isA<String>());
 
     // 再来一片：不能被当成新会话重试，也不能抛未处理异常。
     await repo.handleInboundFileChunk('p1', {
@@ -146,6 +148,46 @@ void main() {
     });
     expect(repo.transfers.length, 1);
     expect(repo.transfers.single.status, TransferStatus.failed);
+    repo.dispose();
+  });
+
+  test('收件目录没有写权限（EACCES）：报「没权限」并回传 noPermission', () async {
+    final channel = _StubChannel();
+    final repo = _repo(channel);
+    final inbox = Directory('${tempRoot.path}/inbox-ro');
+    await inbox.create(recursive: true);
+    repo.configureTransferInbox(inbox.path);
+    // 去掉写权限：容器里若以 root 运行，权限位不起作用，这时跳过断言不硬判。
+    await Process.run('chmod', ['500', inbox.path]);
+    final probe = File('${inbox.path}/probe.tmp');
+    var writable = true;
+    try {
+      await probe.writeAsBytes([1]);
+      writable = true;
+    } on FileSystemException {
+      writable = false;
+    }
+    if (!writable) {
+      await repo.handleInboundFileChunk('p1', {
+        'taskId': 'dl-ro',
+        'name': 'ro.bin',
+        'totalBytes': 8,
+        'data': _frame(
+            taskId: 'dl-ro',
+            offset: 0,
+            total: 8,
+            payload: [1, 2, 3, 4],
+            first: true),
+      });
+      final task = repo.transfers.firstWhere((t) => t.taskId == 'dl-ro');
+      expect(task.status, TransferStatus.failed);
+      expect(task.error, contains('写入权限'));
+      final cancelFrame = channel.sent.firstWhere(
+          (e) => e['kind'] == MeshMessageKind.fileCancel,
+          orElse: () => <String, dynamic>{});
+      expect((cancelFrame['payload'] as Map)['detail'], 'noPermission');
+    }
+    await Process.run('chmod', ['700', inbox.path]);
     repo.dispose();
   });
 

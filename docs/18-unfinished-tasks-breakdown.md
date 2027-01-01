@@ -2809,3 +2809,29 @@ ds_app 390 条、ds_control 270 条全绿，七处 analyze 0 issue。
 取消仍落 canceled 且无错误文案）。ds_app 393 条全绿，七处 analyze 0 issue。
 
 **仍欠**：失败原因目前只有一句通用文案，没有区分 `ENOSPC` 与 `EACCES`。
+
+### 102. 写入失败细分原因 + 取消期间的落盘竞态
+
+**问题**：第 101 段只会报一句「对端写入失败（磁盘满或权限不足）」。用户不知道该清
+空间还是该换目录。另有一个竞态：某片正在 `sink.accept` 时用户点了取消，那片写完
+之后仍会 `upsertTransfer(transferring)`，把 `canceled` 又改回去。
+
+**做法**：
+- `classifyWriteFailure`（`file_transfer/transfer_failure.dart`）只看
+  `FileSystemException.osError.errorCode`，不猜文案：POSIX `ENOSPC=28`、
+  Windows `ERROR_DISK_FULL=112` / `ERROR_HANDLE_DISK_FULL=39` 归「空间不足」；
+  POSIX `EACCES=13` / `EPERM=1`、Windows `ERROR_ACCESS_DENIED=5` 归「没权限」；
+  其余归「未知」。
+- 两套文案分开：本机任务写「磁盘空间不足，写入失败（清出空间后可重发续传）」；
+  发送端看到的是「对端磁盘空间不足…」，因为它看到的是别人的故障。
+- `fileCancel` 载荷加 `detail`（`noSpace` / `noPermission` / `writeFailed`）；
+  发送端按 `reason + detail` 翻译成本机文案，**旧对端只带 reason 也能读**。
+- 竞态修法：`await sink.accept(frame)` 之后再判一次 `_canceledInbound`，
+  命中就 return，不再写状态——取消是终态，不能被一次在途的落盘改回去。
+
+**测试**：`transfer_failure_reason_test.dart` 5 条（三类错误码归类、未知回落、
+文案与协议码对应、旧版本兼容），`transfer_write_failure_test.dart` 加 1 条真权限
+用例（`chmod 500` 收件目录 → 报「没权限」且回传 `detail=noPermission`；若容器以
+root 运行则跳过断言不硬判）。ds_app 399 条全绿，七处 analyze 0 issue。
+
+**仍欠**：磁盘满只在单测层面覆盖（造不出真满盘的容器盘）。

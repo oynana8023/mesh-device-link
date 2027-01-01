@@ -19,6 +19,7 @@ import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'file_transfer/inbound_file_sink.dart';
 import 'file_transfer/prefix_crc.dart';
+import 'file_transfer/transfer_failure.dart';
 import 'file_transfer/transfer_history.dart';
 import 'telemetry/telemetry_store.dart';
 import 'alert/alert_store.dart';
@@ -500,7 +501,9 @@ class MeshRepository extends ChangeNotifier {
 
   /// 对端叫停的原因：`writeFailed` 表示它那边写不进去（磁盘满 / 权限），
   /// 这种情况要在本机报失败而不是「已取消」——用户需要知道该去清空间。
+  /// 值存 `reason` 与可选 `detail` 的组合，展示时再翻译成本机文案。
   final Map<String, String> _peerCancelReason = <String, String>{};
+  final Map<String, String> _peerCancelDetail = <String, String>{};
 
   /// 请求取消一条传输任务（上传 / 下载都支持）。
   ///
@@ -565,6 +568,10 @@ class MeshRepository extends ChangeNotifier {
     final reason = asStringOrNull(payload['reason']);
     if (reason != null && reason.isNotEmpty) {
       _peerCancelReason[taskId] = reason;
+    }
+    final detail = asStringOrNull(payload['detail']);
+    if (detail != null && detail.isNotEmpty) {
+      _peerCancelDetail[taskId] = detail;
     }
     _cancelRequested.add(taskId);
   }
@@ -1860,7 +1867,8 @@ class MeshRepository extends ChangeNotifier {
               ? (peerFailed ? TransferStatus.failed : TransferStatus.canceled)
               : (acked ? TransferStatus.done : TransferStatus.failed),
           error: sent < total && peerFailed
-              ? '对端写入失败（磁盘满或权限不足），可重发续传'
+              ? peerWriteFailureMessage(
+                  _peerCancelReason[taskId], _peerCancelDetail[taskId])
               : (sent >= total && !acked ? '对端未确认收齐，可重发续传' : null),
           finishedAt: DateTime.now().millisecondsSinceEpoch,
         );
@@ -2228,6 +2236,8 @@ class MeshRepository extends ChangeNotifier {
     AssembledChunk result;
     try {
       result = await sink.accept(frame);
+      // 写这块数据期间用户点了取消：这次落盘已经无效，别再把任务状态改回去。
+      if (_canceledInbound.contains(taskId)) return;
     } on FormatException {
       return;
     } catch (error) {
@@ -2241,22 +2251,27 @@ class MeshRepository extends ChangeNotifier {
       } catch (_) {
         // 句柄关不掉也不影响任务状态：.part 留着，重发时按它能续传。
       }
+      // 归类一次：磁盘满让用户去清空间，没权限让用户换收件目录，
+      // 都是能照着做的动作，比甩一句 FileSystemException 有用。
+      final failure = classifyWriteFailure(error);
       upsertTransfer(FileTransferTask(
         taskId: taskId,
         name: sink.safeName,
         remotePath: sink.finalPath,
         direction: TransferDirection.download,
         status: TransferStatus.failed,
-        error: error.toString(),
+        error: writeFailureMessage(failure),
         totalBytes: total ?? 0,
         finishedAt: DateTime.now().millisecondsSinceEpoch,
       ));
-      // 告诉发送端别白发了：它收到 at 下一个分片边界就会停手。
+      // 告诉发送端别白发了：它收到就在下一个分片边界停手，
+      // `detail` 让它显示同一句原因。
       final channel = _channel;
       if (channel != null) {
         await channel.sendTo(from, MeshMessageKind.fileCancel, {
           'taskId': taskId,
           'reason': 'writeFailed',
+          'detail': writeFailureCode(failure),
         });
       }
       return;
