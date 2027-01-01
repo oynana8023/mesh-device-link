@@ -41,6 +41,8 @@ void main() {
           DeviceCommand.videoQualitySet,
           DeviceCommand.audioOutputList,
           DeviceCommand.audioOutputSet,
+          // 快捷动作：启动应用 / 打开网址由原生落地，组合键与命令回 unsupported。
+          DeviceCommand.runQuickAction,
         }),
       );
     });
@@ -68,6 +70,7 @@ void main() {
           DeviceCommand.videoQualitySet,
           DeviceCommand.audioOutputList,
           DeviceCommand.audioOutputSet,
+          DeviceCommand.runQuickAction,
         }),
       );
     });

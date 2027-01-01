@@ -38,6 +38,19 @@
     <!-- 引导用户把本应用加入「不受电池优化限制」白名单（只申请，去留由用户决定） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Android 11+ 包可见性：快捷动作「启动应用」要按包名找到 LAUNCHER 入口，
+         没有这段 queries，getLaunchIntentForPackage 会直接回 null。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:label="DeviceMesh"
         android:name="${applicationName}"

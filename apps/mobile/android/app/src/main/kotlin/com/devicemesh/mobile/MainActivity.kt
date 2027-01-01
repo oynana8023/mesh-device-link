@@ -2957,12 +2957,73 @@ class MainActivity : FlutterActivity() {
         if (setTorch(on)) ok("闪光灯已${if (on) "开启" else "关闭"}")
         else failed("failed", "闪光灯不可用（相机被占用或缺少权限）")
       }
+      // 快捷动作：用户在面板上自定义的一键操作，按 kind 分派。
+      // 手机端能落地的是「启动应用」和「打开网址」；组合键 / 命令没有系统级注入权。
+      "runQuickAction" -> runQuickAction(
+        args["kind"] as? String ?: "",
+        args["target"] as? String ?: "",
+      )
       "ringPhone" -> ringPhone()
       "mediaNext", "mediaPrevious", "mediaPlayPause", "mediaStop", "mediaMuteToggle" -> {
         dispatchMediaKey(command)
         ok("媒体键已发送")
       }
       else -> unsupported("命令 $command 暂未在 Android 落地")
+    }
+  }
+
+  /// 执行一条用户自定义的快捷动作。
+  private fun runQuickAction(kind: String, target: String): Map<String, Any?> {
+    if (kind.isBlank() && target.isBlank()) {
+      return failed("invalid-arg", "快捷动作缺少类型与目标")
+    }
+    return when (kind) {
+      "launchApp" -> launchAppByPackage(target)
+      "openUrl" -> openUrlByIntent(target)
+      // 如实拒绝：Android 没有免无障碍的按键注入通道，命令更没有沙箱。
+      "shortcut", "runCommand" -> unsupported("手机端暂不支持该快捷动作类型（$kind）")
+      else -> failed("invalid-arg", "未知的快捷动作类型：$kind")
+    }
+  }
+
+  /// 按包名拉起应用。
+  ///
+  /// Android 11+ 的包可见性限制会让 `getLaunchIntentForPackage` 直接回 null——
+  /// manifest 里已用 `<queries>` 声明「带 LAUNCHER 的 Activity」，因此能查到常规应用；
+  /// 查不到时如实说明原因，不假装执行成功。
+  private fun launchAppByPackage(pkg: String): Map<String, Any?> {
+    val name = pkg.trim()
+    if (name.isEmpty()) return failed("invalid-arg", "缺少应用包名")
+    val intent = packageManager.getLaunchIntentForPackage(name)
+      ?: return failed(
+        "native-failed",
+        "找不到可启动的应用：$name（应用未安装，或被 Android 11+ 包可见性挡住）",
+      )
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+      startActivity(intent)
+      ok("已启动 $name")
+    } catch (e: Exception) {
+      failed("native-failed", "启动失败：${e.message}")
+    }
+  }
+
+  /// 用系统浏览器 / 对应应用打开网址。
+  private fun openUrlByIntent(url: String): Map<String, Any?> {
+    val target = url.trim()
+    if (target.isEmpty()) return failed("invalid-arg", "缺少网址")
+    // 只接受 http(s)：防止把 file:// 或自定义 scheme 变成任意组件拉起。
+    val lower = target.lowercase()
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+      return failed("invalid-arg", "只支持 http / https 网址")
+    }
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+      startActivity(intent)
+      ok("已打开网址")
+    } catch (e: Exception) {
+      failed("native-failed", "打开失败：${e.message}")
     }
   }
 

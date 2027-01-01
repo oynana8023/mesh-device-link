@@ -3396,3 +3396,32 @@ copyWith），`close_to_tray_test.dart` 新 4 条（改设置 true/false 都下�
 
 **验证**：`local_notification_test.dart` 加 2 条（10 个应用连推只弹 6 条但全部入库；
 窗口过期后放开且正文以「另有 1 条通知」开头）→ 该文件 10 条、ds_app 537 条。
+
+### 124. 快捷动作是空壳：协议 / 调度 / 界面都有，两端侧车一行没有
+
+**问题**：`QuickAction` 模型（shortcut / launchApp / openUrl / runCommand）、
+`QuickActionPanel`、`CommandDispatcher` 的入参校验全都在，但 `runQuickAction` 在
+Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好动作点下去必然
+`unsupported`。更隐蔽的一层：界面只发 `{actionId, target}`，**没发 `kind`**，侧车
+即使有分支也无从判断该走哪条路。
+
+- **下发参数补全**（`overview_page.dart` / `touchpad_screen.dart`）：改发
+  `{actionId, target, kind, shortcut}`，侧车才能按类型分派。
+- **Windows（`mesh_platform_handler.cpp`）**：`runQuickAction` 按 kind 分派——
+  `shortcut` 复用 `SendShortcut`（同一条 SendInput 注入，不另写一套）；
+  `launchApp` / `openUrl` 走新 helper `OpenByShell`（`ShellExecuteW`，与
+  `LaunchInstaller` 的区别是**不要求目标存在于文件系统**，网址 / URI 也能开）；
+  `runCommand` **如实回 `unsupported`**——命令白名单没做，绝不把任意字符串丢给
+  `CreateProcess`。
+- **Android（`MainActivity.kt`）**：`launchApp` 走 `getLaunchIntentForPackage`，
+  `openUrl` 走 `ACTION_VIEW` 且**只收 http(s)**（挡住 `file://` 与自定义 scheme 被
+  当任意组件拉起）；`shortcut` / `runCommand` 回 `unsupported`（无免无障碍注入通道）。
+  manifest 补 `<queries>` 声明 MAIN/LAUNCHER 与 https VIEW——没有它 Android 11+ 的
+  包可见性会让 `getLaunchIntentForPackage` 永远回 null。
+- **目录登记**：`runQuickAction` 进 desktop / mobile 落地目录（不在高危集合，
+  但单条命令本身受 `controlProcess` / `controlInput` 权限约束）。
+
+**验证**：`platform_capability_test` 两处期望集合补 `runQuickAction`；
+`docs/19` §5 加 `runQuickAction` 行（两端能力如实分列）；新
+`quick_action_dispatch_source_test.dart` 1 条源码契约（每个下发点必须带
+`kind` 与 `shortcut`）→ ds_app 538、ds_protocol 173。

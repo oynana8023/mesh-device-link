@@ -2187,6 +2187,26 @@ bool LaunchInstaller(const std::wstring& path) {
   return reinterpret_cast<intptr_t>(launched) > 32;
 }
 
+/// 用系统默认关联打开任意目标（网址 / 文档 / exe / 文件夹），供快捷动作复用。
+///
+/// 与 LaunchInstaller 的区别：不要求目标必须是存在的文件——网址、`ms-settings:`
+/// 这类 URI 在文件系统里根本不存在，交给 ShellExecute 自己判断更准。
+bool OpenByShell(const std::wstring& target, std::string& error) {
+  if (target.empty()) {
+    error = "目标为空";
+    return false;
+  }
+  const HINSTANCE launched = ShellExecuteW(nullptr, L"open", target.c_str(),
+                                           nullptr, nullptr, SW_SHOWNORMAL);
+  const intptr_t result = reinterpret_cast<intptr_t>(launched);
+  if (result <= 32) {
+    // ShellExecute 的错误码是 0/2/3/5/... 这类 SE_ERR_*，直接带给对端便于排查。
+    error = "打开失败：" + std::to_string(result);
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 namespace {
@@ -3881,6 +3901,93 @@ void MeshPlatformHandler::HandleMethodCall(
           {"success", ok},
           {"errorCode", ok ? "" : "invalid-arg"},
           {"message", ok ? "快捷键已发送" : shortcutMessage}});
+      return;
+    }
+
+    // 快捷动作：用户在面板上自定义的一键操作，按 kind 分派。
+    // 之前只有协议与 UI，两端侧车都没实现——点了必然 unsupported。
+    if (command == "runQuickAction") {
+      const std::string kind = stringArg("kind");
+      const std::string target = stringArg("target");
+      if (kind.empty() && target.empty()) {
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "invalid-arg"},
+            {"message", "快捷动作缺少类型与目标"},
+        });
+        return;
+      }
+
+      if (kind == "shortcut") {
+        // 组合键复用 sendShortcut 同一条注入路径，避免两套按键实现漂移。
+        std::string key;
+        bool ctrl = false, alt = false, shift = false, meta = false;
+        const flutter::EncodableMap* chord = nullptr;
+        if (args_map != nullptr) {
+          auto cit = args_map->find(flutter::EncodableValue("shortcut"));
+          if (cit != args_map->end()) {
+            chord = std::get_if<flutter::EncodableMap>(&cit->second);
+          }
+        }
+        if (chord != nullptr) {
+          auto chordStr = [&](const char* k) -> std::string {
+            auto i = chord->find(flutter::EncodableValue(k));
+            if (i != chord->end()) {
+              if (const auto* v = std::get_if<std::string>(&i->second)) {
+                return *v;
+              }
+            }
+            return "";
+          };
+          auto chordBool = [&](const char* k) -> bool {
+            auto i = chord->find(flutter::EncodableValue(k));
+            if (i != chord->end()) {
+              if (const auto* v = std::get_if<bool>(&i->second)) return *v;
+            }
+            return false;
+          };
+          key = chordStr("key");
+          ctrl = chordBool("ctrl");
+          alt = chordBool("alt");
+          shift = chordBool("shift");
+          meta = chordBool("meta");
+        }
+        std::string message;
+        const bool ok = SendShortcut(ctrl, alt, shift, meta, key, message);
+        result->Success(flutter::EncodableMap{
+            {"success", ok},
+            {"errorCode", ok ? "" : "invalid-arg"},
+            {"message", ok ? "快捷动作已执行" : message},
+        });
+        return;
+      }
+
+      if (kind == "launchApp" || kind == "openUrl") {
+        std::string error;
+        const bool ok = OpenByShell(Utf8ToWide(target), error);
+        result->Success(flutter::EncodableMap{
+            {"success", ok},
+            {"errorCode", ok ? "" : "native-failed"},
+            {"message", ok ? "已交给系统打开" : error},
+        });
+        return;
+      }
+
+      if (kind == "runCommand") {
+        // 如实拒绝：命令白名单没有落地，绝不把任意字符串丢给 CreateProcess。
+        result->Success(flutter::EncodableMap{
+            {"success", false},
+            {"errorCode", "unsupported"},
+            {"message", "未启用命令白名单，runCommand 暂不支持"},
+        });
+        return;
+      }
+
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "invalid-arg"},
+          {"message", "未知的快捷动作类型：" + kind},
+      });
       return;
     }
 

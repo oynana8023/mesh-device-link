@@ -366,8 +366,14 @@ class _QuickPanel extends StatelessWidget {
               context, DeviceCommand.sendShortcut, {'chord': chord.toJson()})
           : null,
       onQuickAction: canRun(DeviceCommand.runQuickAction)
-          ? (action) => _send(context, DeviceCommand.runQuickAction,
-              {'actionId': action.id, 'target': action.target})
+          ? (action) => _send(context, DeviceCommand.runQuickAction, {
+                'actionId': action.id,
+                'target': action.target,
+                // 侧车要靠 kind 决定走哪条路（组合键 / 启动应用 / 打开网址），
+                // 只发 target 的话原生无从判断。
+                'kind': action.kind.name,
+                'shortcut': action.shortcut?.toJson(),
+              })
           : null,
     );
   }

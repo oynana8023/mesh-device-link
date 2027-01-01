@@ -27,6 +27,9 @@ const Set<DeviceCommand> mobileImplementedCommands = {
   DeviceCommand.pointerTap,
   DeviceCommand.pointerDrag,
   DeviceCommand.pointerScroll,
+  // 快捷动作：手机端能落地的是「启动应用」（getLaunchIntentForPackage）与
+  // 「打开网址」（ACTION_VIEW）；组合键 / 命令没有免无障碍的注入通道，原生回 unsupported。
+  DeviceCommand.runQuickAction,
 };
 
 /// Windows（desktop）已落地命令。
@@ -53,6 +56,9 @@ const Set<DeviceCommand> desktopImplementedCommands = {
   DeviceCommand.pointerDrag,
   DeviceCommand.sendShortcut,
   DeviceCommand.keyText,
+  // 快捷动作：组合键复用快捷键注入，启动应用 / 打开网址走 ShellExecute；
+  // runCommand 白名单未落地，原生如实回 unsupported（不假成功）。
+  DeviceCommand.runQuickAction,
   DeviceCommand.peripheralStart,
   DeviceCommand.peripheralStop,
   DeviceCommand.videoQualitySet,
