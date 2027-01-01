@@ -18,6 +18,7 @@ import 'device_state/device_state_store.dart';
 import 'inbox/inbox_log.dart';
 import 'file_transfer/file_transfer_store.dart';
 import 'file_transfer/inbound_file_sink.dart';
+import 'file_transfer/saf_incoming_dir.dart';
 import 'file_transfer/prefix_crc.dart';
 import 'file_transfer/transfer_failure.dart';
 import 'file_transfer/transfer_history.dart';
@@ -62,6 +63,7 @@ class MeshRepository extends ChangeNotifier {
     RelayClient? relay,
     LanDiscovery? lan,
     MethodChannel? platformBridge,
+    SafIncomingDirectory? safIncomingDir,
     AppSettings? settings,
     SettingsStore? settingsStore,
     DeviceCapability? capability,
@@ -81,6 +83,8 @@ class MeshRepository extends ChangeNotifier {
         _relay = relay,
         _lan = lan,
         _platformBridge = platformBridge,
+        _safIncomingDir =
+            safIncomingDir ?? SafIncomingDirectory(platformBridge),
         _localCapability = capability,
         _localDisplayName = localDisplayName,
         _localType = localType,
@@ -194,6 +198,11 @@ class MeshRepository extends ChangeNotifier {
   final RelayClient? _relay;
   final LanDiscovery? _lan;
   final MethodChannel? _platformBridge;
+
+  /// 接收目录（Android SAF）：收到的文件默认落内部收件箱，配了它再导出一份。
+  final SafIncomingDirectory _safIncomingDir;
+
+  SafIncomingDirectory get safIncomingDir => _safIncomingDir;
   final CommandExecutor? _localExecutor;
   final SettingsStore? _settingsStore;
 
@@ -2340,6 +2349,14 @@ class MeshRepository extends ChangeNotifier {
           _inboundFiles.remove(taskId);
           _fileClaims.remove(taskId);
           _inboundPeer.remove(taskId);
+          // 收件箱是「暂存」，用户真正想放的地方可能是相册 / 下载目录：
+          // 配了接收目录就顺手导出一份，路径记进任务备注（失败只留审计不报错）。
+          unawaited(_exportToSafInbox(
+            taskId: taskId,
+            path: sink.finalPath,
+            dirs: sink.safeDirs,
+            name: sink.safeName,
+          ));
           // 告诉发送端「真收齐了」：TCP 直发的任务靠这条回执才判完成。
           final channel = _channel;
           final received = total ?? sink.receivedBytes;
@@ -2370,6 +2387,86 @@ class MeshRepository extends ChangeNotifier {
       case ChunkOutcome.alreadyComplete:
         _inboundFiles.remove(taskId);
     }
+  }
+
+  /// 读当前接收目录（Android SAF）；平台不支持时返回 none。
+  Future<SafIncomingDirInfo> incomingDirInfo() => _safIncomingDir.info();
+
+  /// 拉起系统文件夹选择器选接收目录。
+  Future<SafIncomingDirInfo> pickIncomingDir() async {
+    final info = await _safIncomingDir.pick();
+    _notify();
+    return info;
+  }
+
+  /// 取消接收目录并释放持久化授权。
+  Future<SafIncomingDirInfo> clearIncomingDir() async {
+    final info = await _safIncomingDir.clear();
+    _notify();
+    return info;
+  }
+
+  /// 手动把一个已完成的下载任务导出到接收目录（返回展示路径，失败 null）。
+  Future<String?> exportTransferToIncomingDir(String taskId) async {
+    final task =
+        _fileStore.transfers.where((t) => t.taskId == taskId).firstOrNull;
+    if (task == null || task.remotePath.isEmpty) return null;
+    final path = task.remotePath;
+    final display = await _safIncomingDir.exportFile(
+      path: path,
+      relPath: _relativePathInInbox(path),
+    );
+    if (display != null) {
+      addAudit(
+        AuditEntry(
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          actorDeviceId: localDeviceId,
+          targetDeviceId: _inboundPeer[taskId] ?? '',
+          action: 'fileExportSaf',
+          result: AuditResult.success,
+          channel: 'local',
+          summary: display,
+        ),
+      );
+    }
+    return display;
+  }
+
+  /// 收完自动导出：失败不打断传输，只在审计里留一条带原因的记录。
+  Future<void> _exportToSafInbox({
+    required String taskId,
+    required String path,
+    required List<String> dirs,
+    required String name,
+  }) async {
+    final info = await _safIncomingDir.info();
+    if (!info.usable) return;
+    final relPath = dirs.isEmpty ? name : '${dirs.join('/')}/$name';
+    final display =
+        await _safIncomingDir.exportFile(path: path, relPath: relPath);
+    final ok = display != null;
+    addAudit(
+      AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: taskId,
+        action: 'fileExportSaf',
+        result: ok ? AuditResult.success : AuditResult.failed,
+        channel: 'local',
+        summary: ok ? display : '导出到接收目录失败（授权失效或目录被删）',
+      ),
+    );
+  }
+
+  /// 从收件箱内的绝对路径反推相对路径（喂给 SAF 建同样的层级）。
+  String _relativePathInInbox(String absolutePath) {
+    final root = transferInbox.path;
+    if (!absolutePath.startsWith(root))
+      return absolutePath.split(Platform.pathSeparator).last;
+    final rel = absolutePath.substring(root.length);
+    return rel
+        .replaceAll(Platform.pathSeparator, '/')
+        .replaceAll(RegExp(r'^/+'), '');
   }
 
   // ---------------------------------------------------------------------------

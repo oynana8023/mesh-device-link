@@ -250,6 +250,26 @@ class FilesPage extends StatelessWidget {
     );
   }
 
+  /// 把已收完的文件导到用户在系统选择器里挑的文件夹（安卓 SAF）。
+  Future<void> _exportToSafInbox(
+    BuildContext context,
+    MeshRepository repository,
+    String taskId,
+  ) async {
+    final strings = AppLocalizations.of(context).strings;
+    final display = await repository.exportTransferToIncomingDir(taskId);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          display == null
+              ? strings.transferExportSafFailed
+              : '${strings.transferExportSafDone}：$display',
+        ),
+      ),
+    );
+  }
+
   void _copyToLocal(BuildContext context, String? text) {
     if (text == null || text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
@@ -402,12 +422,19 @@ class FilesPage extends StatelessWidget {
                         ),
                       if (t.status == TransferStatus.done &&
                           t.direction == TransferDirection.download &&
-                          t.remotePath.isNotEmpty)
+                          t.remotePath.isNotEmpty) ...[
                         TextButton(
                           onPressed: () =>
                               _openLocalPath(context, t.remotePath),
                           child: Text(strings.transferOpen),
                         ),
+                        if (repository.safIncomingDir.available)
+                          TextButton(
+                            onPressed: () => _exportToSafInbox(
+                                context, repository, t.taskId),
+                            child: Text(strings.transferExportSaf),
+                          ),
+                      ],
                       if (t.status == TransferStatus.failed &&
                           t.direction == TransferDirection.upload &&
                           t.remotePath.isNotEmpty)

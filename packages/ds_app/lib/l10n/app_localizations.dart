@@ -261,6 +261,26 @@ class AppStringsDictionary {
       : '默认收件箱（系统临时目录下）';
   String get settingTransferInboxChoose => _isEn ? 'Choose folder' : '选择目录';
   String get settingTransferInboxReset => _isEn ? 'Reset' : '恢复默认';
+  String get transferExportSaf => _isEn ? 'Save to folder' : '存到文件夹';
+  String get transferExportSafDone =>
+      _isEn ? 'Saved to the chosen folder' : '已存到所选文件夹';
+  String get transferExportSafFailed => _isEn
+      ? 'Export failed — check the folder permission in Settings'
+      : '导出失败——请到设置里检查文件夹授权';
+  String get settingSafInbox =>
+      _isEn ? 'Android save location (system folder)' : '安卓保存位置（系统文件夹）';
+  String get settingSafInboxNone => _isEn
+      ? 'Not set — received files stay in the app inbox'
+      : '未设置——收到的文件只留在应用收件箱';
+  String get settingSafInboxWritable => _isEn
+      ? 'Received files are copied here automatically'
+      : '收到的文件会自动复制到这个文件夹';
+  String get settingSafInboxRevoked =>
+      _isEn ? 'Permission lost — choose the folder again' : '授权已失效，请重新选择';
+  String get settingSafInboxChoose => _isEn ? 'Choose folder' : '选择文件夹';
+  String get settingSafInboxClear => _isEn ? 'Revoke' : '取消授权';
+  String get settingSafInboxCancelled =>
+      _isEn ? 'Folder selection cancelled' : '已取消选择文件夹';
   String get settingTransferInboxUnsupported =>
       _isEn ? 'This platform cannot open a folder picker' : '当前平台打不开目录选择器';
   String get transferCancel => _isEn ? 'Cancel' : '取消';

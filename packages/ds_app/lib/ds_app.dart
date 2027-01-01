@@ -23,6 +23,7 @@ export 'settings_store.dart';
 export 'touchpad_screen.dart';
 export 'files/folder_send_plan.dart';
 export 'file_transfer/prefix_crc.dart';
+export 'file_transfer/saf_incoming_dir.dart';
 export 'file_transfer/transfer_history.dart';
 export 'file_transfer/transfer_failure.dart';
 export 'files/local_file_picker.dart';

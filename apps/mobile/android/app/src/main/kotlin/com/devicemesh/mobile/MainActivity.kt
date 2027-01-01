@@ -171,6 +171,9 @@ class MainActivity : FlutterActivity() {
   /// 等待屏幕录制授权结果的调用回执；结果经 [onActivityResult] 回包。
   private var pendingProjectionResult: MethodChannel.Result? = null
 
+  /// 等待「接收目录」选择结果的调用回执。
+  private var pendingIncomingDirResult: MethodChannel.Result? = null
+
   /// 等待授权期间暂存的采集规格；授权通过后按此规格建轨道。
   private var pendingSystemAudioSpec: AudioSpecConfig = AudioSpecConfig(44100, 1, 16)
 
@@ -200,6 +203,8 @@ class MainActivity : FlutterActivity() {
     private const val PROJECTION_REQUEST_CODE = 1002
     /// 屏幕画面采集（投屏 / 副屏）的授权请求码，与系统声采集分开。
     private const val PROJECTION_REQUEST_CODE_SCREEN = 1003
+    /// 接收目录（SAF 文件夹选择器）的请求码。
+    private const val INCOMING_DIR_REQUEST_CODE = 1004
 
     /// 投屏长边上限（像素）与 JPEG 质量、最小帧间隔（10fps）。
     private const val VIDEO_FRAME_MAX_LONG_SIDE = 960
@@ -411,6 +416,47 @@ class MainActivity : FlutterActivity() {
         // 入站 H.264 解码：Annex-B → JPEG。Dart 拿到 JPEG 后走 Image.memory，
         // 渲染层零改动；解不出来就回 null，由 Dart 侧按失败计数决定是否放弃。
         "decodeH264Frame" -> decodeH264Frame(call.arguments as? ByteArray, result)
+
+        // 接收目录（SAF）：让收到的文件直接落在用户挑的文件夹里，而不是应用私有目录。
+        "pickIncomingDir" -> {
+          pendingIncomingDirResult?.success(
+            mapOf("success" to false, "error" to "已有选择正在进行")
+          )
+          pendingIncomingDirResult = result
+          try {
+            startActivityForResult(IncomingDirSaf.pickerIntent(), INCOMING_DIR_REQUEST_CODE)
+          } catch (e: Exception) {
+            pendingIncomingDirResult = null
+            result.success(mapOf("success" to false, "error" to "打不开文件夹选择器：${e.message}"))
+          }
+        }
+
+        "incomingDirInfo" -> result.success(IncomingDirSaf.info(this))
+
+        "clearIncomingDir" -> {
+          IncomingDirSaf.clear(this)
+          result.success(IncomingDirSaf.info(this))
+        }
+
+        // 导出已收完的文件到接收目录；文件拷贝放子线程，别卡住主线程回执。
+        "exportToIncomingDir" -> {
+          val path = call.argument<String>("path")
+          val relPath = call.argument<String>("relPath") ?: ""
+          if (path.isNullOrEmpty()) {
+            result.success(mapOf("success" to false, "error" to "缺少源文件路径"))
+          } else {
+            Thread {
+              val reply = try {
+                val display = IncomingDirSaf.export(this, java.io.File(path), relPath)
+                mapOf("success" to true, "path" to display)
+              } catch (e: Exception) {
+                Log.w(LOG_TAG, "导出到接收目录失败", e)
+                mapOf("success" to false, "error" to (e.message ?: "导出失败"))
+              }
+              runOnUiThread { result.success(reply) }
+            }.start()
+          }
+        }
 
         // 原生 AAC 能力探测：能编能解才算可用（单边可用会让对端选到放不出来的编码）。
         "audioAacSupport" -> {
@@ -1648,6 +1694,22 @@ class MainActivity : FlutterActivity() {
         return
       }
       beginSystemAudioCapture(pending, resultCode, data)
+      return
+    }
+    if (requestCode == INCOMING_DIR_REQUEST_CODE) {
+      val pending = pendingIncomingDirResult
+      pendingIncomingDirResult = null
+      if (pending == null) return
+      val tree = data?.data
+      if (resultCode != RESULT_OK || tree == null) {
+        pending.success(mapOf("success" to false, "error" to "已取消选择接收目录"))
+        return
+      }
+      val persisted = IncomingDirSaf.save(this, tree)
+      pending.success(IncomingDirSaf.info(this) + mapOf(
+        "success" to true,
+        "persisted" to persisted,
+      ))
       return
     }
     if (requestCode == PROJECTION_REQUEST_CODE_SCREEN) {

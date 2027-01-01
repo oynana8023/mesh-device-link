@@ -61,6 +61,38 @@ String _fileNameOf(String name, String relativePath) {
   return segments.last;
 }
 
+/// 在目标目录里给 [name] 找一个不撞车的落盘名。
+///
+/// 为什么要这个：同名文件夹再发一次（`2024/a.jpg` 换个版本）时，若直接覆盖，
+/// 用户上一份就没了，而「覆盖 / 保留」这个选择他从来没做过。默认改成
+/// `a (1).jpg` 这种后缀，谁都不丢。
+///
+/// `existing` 由调用方给（已存在的文件名集合），比较口径与文件系统一致：
+/// Windows / Android 上的 FAT、NTFS 默认不区分大小写，所以传
+/// `caseInsensitive: true`；Linux / macOS 桌面版按大小写敏感处理。
+String resolveUniqueFileName(
+  String name,
+  Iterable<String> existing, {
+  bool caseInsensitive = false,
+}) {
+  String key(String value) => caseInsensitive ? value.toLowerCase() : value;
+  final used = existing.map(key).toSet();
+  if (!used.contains(key(name))) return name;
+
+  // 拆出主干与后缀：`a.tar.gz` 归到 `a.tar` + `.gz` 还是 `a` + `.tar.gz`？
+  // 按「最后一个点」切最直观，用户看到的编号也最短。
+  final dot = name.lastIndexOf('.');
+  final hasExt = dot > 0 && dot < name.length - 1;
+  final stem = hasExt ? name.substring(0, dot) : name;
+  final ext = hasExt ? name.substring(dot) : '';
+  for (var index = 1; index <= 999; index++) {
+    final candidate = '$stem ($index)$ext';
+    if (!used.contains(key(candidate))) return candidate;
+  }
+  // 极端情况（同一目录下上千个同名）用时间戳兜底，绝不返回会覆盖的名字。
+  return '${stem}_${DateTime.now().millisecondsSinceEpoch}$ext';
+}
+
 /// 入站文件的落盘代理：先写 `.part`，收齐后改名成正式文件。
 ///
 /// 为什么必须两段式：中途失败时，用户目录里不该出现一个「看起来完整、其实
@@ -92,6 +124,10 @@ class InboundFileSink {
 
   final int? expectedTotalSize;
 
+  /// 真正落盘的文件名：默认等于 [safeName]，同目录已有同名文件时换成
+  /// `name (1).ext`。[prepare] 里定一次，续传沿用同一个名字，不会改名换姓。
+  String _resolvedName = '';
+
   RandomAccessFile? _raf;
   FileChunkReceiver? _receiver;
   bool _closed = false;
@@ -105,12 +141,15 @@ class InboundFileSink {
           ...safeDirs,
         ].join(Platform.pathSeparator));
 
-  /// 正式文件路径。
-  String get finalPath =>
-      '${targetDirectory.path}${Platform.pathSeparator}$safeName';
+  /// 正式文件路径（落盘名在 [prepare] 之后才是最终值）。
+  String get finalPath => '${targetDirectory.path}${Platform.pathSeparator}'
+      '${_resolvedName.isEmpty ? safeName : _resolvedName}';
 
   /// 临时文件路径。
   String get partPath => '$finalPath.part';
+
+  /// 落盘名在同一目录下撞车时是否算同名（Windows / Android 默认不区分大小写）。
+  bool get caseInsensitiveNames => Platform.isWindows || Platform.isAndroid;
 
   /// 已落盘字节。
   int get receivedBytes => _receiver?.receivedBytes ?? 0;
@@ -124,6 +163,7 @@ class InboundFileSink {
   /// 才续传，否则按脏数据删掉重来。
   Future<int> prepare({int? totalSize}) async {
     await targetDirectory.create(recursive: true);
+    await _resolveName();
     final part = File(partPath);
     if (!await part.exists()) return 0;
     final length = await part.length();
@@ -133,6 +173,27 @@ class InboundFileSink {
       return 0;
     }
     return length;
+  }
+
+  /// 定下最终落盘名：同名 `.part` 存在时沿用（续传），否则避开已有文件。
+  Future<void> _resolveName() async {
+    final existing = <String>[];
+    await for (final entity in targetDirectory.list(followLinks: false)) {
+      existing.add(entity.uri.pathSegments.last);
+    }
+    // 已存在的 `.part` 说明上次就是这个名字，续传必须接着写它，
+    // 否则会把半截文件当成「另一个文件」重开一份。
+    final samePart = existing
+        .where((name) => name.toLowerCase() == '$safeName.part'.toLowerCase());
+    if (samePart.isNotEmpty) {
+      _resolvedName = safeName;
+      return;
+    }
+    _resolvedName = resolveUniqueFileName(
+      safeName,
+      existing.where((name) => !name.endsWith('.part')),
+      caseInsensitive: caseInsensitiveNames,
+    );
   }
 
   /// 喂入一帧，返回装配结果；`accepted` 时数据已落盘。
@@ -181,6 +242,20 @@ class InboundFileSink {
     _raf = null;
     final part = File(partPath);
     if (await part.exists()) {
+      // 双保险：并发两个同名任务时 prepare 可能都拿到同一个名字，
+      // 这里再确认一次，绝不用 rename 覆盖别人的文件。
+      final target = File(finalPath);
+      if (await target.exists()) {
+        final existing = <String>[];
+        await for (final entity in targetDirectory.list(followLinks: false)) {
+          existing.add(entity.uri.pathSegments.last);
+        }
+        _resolvedName = resolveUniqueFileName(
+          safeName,
+          existing,
+          caseInsensitive: caseInsensitiveNames,
+        );
+      }
       await part.rename(finalPath);
     }
     _closed = true;

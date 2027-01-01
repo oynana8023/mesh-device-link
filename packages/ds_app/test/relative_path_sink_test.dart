@@ -136,6 +136,74 @@ void main() {
     });
   });
 
+  group('同名文件不互相覆盖', () {
+    test('resolveUniqueFileName 撞名时加序号，保留后缀', () {
+      expect(resolveUniqueFileName('a.jpg', const []), 'a.jpg');
+      expect(resolveUniqueFileName('a.jpg', const ['a.jpg']), 'a (1).jpg');
+      expect(
+        resolveUniqueFileName('a.jpg', const ['a.jpg', 'a (1).jpg']),
+        'a (2).jpg',
+      );
+      expect(
+        resolveUniqueFileName('无后缀', const ['无后缀']),
+        '无后缀 (1)',
+      );
+      // 多段后缀按最后一个点切：`a.tar.gz` → `a.tar (1).gz`
+      expect(
+        resolveUniqueFileName('a.tar.gz', const ['a.tar.gz']),
+        'a.tar (1).gz',
+      );
+    });
+
+    test('大小写不敏感口径：A.JPG 与 a.jpg 视为同一个文件', () {
+      expect(
+        resolveUniqueFileName('a.jpg', const ['A.JPG'], caseInsensitive: true),
+        'a (1).jpg',
+      );
+      expect(
+        resolveUniqueFileName('a.jpg', const ['A.JPG'], caseInsensitive: false),
+        'a.jpg',
+      );
+    });
+
+    test('落盘时同目录已有同名文件，就写成 name (1).ext', () async {
+      final root = Directory('${tempRoot.path}/inbox_dup')
+        ..createSync(recursive: true);
+      File('${root.path}${Platform.pathSeparator}报告.pdf')
+          .writeAsStringSync('old');
+
+      final sink = InboundFileSink(
+        taskId: 'dup1',
+        name: '报告.pdf',
+        directory: root,
+        expectedTotalSize: 3,
+      );
+      await sink.prepare();
+      expect(
+        sink.finalPath.endsWith('报告 (1).pdf'),
+        isTrue,
+        reason: '同目录已有同名文件时不能覆盖',
+      );
+    });
+
+    test('有同名 .part 时沿用原名续传，不另起一份', () async {
+      final root = Directory('${tempRoot.path}/inbox_resume')
+        ..createSync(recursive: true);
+      File('${root.path}${Platform.pathSeparator}大文件.zip.part')
+          .writeAsBytesSync(List<int>.filled(5, 1));
+
+      final sink = InboundFileSink(
+        taskId: 'resume1',
+        name: '大文件.zip',
+        directory: root,
+        expectedTotalSize: 20,
+      );
+      final offset = await sink.prepare();
+      expect(offset, 5);
+      expect(sink.finalPath.endsWith('大文件.zip'), isTrue);
+    });
+  });
+
   test('文件夹发送：仓库把 relPath 带进 probe 与分片，接收端保留层级', () async {
     final channel = _StubControlChannel();
     final repo = _repo(channel);

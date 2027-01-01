@@ -4,6 +4,7 @@ import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 import 'package:ds_protocol/ds_protocol.dart';
 
 import '../diagnostics/diagnostic_collector.dart';
+import '../file_transfer/saf_incoming_dir.dart';
 import '../files/local_folder_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
@@ -189,6 +190,8 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+        if (repository.safIncomingDir.available)
+          _SafInboxCard(repository: repository),
         SectionHeader(title: strings.sectionMaintain),
         GlassPanel(
           padding: const EdgeInsets.all(16),
@@ -345,6 +348,116 @@ class SettingsPage extends StatelessWidget {
         content: Text(savedPath != null
             ? strings.diagExportSaved
             : strings.diagExportSaveFallback),
+      ),
+    );
+  }
+}
+
+/// 安卓接收目录（SAF）：系统分区存储下唯一能「存到相册 / 下载目录」的正路。
+/// 只在平台真的提供这几个方法时渲染，避免出现点了没反应的开关。
+class _SafInboxCard extends StatefulWidget {
+  const _SafInboxCard({required this.repository});
+
+  final MeshRepository repository;
+
+  @override
+  State<_SafInboxCard> createState() => _SafInboxCardState();
+}
+
+class _SafInboxCardState extends State<_SafInboxCard> {
+  SafIncomingDirInfo? _info;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final info = await widget.repository.incomingDirInfo();
+    if (!mounted) return;
+    setState(() => _info = info);
+  }
+
+  Future<void> _pick() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final info = await widget.repository.pickIncomingDir();
+    if (!mounted) return;
+    setState(() {
+      _info = info;
+      _busy = false;
+    });
+    if (info.cancelled && info.error.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+            content: Text(
+                AppLocalizations.of(context).strings.settingSafInboxCancelled)),
+      );
+    }
+  }
+
+  Future<void> _clear() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final info = await widget.repository.clearIncomingDir();
+    if (!mounted) return;
+    setState(() {
+      _info = info;
+      _busy = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
+    final info = _info;
+    final configured = info?.configured ?? false;
+    final writable = info?.writable ?? false;
+    final label = !configured
+        ? strings.settingSafInboxNone
+        : writable
+            ? (info?.name.isNotEmpty == true
+                ? info!.name
+                : strings.settingSafInboxWritable)
+            : strings.settingSafInboxRevoked;
+    return GlassPanel(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            strings.settingSafInbox,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            configured && writable ? strings.settingSafInboxWritable : label,
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: DSTheme.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _pick,
+                icon: const Icon(Icons.folder_shared, size: 18),
+                label: Text(strings.settingSafInboxChoose),
+              ),
+              if (configured)
+                TextButton(
+                  onPressed: _busy ? null : _clear,
+                  child: Text(strings.settingSafInboxClear),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
