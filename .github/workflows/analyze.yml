@@ -40,7 +40,7 @@ jobs:
 
       # 音频格式转换（位深 / 声道 / 重采样）是桌面侧车最容易出错又最难在
       # Windows 之外验证的一段，这里用 g++ 直接编译可移植头文件跑算法测试。
-      - name: 原生算法测试（C++：音频格式转换 / 回放环形缓冲 / 视频帧口径 / H.264 像素转换 / Annex-B 解析）
+      - name: 原生算法测试（C++：音频格式转换 / 回放环形缓冲 / 视频帧口径 / H.264 像素转换 / Annex-B 解析 / ADTS 头）
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -o /tmp/audio_format_convert_test             tools/native/audio_format_convert_test.cpp
           /tmp/audio_format_convert_test
@@ -55,3 +55,7 @@ jobs:
           # Annex-B 拆包 / SPS-PPS 抽取：Windows 解码器建不建得起来全看这段。
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/h264_annexb_test             tools/native/h264_annexb_test.cpp
           /tmp/h264_annexb_test
+          # ADTS 头拼装 / 解析：Windows 编码器与手机解码器全靠这段对齐参数，
+          # 头算错就是「有声音但是杂音」或者根本没声，云端必须逐字节验。
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/audio_adts_test             tools/native/audio_adts_test.cpp
+          /tmp/audio_adts_test

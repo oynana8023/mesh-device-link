@@ -3031,3 +3031,33 @@ ds_app 416 条、其余包与双端、relay 42 条不变，七处 analyze 0 issu
 
 **仍欠**：编码行目前只写编码名，没写「硬编 / 软编」与实测码率；等真机跑出数据再补，
 免得先摆一个总是空着的字段。
+
+### 109. AAC-LC 音频压缩：双端都落到原生编解码器
+
+IMA-ADPCM 4:1 之后音频还有一截没走完：350kbps 在蜂窝 / 弱 Wi-Fi 上依旧偏重，
+而 Opus 两端都没有现成原生编码器（Windows 要装 Media Foundation 之外的组件）。
+这一轮选 AAC-LC——Windows 自带 `CLSID_CMSAACEncoderMFT` / `CLSID_CMSAACDecMFT`，
+Android 自带 MediaCodec `audio/mp4a-latm`，零第三方依赖。
+
+- **线上只跑一种形态：ADTS**。Windows 编码器把 `MF_MT_AAC_PAYLOAD_TYPE` 设成 1
+  让 MFT 自己加头；Android 编码器只吐裸帧 + ASC，头由 `Adts`（Kotlin）与
+  `audio_adts.h`（C++）各自拼装，两端口径逐字节对齐。
+- **解码器由收到的那一帧建起来**：比较 ADTS 头里的 profile / 采样率索引 / 声道，
+  参数一变就重建，避免换设备后一直吃第一段会话的采样率。
+- **MF 的两态坑**：`provides_samples` 为真时 MFT 给样本（要 Release），为假时我们
+  供缓冲（不能 Attach，否则 double free）；写成一份 `Drain()` 两处共用。
+- **Dart 侧只负责调度**：上行按帧调 `audioAacEncode` 拿 ADTS 再发，下行先
+  `audioAacDecode` 换回 PCM 再走原来的回放方法；两方向都有**串行链**，否则并发
+  会把帧序打乱，听感就是「忽前忽后」。空结果表示「还没凑满一帧」，不算失败。
+- **能力声明守门**：`audioAacSupport` 要「能编且能解」才回 true，Dart 才把
+  `aac` 放进 `supportedAudioEncodings`；半边能力会让对端选到本机放不出来的编码，
+  用户听到的就是静音。
+- **收尾复位**：`_detachStreamChannel` 里调 `audioAacEncodeReset` /
+  `audioAacDecodeReset`，把编码器里攒的半帧和上一段的采样率清掉。
+- 诊断探针新增 `audio.aac.encode` / `audio.aac.decode`（MFT 建不建得起来、失败原因）。
+
+**验证**：`audio_adts_test`（g++，ADTS 头逐字节 + 解析回环）挂进 `analyze.yml`；
+ds_app 新增 13 条（`audio_aac_pipeline_test.dart`：探测解析、能编能解守门、协商选档、
+上行编码参数与空结果、失败只留一条审计、ADPCM 不受影响、会话停止复位）→ ds_app 429。
+
+**仍欠**：真机听感验收（Windows 出声 / 手机出声、延迟与断续）；Opus 仍未做（缺原生编码器）。

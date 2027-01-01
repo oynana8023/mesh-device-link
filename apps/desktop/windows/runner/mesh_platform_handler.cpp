@@ -1631,6 +1631,20 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
         flutter::EncodableValue(decode_ok ? std::string("可用")
                                           : std::string("不可用")),
         decode_detail));
+    std::string aac_encode_detail;
+    const bool aac_encode_ok = mesh_audio::AacEncoderAvailable(&aac_encode_detail);
+    probes.push_back(ProbeEntry("audio.aac.encode", "Media Foundation",
+        "CLSID_CMSAACEncoderMFT", aac_encode_ok ? "ok" : "error",
+        flutter::EncodableValue(aac_encode_ok ? std::string("可用")
+                                              : std::string("不可用")),
+        aac_encode_detail));
+    std::string aac_decode_detail;
+    const bool aac_decode_ok = mesh_audio::AacDecoderAvailable(&aac_decode_detail);
+    probes.push_back(ProbeEntry("audio.aac.decode", "Media Foundation",
+        "CLSID_CMSAACDecMFT", aac_decode_ok ? "ok" : "error",
+        flutter::EncodableValue(aac_decode_ok ? std::string("可用")
+                                              : std::string("不可用")),
+        aac_decode_detail));
     std::string camera_detail;
     const bool camera_ok = mesh_camera::CameraCaptureH264Active(&camera_detail);
     probes.push_back(ProbeEntry("video.h264.camera", "mesh_camera",
@@ -2974,6 +2988,164 @@ void MeshPlatformHandler::HandleMethodCall(
     map[flutter::EncodableValue("captureH264Status")] =
         flutter::EncodableValue(mesh_capture::DesktopCaptureH264Status());
     result->Success(map);
+    return;
+  }
+  if (method == "audioAacSupport") {
+    // 只有编码器与解码器都真的建得起来，才让 Dart 声明 aac——半条链路声明了
+    // 只会变成「对端发过来的声音听不到」。
+    std::string encode_detail;
+    const bool encode = mesh_audio::AacEncoderAvailable(&encode_detail);
+    std::string decode_detail;
+    const bool decode = mesh_audio::AacDecoderAvailable(&decode_detail);
+    std::string detail = encode_detail;
+    if (!decode_detail.empty()) {
+      if (!detail.empty()) detail += "；";
+      detail += decode_detail;
+    }
+    {
+      std::lock_guard<std::mutex> lock(aac_mutex_);
+      if (!aac_encode_error_.empty()) {
+        if (!detail.empty()) detail += "；";
+        detail += "最近编码失败：" + aac_encode_error_;
+      }
+      if (!aac_decode_error_.empty()) {
+        if (!detail.empty()) detail += "；";
+        detail += "最近解码失败：" + aac_decode_error_;
+      }
+    }
+    flutter::EncodableMap map;
+    map[flutter::EncodableValue("encodeAac")] = flutter::EncodableValue(encode);
+    map[flutter::EncodableValue("decodeAac")] = flutter::EncodableValue(decode);
+    map[flutter::EncodableValue("detail")] = flutter::EncodableValue(detail);
+    result->Success(map);
+    return;
+  }
+  if (method == "audioAacEncode") {
+    // 入参：{"payload": PCM16 字节, "sampleRate": 48000, "channels": 2, "bitrate": 128000}
+    const flutter::EncodableMap* args = nullptr;
+    if (const auto* raw = call.arguments()) {
+      args = std::get_if<flutter::EncodableMap>(raw);
+    }
+    const std::vector<uint8_t>* pcm = nullptr;
+    int sample_rate = 48000;
+    int channels = 2;
+    int bitrate = 0;
+    if (args != nullptr) {
+      if (auto it = args->find(flutter::EncodableValue("payload"));
+          it != args->end()) {
+        pcm = std::get_if<std::vector<uint8_t>>(&it->second);
+      }
+      auto read_int = [&](const char* key, int* out) {
+        auto it = args->find(flutter::EncodableValue(key));
+        if (it == args->end()) return;
+        if (const auto* i32 = std::get_if<int32_t>(&it->second)) {
+          *out = *i32;
+        } else if (const auto* i64 = std::get_if<int64_t>(&it->second)) {
+          *out = static_cast<int>(*i64);
+        }
+      };
+      read_int("sampleRate", &sample_rate);
+      read_int("channels", &channels);
+      read_int("bitrate", &bitrate);
+    }
+    if (pcm == nullptr || pcm->empty()) {
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+
+    std::lock_guard<std::mutex> lock(aac_mutex_);
+    if (aac_encoder_ == nullptr || aac_encoder_rate_ != sample_rate ||
+        aac_encoder_channels_ != channels) {
+      auto encoder = std::make_unique<mesh_audio::AacEncoder>();
+      std::string error;
+      if (!encoder->Start(sample_rate, channels, bitrate, &error)) {
+        aac_encode_error_ = error;
+        result->Success(flutter::EncodableValue());
+        return;
+      }
+      aac_encoder_ = std::move(encoder);
+      aac_encoder_rate_ = sample_rate;
+      aac_encoder_channels_ = channels;
+      aac_encode_error_.clear();
+    }
+    std::vector<uint8_t> adts;
+    std::string error;
+    if (!aac_encoder_->Encode(pcm->data(), pcm->size(), &adts, &error)) {
+      aac_encode_error_ = error;
+      // 编码器坏了就丢掉，下一次调用重新建；这一帧如实回空，不装作发过了。
+      aac_encoder_.reset();
+      aac_encoder_rate_ = 0;
+      aac_encoder_channels_ = 0;
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    if (adts.empty()) {
+      // 还没凑满一帧：正常情况，回空让上层继续攒。
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    aac_encode_error_.clear();
+    result->Success(flutter::EncodableValue(adts));
+    return;
+  }
+  if (method == "audioAacEncodeReset") {
+    std::lock_guard<std::mutex> lock(aac_mutex_);
+    aac_encoder_.reset();
+    aac_encoder_rate_ = 0;
+    aac_encoder_channels_ = 0;
+    result->Success(flutter::EncodableValue());
+    return;
+  }
+  if (method == "audioAacDecode") {
+    const flutter::EncodableMap* args = nullptr;
+    if (const auto* raw = call.arguments()) {
+      args = std::get_if<flutter::EncodableMap>(raw);
+    }
+    const std::vector<uint8_t>* adts = nullptr;
+    if (args != nullptr) {
+      if (auto it = args->find(flutter::EncodableValue("payload"));
+          it != args->end()) {
+        adts = std::get_if<std::vector<uint8_t>>(&it->second);
+      }
+    }
+    if (adts == nullptr || adts->empty()) {
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+
+    std::lock_guard<std::mutex> lock(aac_mutex_);
+    if (aac_decoder_ == nullptr) {
+      aac_decoder_ = std::make_unique<mesh_audio::AacDecoder>();
+    }
+    int sample_rate = 0;
+    int channels = 0;
+    std::vector<uint8_t> pcm;
+    std::string error;
+    if (!aac_decoder_->Decode(adts->data(), adts->size(), &sample_rate, &channels,
+                              &pcm, &error)) {
+      aac_decode_error_ = error;
+      aac_decoder_->Reset();
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    aac_decode_error_.clear();
+    if (pcm.empty()) {
+      // 解码器刚建起来还在攒数据：回空，上层这帧不出声但不报错。
+      result->Success(flutter::EncodableValue());
+      return;
+    }
+    flutter::EncodableMap map;
+    map[flutter::EncodableValue("pcm")] = flutter::EncodableValue(pcm);
+    map[flutter::EncodableValue("sampleRate")] =
+        flutter::EncodableValue(sample_rate);
+    map[flutter::EncodableValue("channels")] = flutter::EncodableValue(channels);
+    result->Success(map);
+    return;
+  }
+  if (method == "audioAacDecodeReset") {
+    std::lock_guard<std::mutex> lock(aac_mutex_);
+    if (aac_decoder_ != nullptr) aac_decoder_->Reset();
+    result->Success(flutter::EncodableValue());
     return;
   }
   if (method == "requestKeyFrame") {

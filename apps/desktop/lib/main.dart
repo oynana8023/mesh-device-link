@@ -45,16 +45,17 @@ Future<void> main() async {
   // 可执行命令仅按 Windows 侧车真实落地情况声明；未落地命令不进入对端可用入口。
   // 原生视频编解码探测：只有侧车真的建得起编码器 / 解码器才声明 h264，
   // 不让「点了没反应」的假开关出现在对端入口里。
-  final videoNative = await probeVideoCodecSupport(
-    const MethodChannel('com.devicemesh/control'),
-  );
+  const platformChannel = MethodChannel('com.devicemesh/control');
+  final videoNative = await probeVideoCodecSupport(platformChannel);
+  // 原生音频编解码探测：AAC 只在侧车真能编也能解时才声明。
+  final audioNative = await probeAudioCodecSupport(platformChannel);
   final capability = DeviceCapability(
     supportedMetrics: localCollector.supportedKeys(),
     supportedCommands: desktopImplementedCommands.toList(),
     features: const [],
     // 音频：PCM16 裸帧 + IMA-ADPCM（Dart 侧纯算术 4:1，双端同构、无需平台编码器）；
     // Opus/AAC 要原生编码器，未就绪不声明。视频仍只有裸帧兜底编码。
-    supportedAudioEncodings: baselineAudioEncodings.toList(),
+    supportedAudioEncodings: audioNative.encodableAudioEncodings.toList(),
     // 编码（推流方向）：基线 JPEG 兜底 + 探测到原生编码器时追加 H.264。
     supportedVideoEncodings: videoNative.encodableVideoEncodings.toList(),
     // 解码（收流方向）：基线 JPEG + 探测到原生解码器时追加 H.264。

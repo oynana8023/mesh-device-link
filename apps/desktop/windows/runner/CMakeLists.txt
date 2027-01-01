@@ -14,6 +14,8 @@ add_executable(${BINARY_NAME} WIN32
   "gpu_telemetry.cpp"
   "h264_encoder.cpp"
   "h264_decoder.cpp"
+  "aac_encoder.cpp"
+  "aac_decoder.cpp"
   "mesh_platform_handler.cpp"
   "utils.cpp"
   "win32_window.cpp"

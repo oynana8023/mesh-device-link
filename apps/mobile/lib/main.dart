@@ -45,16 +45,17 @@ Future<void> main() async {
   // 仅声明原生侧已真实落地的命令，未落地命令不进入对端可用入口。
   // 原生视频编解码探测：只有侧车真的建得起编码器 / 解码器才声明 h264，
   // 不让「点了没反应」的假开关出现在对端入口里。
-  final videoNative = await probeVideoCodecSupport(
-    const MethodChannel('com.devicemesh/control'),
-  );
+  const platformChannel = MethodChannel('com.devicemesh/control');
+  final videoNative = await probeVideoCodecSupport(platformChannel);
+  // 原生 AAC 能力探测：能编能解才声明，否则对端可能选到本机放不出来的编码。
+  final audioNative = await probeAudioCodecSupport(platformChannel);
   final capability = DeviceCapability(
     supportedMetrics: localCollector.supportedKeys(),
     supportedCommands: mobileImplementedCommands.toList(),
     features: const ['telemetry', 'bluetooth'],
     // 音频：PCM16 裸帧 + IMA-ADPCM（Dart 侧纯算术 4:1，双端同构、无需平台编码器）；
     // Opus/AAC 要原生编码器，未就绪不声明。视频仍只有裸帧兜底编码。
-    supportedAudioEncodings: baselineAudioEncodings.toList(),
+    supportedAudioEncodings: audioNative.encodableAudioEncodings.toList(),
     // 编码（推流方向）：基线 JPEG 兜底 + 探测到原生编码器时追加 H.264。
     supportedVideoEncodings: videoNative.encodableVideoEncodings.toList(),
     // 解码（收流方向）：基线 JPEG + 探测到原生解码器时追加 H.264。
@@ -92,7 +93,7 @@ Future<void> main() async {
     localType: DeviceType.android,
     settings: settings,
     settingsStore: settingsStore,
-    platformBridge: const MethodChannel('com.devicemesh/control'),
+    platformBridge: platformChannel,
     // 传输历史落盘：重启后还能看见上次传过什么，不需要重新传一遍才记得。
     transferHistory: TransferHistoryStore(),
   );

@@ -3855,12 +3855,34 @@ class MeshRepository extends ChangeNotifier {
     _lastVideoTuneAt.remove(key);
     _h264DecodeFailures.remove(key);
     _h264KeyFrameRequests.remove(key);
+    // 声道收尾要连带复位原生编解码器：AAC 编码器里攒着半帧、解码器里挂着
+    // 上一次的采样率，留着会让下一段会话头几帧出杂音或干脆不出声。
+    _resetAacCodecs(key);
     final channel = _streamChannels.remove(key);
     if (sub != null) await sub.cancel();
     if (channel != null) {
       _pendingServerChannels.remove(channel);
       await channel.close();
     }
+  }
+
+  /// 复位原生 AAC 编解码器并清掉这一路的重试记录。
+  ///
+  /// 原生侧是单实例（Windows Media Foundation / Android MediaCodec 各一份），
+  /// 所以这里按「全局复位」处理；同时把串行链与失败去重标记一并清掉，
+  /// 否则下一次会话的首个失败会被上一段的标记吃掉。
+  void _resetAacCodecs(String key) {
+    _aacSendChains.remove(key);
+    _aacEncodeFailureReported.remove(key);
+    _aacDecodeFailureReported.remove(key);
+    final bridge = _platformBridge;
+    if (bridge == null) return;
+    unawaited(
+      bridge.invokeMethod<void>('audioAacEncodeReset').catchError((_) => null),
+    );
+    unawaited(
+      bridge.invokeMethod<void>('audioAacDecodeReset').catchError((_) => null),
+    );
   }
 
   /// 取会话对应的码流通道；未挂载返回 null。
@@ -4284,6 +4306,12 @@ class MeshRepository extends ChangeNotifier {
     Map<String, dynamic>? specJson,
     Uint8List payload,
   ) {
+    // AAC 在 Dart 里解不了：交给原生解码器换回 PCM16，再走同一条回放路径。
+    // 串行化保证解码顺序与到达顺序一致——并行解码会让声音忽前忽后。
+    if (streamSpec?.encoding == AudioEncoding.aac) {
+      _enqueueAacPlay(method, streamSpec!, payload);
+      return;
+    }
     final (pcm, nativeSpec) = decodeSinkAudio(streamSpec, specJson, payload);
     _platformBridge?.invokeMethod<Map<Object?, Object?>>(
       method,
@@ -4308,11 +4336,130 @@ class MeshRepository extends ChangeNotifier {
       }
       final channel = _streamChannels[entry.key];
       if (channel != null) {
+        // AAC 必须走原生编码器（Dart 没有），且要串行——重排会让对端听到倒放。
+        if (session.spec?.encoding == AudioEncoding.aac) {
+          _enqueueAacSend(entry.key, session.spec!, channel, frame);
+          continue;
+        }
         // 协商结果是 ADPCM 就在 Dart 里压一遍再发：原生侧不用改，两端同构。
         final outbound = encodeAudioPayload(session.spec, frame);
         unawaited(channel.send(outbound).catchError((_) => null));
         _recordStreamFrame(entry.key, outbound.length);
       }
+    }
+  }
+
+  /// 每路 AAC 上行的串行链：保证编码顺序 = 采集顺序（并发调用会把帧序打乱）。
+  final Map<String, Future<void>> _aacSendChains = {};
+
+  /// 每路 AAC 下行的串行链：解码顺序必须跟到达顺序一致。
+  final Map<String, Future<void>> _aacPlayChains = {};
+
+  /// AAC 上行失败只报一次审计，避免每帧刷屏把审计列表淹掉。
+  final Set<String> _aacEncodeFailureReported = {};
+  final Set<String> _aacDecodeFailureReported = {};
+
+  /// AAC 目标码率：单声道 64k、立体声 128k；低采样率（语音档）减半。
+  @visibleForTesting
+  int aacBitrateFor(AudioStreamSpec spec) {
+    final base = spec.channels >= 2 ? 128000 : 64000;
+    return spec.sampleRate < 24000 ? base ~/ 2 : base;
+  }
+
+  /// 编码一帧并发出（AAC）。空结果表示「还没凑满一帧」，属于正常情况。
+  void _enqueueAacSend(
+    String key,
+    AudioStreamSpec spec,
+    StreamChannel channel,
+    Uint8List frame,
+  ) {
+    final previous = _aacSendChains[key] ?? Future<void>.value();
+    _aacSendChains[key] = previous.then((_) async {
+      final bridge = _platformBridge;
+      if (bridge == null) return;
+      Uint8List? adts;
+      try {
+        adts = await bridge.invokeMethod<Uint8List>('audioAacEncode', {
+          'payload': frame,
+          'sampleRate': spec.sampleRate,
+          'channels': spec.channels,
+          'bitrate': aacBitrateFor(spec),
+        });
+      } catch (error) {
+        _recordAacFailure(
+            _aacEncodeFailureReported, key, 'audioAacEncode', error);
+        return;
+      }
+      if (adts == null || adts.isEmpty) return;
+      await channel.send(adts).catchError((_) => null);
+      _recordStreamFrame(key, adts.length);
+    });
+  }
+
+  /// 解一帧并回放（AAC）。解码器攒够数据前回空，这一帧不出声但不报错。
+  void _enqueueAacPlay(String method, AudioStreamSpec spec, Uint8List payload) {
+    final previous = _aacPlayChains[method] ?? Future<void>.value();
+    _aacPlayChains[method] = previous.then((_) async {
+      final bridge = _platformBridge;
+      if (bridge == null) return;
+      Map<Object?, Object?>? decoded;
+      try {
+        decoded =
+            await bridge.invokeMethod<Map<Object?, Object?>>('audioAacDecode', {
+          'payload': payload,
+        });
+      } catch (error) {
+        _recordAacFailure(
+            _aacDecodeFailureReported, method, 'audioAacDecode', error);
+        return;
+      }
+      if (decoded == null) return;
+      final pcm = decoded['pcm'];
+      if (pcm is! Uint8List || pcm.isEmpty) return;
+      final rate = _asInt(decoded['sampleRate']) ?? spec.sampleRate;
+      final channels = _asInt(decoded['channels']) ?? spec.channels;
+      // 回放规格必须写回 pcm16：解码器出来的就是裸 PCM，标成 aac 会让原生
+      // 按压缩流去解释，结果只能是噪声。
+      final nativeSpec = spec
+          .copyWith(
+            sampleRate: rate,
+            channels: channels,
+            bitDepth: 16,
+            encoding: AudioEncoding.pcm16,
+          )
+          .toJson();
+      await bridge.invokeMethod<Map<Object?, Object?>>(
+        method,
+        <String, dynamic>{'payload': pcm, 'spec': nativeSpec},
+      ).catchError((_) => null);
+    });
+  }
+
+  int? _asInt(Object? value) {
+    if (value is int) return value;
+    if (value is double) return value.toInt();
+    return null;
+  }
+
+  /// 记录一次 AAC 编解码失败：审计里只留第一条，后续只计数。
+  void _recordAacFailure(
+    Set<String> reported,
+    String key,
+    String action,
+    Object error,
+  ) {
+    if (reported.add(key)) {
+      addAudit(
+        AuditEntry(
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          actorDeviceId: localDeviceId,
+          targetDeviceId: key,
+          action: action,
+          result: AuditResult.failed,
+          channel: 'media',
+          summary: '$error',
+        ),
+      );
     }
   }
 

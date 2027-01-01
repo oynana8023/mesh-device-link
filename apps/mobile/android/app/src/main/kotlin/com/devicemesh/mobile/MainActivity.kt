@@ -29,7 +29,9 @@ import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaCodecList
 import android.media.MediaRecorder
+import android.util.Log
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Looper
@@ -140,6 +142,10 @@ class MainActivity : FlutterActivity() {
   private var lastVideoFrameAt = 0L
   /// 屏幕上行的 H.264 编码器（协商出 h264 且本机有硬编时才建；失败即回落 JPEG）。
   private var screenEncoder: H264FrameEncoder? = null
+  /// 上行 AAC 编码器（懒建：只有协商出 AAC 且真要发音频时才实例化）。
+  private val aacEncoderLazy by lazy { AacFrameEncoder() }
+  /// 下行 AAC 解码器（同上）。
+  private val aacDecoderLazy by lazy { AacFrameDecoder() }
   /// 屏幕上行当前实际编码：`h264` / `mjpeg`。编码器失灵后立刻改回 mjpeg，
   /// 每帧都带这个标签上行，对端不会按错格式解。
   @Volatile
@@ -186,6 +192,7 @@ class MainActivity : FlutterActivity() {
   private var pendingPermissionResult: MethodChannel.Result? = null
 
   companion object {
+    private const val LOG_TAG = "MeshPlatform"
     const val CHANNEL = "com.devicemesh/control"
     private const val PERMISSION_REQUEST_CODE = 1001
 
@@ -404,6 +411,94 @@ class MainActivity : FlutterActivity() {
         // 入站 H.264 解码：Annex-B → JPEG。Dart 拿到 JPEG 后走 Image.memory，
         // 渲染层零改动；解不出来就回 null，由 Dart 侧按失败计数决定是否放弃。
         "decodeH264Frame" -> decodeH264Frame(call.arguments as? ByteArray, result)
+
+        // 原生 AAC 能力探测：能编能解才算可用（单边可用会让对端选到放不出来的编码）。
+        "audioAacSupport" -> {
+          val encodeAvailable = try {
+            AacFrameEncoder().isAvailable()
+          } catch (e: Exception) {
+            false
+          }
+          val decodeAvailable = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+              !info.isEncoder &&
+                info.supportedTypes.any { it.equals("audio/mp4a-latm", ignoreCase = true) }
+            }
+          } catch (e: Exception) {
+            false
+          }
+          val parts = mutableListOf<String>()
+          parts.add(if (encodeAvailable) "MediaCodec audio/mp4a-latm 编码可用" else "无 AAC 编码器")
+          parts.add(if (decodeAvailable) "解码可用" else "无 AAC 解码器")
+          result.success(
+            mapOf(
+              "encodeAac" to encodeAvailable,
+              "decodeAac" to decodeAvailable,
+              "detail" to parts.joinToString("；"),
+            )
+          )
+        }
+
+        "audioAacEncode" -> {
+          val payload = call.argument<ByteArray>("payload")
+          val rate = call.argument<Int>("sampleRate") ?: 44100
+          val channels = call.argument<Int>("channels") ?: 1
+          val bitrate = call.argument<Int>("bitrate") ?: 64000
+          if (payload == null || payload.isEmpty()) {
+            result.success(ByteArray(0))
+          } else {
+            val encoded = try {
+              aacEncoderLazy.encode(payload, rate, channels, bitrate)
+            } catch (e: Exception) {
+              Log.w(LOG_TAG, "AAC 编码失败", e)
+              ByteArray(0)
+            }
+            result.success(encoded)
+          }
+        }
+
+        "audioAacEncodeReset" -> {
+          try {
+            aacEncoderLazy.reset()
+          } catch (e: Exception) {
+            Log.w(LOG_TAG, "AAC 编码器复位失败", e)
+          }
+          result.success(null)
+        }
+
+        "audioAacDecode" -> {
+          val payload = call.argument<ByteArray>("payload")
+          if (payload == null || payload.isEmpty()) {
+            result.success(null)
+          } else {
+            try {
+              val pcm = aacDecoderLazy.decode(payload)
+              if (pcm.isEmpty()) {
+                result.success(null)
+              } else {
+                result.success(
+                  mapOf(
+                    "pcm" to pcm,
+                    "sampleRate" to aacDecoderLazy.currentSampleRate,
+                    "channels" to aacDecoderLazy.currentChannels,
+                  )
+                )
+              }
+            } catch (e: Exception) {
+              Log.w(LOG_TAG, "AAC 解码失败", e)
+              result.success(null)
+            }
+          }
+        }
+
+        "audioAacDecodeReset" -> {
+          try {
+            aacDecoderLazy.reset()
+          } catch (e: Exception) {
+            Log.w(LOG_TAG, "AAC 解码器复位失败", e)
+          }
+          result.success(null)
+        }
 
         // 原生编解码能力探测：只回报真的能用的能力。
         "videoCodecSupport" -> {

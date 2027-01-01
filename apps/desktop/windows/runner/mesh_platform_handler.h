@@ -14,6 +14,8 @@
 #include "audio_format_convert.h"
 #include "audio_pcm_ring.h"
 #include "gpu_telemetry.h"
+#include "aac_decoder.h"
+#include "aac_encoder.h"
 #include "h264_decoder.h"
 
 /// 音频转换状态沿用可移植实现，桌面侧车与 CI 算法测试共用同一份代码。
@@ -84,6 +86,17 @@ class MeshPlatformHandler {
   std::unique_ptr<mesh_video::H264Decoder> h264_decoder_;
   /// 最近一次解码失败原因（进诊断 / 回执，不吞）。
   std::string h264_decode_error_;
+
+  /// 出站 AAC 编码：一条会话在跑时只有一个采样率 / 声道组合，参数变了就重启；
+  /// 编码器自己攒 PCM 帧，没凑满时返回空（上层照常发下一段）。
+  std::mutex aac_mutex_;
+  std::unique_ptr<mesh_audio::AacEncoder> aac_encoder_;
+  int aac_encoder_rate_ = 0;
+  int aac_encoder_channels_ = 0;
+  std::string aac_encode_error_;
+  /// 入站 AAC 解码：ADTS 进、PCM16 出；ADTS 头里参数一变解码器自己重建。
+  std::unique_ptr<mesh_audio::AacDecoder> aac_decoder_;
+  std::string aac_decode_error_;
 
   // 渲染恒定速率线程：网络线程只往环形缓冲里塞，渲染线程按引擎剩余空间匀速抽，
   // 抽空处补静音。没有这一层，一包一写会在两包之间把缓冲抽干（断续 / 爆音）。

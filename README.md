@@ -60,7 +60,8 @@
 | 双向音频链路 | 手机 / 电脑互为音响：Android `AudioPlaybackCapture`（MediaProjection 授权）采系统回放声、`AudioTrack` 外放；Windows WASAPI 采 `eRender` loopback 或 `eCapture` 物理麦克风、渲染端点回放；两侧按协商规格做**位深 / 声道 / 采样率转换**，接收侧有**重排闸门**（乱序归一、缺口跳过） |
 | 后台音频保活 | Android 侧 `mediaPlayback` 前台服务 + 部分唤醒锁 + Wi-Fi 锁，锁屏 / 退后台后声音继续走；隐私类采集（麦克风 / 摄像头 / 副屏）退后台即停 |
 | 外设角色声明 | 本机真正接通的角色才会出现在能力目录里：`microphone` / `speaker` / `camera` / `extendedScreen`（收音机未落地不声明）。概览页开关是否可用直接跟这一项走，不出现「能用但按钮灰着」 |
-| 编码如实展示 | 外设卡片写明当前链路真正在用的编码（H.264 / 逐帧 JPEG / PCM16 裸流 / IMA-ADPCM 4:1），编码器失灵回落时字面跟着变；不给「智能选择」这种看不出真相的表述 |
+| AAC-LC 音频压缩 | 双端走原生编解码：Windows 用 Media Foundation AAC MFT、Android 用 MediaCodec `audio/mp4a-latm`，线上统一 ADTS 帧（头由 `audio_adts.h` / `Adts` 拼装解析）；只有「能编也能解」才进能力表，Dart 侧按帧串行编解码、会话停止即复位，避免残帧串进下一段 |
+| 编码如实展示 | 外设卡片写明当前链路真正在用的编码（H.264 / 逐帧 JPEG / PCM16 裸流 / IMA-ADPCM 4:1 / AAC-LC），编码器失灵回落时字面跟着变；不给「智能选择」这种看不出真相的表述 |
 | 摄像头（双向） | 电脑：Media Foundation `SourceReader` 出 ARGB32/RGB32 → 协商成 H.264 时走 `h264_encoder` 硬编上行，编不起来逐帧回落 JPEG（`camera_capture.cpp`，支持按序号选多摄、回执带设备名与编码）；手机：Camera2 协商成 H.264 时取 `YUV_420_888` 交 MediaCodec 硬编，否则 `ImageReader(JPEG)` HAL 直出，编码器中途失灵自动换 JPEG 会话重开。两侧同口径长边 ≤960 / 10fps，每帧带 `codec` 标签，Dart 侧按标签走 MJPEG 直显或原生 H.264 解码 |
 | 投屏一路（双向，电脑侧可选 H.264） | 手机屏幕 / 电脑主屏都能推给对端，对端卡片内实时预览。手机：Android `MediaProjection` + `VirtualDisplay` + `ImageReader` 真采屏幕；电脑：DXGI `Desktop Duplication` + `CopyResource` 回读 + WIC JPEG（新增 `desktop_capture.cpp`）。两侧同口径：长边 ≤960 / 10fps / JPEG q60，帧在 Dart 侧 `Image.memory` 直接解码（不经原生渲染管线）。预览区宽高比跟会话规格走（1080p→16:9、竖屏→9:16，缺省 16:10），并限高 260 避免撑破卡片；会话停止（本机或对端喊停）当场清最后一帧不留残影；已 `active` 但还没首帧时显示「已连上，等待首帧画面…」而不是空白。**H.264 双向都能吃压缩**：电脑上行用 Media Foundation `CLSID_CMSH264EncoderMFT`（NV12 + CBR + 低延迟、首个 IDR 前拼 SPS/PPS），手机上行用 `MediaCodec` 硬编（RGBA→NV12 的色度取 2×2 平均，与桌面侧同一套 BT.601 系数）；入站方向手机走 `MediaCodec` 解码、电脑走 `CLSID_CMSH264DecoderMFT`（异步 MFT 解锁 + 低延迟 + 真实时间戳，NV12→BGRA→WIC JPEG），解出的画面重新压成 JPEG 交回 Dart，`Image.memory` 渲染路径零改动。能力声明拆成「能编」`supportedVideoEncodings` 与「能解」`supportedVideoDecodeEncodings` 两份，协商按方向取交集（source = 本机能编 ∩ 对端能解），没有原生编解码器的一侧如实不声明，界面上不会出现假开关。编码器建不起来 / 中途失灵就逐帧回落 JPEG 并改标签，原因写进诊断探针 `video.h264.encode` / `video.h264.decode` / `video.h264.capture`。电脑侧采集两条通道：DXGI 桌面复制优先，建不起来自动降级 GDI `BitBlt`（Win7 / 远程桌面 / 老显卡可用，CPU 拷贝更吃资源）。多屏可按 `monitorIndex` 抓指定那块（序号按虚拟屏从左到右；DXGI 走 `EnumOutputs(i)`、GDI 走 `EnumDisplayMonitors` 的屏矩形），缺省抓第一块；系统鼠标指针会在编码前合成进画面（DXGI 复制与 BitBlt 本身都不含光标），`includeCursor:false` 可关 |
 | 手势控制（Android 无障碍） | 手机开「无障碍」里的 DeviceMesh 手势控制后，配对电脑看手机屏幕时可以直接点按 / 拖动 / 滚动（`dispatchGesture` 注入 tap / swipe）。Android 没有系统光标，`pointerMove` 只记录落点、`tap` / `scroll` / `drag` 真正注入；服务没开或系统低于 7.0 时命令如实回 `denied` / `unsupported`，不报假成功。设置页有直达系统无障碍设置的入口 |
@@ -90,7 +91,7 @@
 - **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。
 - **授权弹窗**：对端要征用本机摄像头 / 麦克风 / 喇叭时本地弹窗征询，拒绝即回落 `peripheralStop`，同一会话不重复打扰。
 - **回声消除**：Android 麦克风采集自动挂 `AcousticEchoCanceler` + `NoiseSuppressor`，按设备实际 `enabled` 状态回执，诊断日志含 `audio.aec` 自检。
-- **音频已压缩**：IMA-ADPCM 4:1（Dart 侧纯算术、双端同构），PCM16 约 1.4Mbps → 约 350kbps；Opus/AAC 仍需原生编码器，未声明。
+- **音频已压缩**：IMA-ADPCM 4:1（Dart 侧纯算术、双端同构）把 PCM16 约 1.4Mbps 压到约 350kbps；再往上是 AAC-LC（Windows MF MFT / Android MediaCodec），48kHz 立体声 128kbps，「能编能解」才声明。Opus 仍缺原生编码器。
 - **画质自适应已闭环**：接收端按实测帧率 / 缺帧率自动给采集端下发 `videoQualitySet`（JPEG 质量 + 帧率上限），Windows / Android 双端热调不重启采集，卡片上直接显示当前档位。
 - **敏感值加密已落地**：设备 ID 与中继令牌经原生后端加密落盘——Windows 走 DPAPI（当前用户作用域），Android 走 Keystore AES-256-GCM（密钥在 TEE / StrongBox）；原生不可用时回退明文且不丢值，诊断日志含 `secret.dpapi` 自检。
 - **真机读数核对**：通知 / 剪贴板 / 媒体真机对齐、硬件明细受限项、UDP 发现真机根因。
