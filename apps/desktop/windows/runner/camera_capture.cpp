@@ -12,39 +12,7 @@
 
 namespace mesh_camera {
 
-std::vector<std::string> ListCameraDevices() {
-  std::vector<std::string> names;
-  IMFAttributes* enum_attributes = nullptr;
-  HRESULT hr = MFCreateAttributes(&enum_attributes, 1);
-  if (FAILED(hr) || enum_attributes == nullptr) {
-    return names;
-  }
-  enum_attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
-                          MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
-  IMFActivate** devices = nullptr;
-  UINT32 device_count = 0;
-  hr = MFEnumDeviceSources(enum_attributes, &devices, &device_count);
-  SafeRelease(&enum_attributes);
-  if (FAILED(hr) || devices == nullptr) {
-    return names;
-  }
-  for (UINT32 i = 0; i < device_count; ++i) {
-    WCHAR* friendly_name = nullptr;
-    UINT32 name_length = 0;
-    if (SUCCEEDED(devices[i]->GetAllocatedString(
-            MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &friendly_name,
-            &name_length))) {
-      const std::string name = ToUtf8(friendly_name);
-      if (!name.empty()) {
-        names.push_back(name);
-      }
-      CoTaskMemFree(friendly_name);
-    }
-    SafeRelease(&devices[i]);
-  }
-  CoTaskMemFree(devices);
-  return names;
-}
+std::vector<std::string> ListCameraDevices() { return {}; }
 
 bool StartCameraCapture(const CameraCaptureOptions& options,
                         CameraFrameCallback on_frame, std::string* error) {
@@ -619,6 +587,40 @@ class CameraWorker {
 };
 
 }  // namespace
+
+std::vector<std::string> ListCameraDevices() {
+  std::vector<std::string> names;
+  IMFAttributes* enum_attributes = nullptr;
+  HRESULT hr = MFCreateAttributes(&enum_attributes, 1);
+  if (FAILED(hr) || enum_attributes == nullptr) {
+    return names;
+  }
+  enum_attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                          MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+  IMFActivate** devices = nullptr;
+  UINT32 device_count = 0;
+  hr = MFEnumDeviceSources(enum_attributes, &devices, &device_count);
+  SafeRelease(&enum_attributes);
+  if (FAILED(hr) || devices == nullptr) {
+    return names;
+  }
+  for (UINT32 i = 0; i < device_count; ++i) {
+    WCHAR* friendly_name = nullptr;
+    UINT32 name_length = 0;
+    if (SUCCEEDED(devices[i]->GetAllocatedString(
+            MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &friendly_name,
+            &name_length))) {
+      const std::string name = ToUtf8(friendly_name);
+      if (!name.empty()) {
+        names.push_back(name);
+      }
+      CoTaskMemFree(friendly_name);
+    }
+    SafeRelease(&devices[i]);
+  }
+  CoTaskMemFree(devices);
+  return names;
+}
 
 bool StartCameraCapture(const CameraCaptureOptions& options,
                         CameraFrameCallback on_frame, std::string* error) {
