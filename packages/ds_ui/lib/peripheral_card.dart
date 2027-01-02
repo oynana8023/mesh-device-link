@@ -42,6 +42,12 @@ class PeripheralCard extends StatelessWidget {
   /// 沉默提醒文案：链路通但一段时间没收到数据时显示（音频 / 视频通用）。
   final String? silenceLabel;
 
+  /// 断链恢复进度文案（第几次失败、多久后再试）；没有恢复在跑时为 null。
+  final String? recoveryLabel;
+
+  /// 点「立即重试」：手动重发一次启动命令；为 null 时不显示按钮。
+  final VoidCallback? onRetry;
+
   /// 当前链路真正在用的编码（如 `H.264` / `IMA-ADPCM 4:1`）；未知或未协商为 null。
   ///
   /// 这一行是「别骗人」的关键：协商回落、编码器失灵回落，都会在这里如实变字。
@@ -103,6 +109,8 @@ class PeripheralCard extends StatelessWidget {
     this.codecLabel,
     this.latencyLabel,
     this.silenceLabel,
+    this.recoveryLabel,
+    this.onRetry,
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
@@ -282,6 +290,35 @@ class PeripheralCard extends StatelessWidget {
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: DSTheme.warning,
                         ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+              // 断链恢复进度：别让用户对着「重连中」干等，写清第几次、还剩多久。
+              recoveryLabel != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            recoveryLabel!,
+                            style: theme.textTheme.labelSmall
+                                ?.copyWith(color: DSTheme.warning),
+                          ),
+                          if (onRetry != null)
+                            TextButton(
+                              onPressed: onRetry,
+                              style: TextButton.styleFrom(
+                                foregroundColor: DSTheme.primary,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(strings.retryNow),
+                            ),
+                        ],
                       ),
                     )
                   : const SizedBox.shrink(),

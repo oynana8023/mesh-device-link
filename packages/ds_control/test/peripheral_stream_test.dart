@@ -86,6 +86,43 @@ void main() {
       expect(c.session.lastDisconnectedAt, isNull);
     });
 
+    test('判死后的人工重试能把 error 拉回重连态', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.negotiate();
+      c.activate();
+      c.reconnect();
+      c.reconnect();
+      c.fail('已重试 3 次仍连不上对端采集，停止自动恢复');
+      expect(c.state, PeripheralStreamState.error);
+
+      c.reviveForRetry();
+      expect(c.state, PeripheralStreamState.reconnecting);
+      expect(c.session.reconnectAttempts, 0);
+      expect(c.session.lastDisconnectedAt, isNotNull);
+
+      // 回来之后仍然要真恢复才能算在线。
+      c.restore();
+      expect(c.state, PeripheralStreamState.active);
+    });
+
+    test('非 error 态调 reviveForRetry 不改变状态（不会把 active 打回重连）', () {
+      final c = PeripheralStreamController(
+        role: PeripheralRole.speaker,
+        direction: PeripheralStreamDirection.sink,
+      );
+      c.negotiate();
+      c.activate();
+      c.reviveForRetry();
+      expect(c.state, PeripheralStreamState.active);
+
+      c.stop('用户停止');
+      c.reviveForRetry();
+      expect(c.state, PeripheralStreamState.stopped);
+    });
+
     test('终态会话不被重连 / 恢复翻转', () {
       final c = PeripheralStreamController(
         role: PeripheralRole.camera,

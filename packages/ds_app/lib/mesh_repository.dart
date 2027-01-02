@@ -83,8 +83,10 @@ class MeshRepository extends ChangeNotifier {
     TransferHistoryStore? transferHistory,
     UpdateService? updateService,
     WakeOnLanService? wakeOnLan,
+    RecoveryPolicy recoveryPolicy = const RecoveryPolicy(),
     String appVersion = '',
   })  : _channel = channel,
+        _recoveryPolicy = recoveryPolicy,
         _wakeOnLan = wakeOnLan,
         _updateService = updateService,
         _appVersion = appVersion,
@@ -177,6 +179,18 @@ class MeshRepository extends ChangeNotifier {
 
   /// 本机设备 ID。
   final String localDeviceId;
+
+  /// 断链恢复节奏（重试次数与退避）；由构造注入，测试可压到毫秒级。
+  final RecoveryPolicy _recoveryPolicy;
+
+  /// 每个外设会话最近一次的启动入参，断链后按它原样重发。
+  final Map<String, _PeripheralLaunch> _peripheralLaunches = {};
+
+  /// 等待中的恢复定时器，键为 peerId:role。
+  final Map<String, Timer> _recoveryTimers = {};
+
+  /// 每个会话本轮已失败的重试次数。
+  final Map<String, int> _recoveryFailures = {};
 
   /// 平台种类（桌面 / 手机），驱动响应式布局分流。
   final AppPlatformKind platform;
@@ -989,8 +1003,24 @@ class MeshRepository extends ChangeNotifier {
         hardware: session.device.hardware ?? old.device.hardware,
       );
       // 会话状态转移受状态机约束：非法跳变保持原状态，避免界面出现矛盾态。
-      final mergedStatus =
+      var mergedStatus =
           ConnectionStateMachine.transition(old.status, session.status);
+      // 但「掉线后心跳又来了」是必须放行的：状态机不认 disconnected → connected，
+      // 若照抄就会永远停在 disconnected —— 界面一直离线，连带的断链恢复也会
+      // 因为「对端不在线」而永远发不出 peripheralStart。心跳已证明可达，
+      // 因此经 connecting 中转过一次，仍然是合法转移，不破坏约束语义。
+      if (mergedStatus != session.status &&
+          session.device.online &&
+          (session.status == ConnectionStatus.connected ||
+              session.status == ConnectionStatus.relay)) {
+        mergedStatus = ConnectionStateMachine.transition(
+          ConnectionStateMachine.transition(
+            old.status,
+            ConnectionStatus.connecting,
+          ),
+          session.status,
+        );
+      }
       final mergedSession = PeerSession(
         device: merged,
         capability: session.capability ?? old.capability,
@@ -1036,6 +1066,14 @@ class MeshRepository extends ChangeNotifier {
         .where((e) => e.key.startsWith('$peerId:'))) {
       _nativeStopPeripheral(entry.value);
     }
+    // 对端被移除：恢复定时器 / 入参 / 失败计数全部作废，防止对着已删除的
+    // 设备一直重发 peripheralStart。
+    for (final key in _recoveryTimers.keys
+        .where((k) => k.startsWith('$peerId:'))
+        .toList()) {
+      _cancelRecovery(key);
+    }
+    _peripheralLaunches.removeWhere((k, _) => k.startsWith('$peerId:'));
     _peripheralControllers.removeWhere((k, _) => k.startsWith('$peerId:'));
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _audioGates.removeWhere((k, _) => k.startsWith('$peerId:'));
@@ -3448,20 +3486,172 @@ class MeshRepository extends ChangeNotifier {
   /// 链路在线态翻转时，同步外设会话：离线断线进入重连，恢复后回到在线。
   /// 非在线 / 终态会话由控制器内部守卫忽略。翻转同时丢弃该会话采样窗口，
   /// 避免上一段会话的字节 / 帧数残留串入重连后的质量估算（D-03.2）。
+  ///
+  /// 关键：**恢复不是把状态改回 active 就算完**。对端侧车在断链时可能已经把
+  /// 采集 / 渲染停了，本地只写 active 就是「卡片一片绿、实际没声音」的假绿。
+  /// 所以对端重新上线后要先按原入参重发 `peripheralStart`，回执成功才 restore；
+  /// 失败按退避再试，次数到上限才落 error 并如实报「已重试 N 次」。
   void _syncPeripheralLinkState(String peerId, bool wasOnline, bool isOnline) {
     if (wasOnline == isOnline) return;
     for (final entry in _peripheralControllers.entries) {
       if (!entry.key.startsWith('$peerId:')) continue;
       if (!wasOnline && isOnline) {
-        entry.value.restore();
         _streamSamples.remove(entry.key);
         _latestVideoFrames.remove(entry.key);
         _lastVideoNotifyAt.remove(entry.key);
+        // 立刻走一次真实重发：不用等用户点，也不用等下一次心跳。
+        _recoveryFailures.remove(entry.key);
+        unawaited(_attemptPeripheralRecovery(entry.key));
       } else if (wasOnline && !isOnline) {
         entry.value.reconnect();
         _streamSamples.remove(entry.key);
+        _schedulePeripheralRecovery(entry.key);
       }
     }
+  }
+
+  /// 按退避策略排一次恢复重试；到上限则落 error 并停止自动恢复。
+  void _schedulePeripheralRecovery(String key) {
+    if (_recoveryTimers.containsKey(key)) return;
+    if (!_peripheralControllers.containsKey(key)) return;
+    if (!_peripheralLaunches.containsKey(key)) return;
+    final failures = _recoveryFailures[key] ?? 0;
+    final decision = planRecovery(_recoveryPolicy, failures);
+    if (decision.giveUp) {
+      _cancelRecovery(key);
+      final controller = _peripheralControllers[key];
+      controller?.fail(_dict.peripheralRecoveryGaveUp(failures));
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: key.split(':').first,
+        action: 'peripheral.recover',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'recover-exhausted',
+        channel: 'unknown',
+        summary: _dict.peripheralRecoveryGaveUp(failures),
+        requestId: 'recover-$key-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      _notify();
+      return;
+    }
+    final delayMs = decision.delayMs ?? 0;
+    _recoveryTimers[key] = Timer(Duration(milliseconds: delayMs), () {
+      _recoveryTimers.remove(key);
+      unawaited(_attemptPeripheralRecovery(key));
+    });
+  }
+
+  /// 真重发一次 `peripheralStart`；成功才把会话拉回 active，失败继续退避。
+  Future<bool> _attemptPeripheralRecovery(String key) async {
+    final controller = _peripheralControllers[key];
+    final launch = _peripheralLaunches[key];
+    if (controller == null || launch == null) return false;
+    final state = controller.state;
+    if (state == PeripheralStreamState.stopped ||
+        state == PeripheralStreamState.error) {
+      // 用户已放弃或已判死：不再自动重发，避免把终态翻回去骗人。
+      return false;
+    }
+    final targetId = controller.session.peerId ?? key.split(':').first;
+
+    // 对端还没回来时不下发、也不消耗重试次数：链路断着发任何命令都必然失败，
+    // 拿它当「重连失败」会把一场短暂断网直接升级成判死。
+    if (_sessionOf(targetId)?.online != true) {
+      _cancelRecovery(key);
+      _recoveryTimers[key] = Timer(
+        Duration(milliseconds: _recoveryPolicy.delayForAttempt(1)),
+        () {
+          _recoveryTimers.remove(key);
+          unawaited(_attemptPeripheralRecovery(key));
+        },
+      );
+      return false;
+    }
+
+    final receipt = await sendCommand(targetId, DeviceCommand.peripheralStart, {
+      'peripheral': launch.role.name,
+      'direction': launch.direction.name,
+      'sessionId': launch.sessionId,
+      if (launch.spec != null) 'spec': launch.spec!.toJson(),
+      if (launch.videoSpec != null) 'videoSpec': launch.videoSpec!.toJson(),
+    });
+
+    if (receipt.success) {
+      controller.restore();
+      _recoveryFailures.remove(key);
+      _cancelRecovery(key);
+      _streamSamples.remove(key);
+      final channel = _streamChannels[key];
+      if (channel != null) _wireSinkBridge(key, channel);
+      _notify();
+      return true;
+    }
+
+    _recoveryFailures[key] = (_recoveryFailures[key] ?? 0) + 1;
+    final failures = _recoveryFailures[key]!;
+    if (_recoveryPolicy.shouldGiveUp(failures)) {
+      controller.fail(_dict.peripheralRecoveryGaveUp(failures));
+      _cancelRecovery(key);
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: targetId,
+        action: 'peripheral.recover',
+        permission: null,
+        result: AuditResult.failed,
+        errorCode: 'recover-exhausted',
+        channel: 'unknown',
+        summary: _dict.peripheralRecoveryGaveUp(failures),
+        requestId: 'recover-$key-${DateTime.now().microsecondsSinceEpoch}',
+      ));
+      _notify();
+      return false;
+    }
+    _schedulePeripheralRecovery(key);
+    _notify();
+    return false;
+  }
+
+  /// 用户手动「立即重试」：清零本轮失败计数，立刻重发一次。
+  Future<bool> retryPeripheralNow(
+      {String? peerId, PeripheralRole? role}) async {
+    final targetId = peerId ?? selectedPeerId;
+    if (targetId == null) return false;
+    String? key;
+    if (role != null) {
+      key = _peripheralKey(targetId, role);
+    } else {
+      for (final candidate in _peripheralControllers.keys) {
+        if (candidate.startsWith('$targetId:')) {
+          key = candidate;
+          break;
+        }
+      }
+    }
+    if (key == null) return false;
+    _cancelRecovery(key);
+    _recoveryFailures.remove(key);
+    final controller = _peripheralControllers[key];
+    // 已判死的会话要被重试，得先回到重连态，否则 restore 不认（error 是终态）。
+    controller?.reviveForRetry();
+    return _attemptPeripheralRecovery(key);
+  }
+
+  /// 恢复相关的可读状态：无恢复在跑时返回 null。
+  String? peripheralRecoveryLabelOf(String peerId, PeripheralRole role) {
+    final key = _peripheralKey(peerId, role);
+    final failures = _recoveryFailures[key];
+    if (failures == null || failures <= 0) return null;
+    final waitMs = _recoveryPolicy.delayForAttempt(failures + 1);
+    return _dict.peripheralRecoveryRetrying(failures, waitMs ~/ 1000);
+  }
+
+  /// 取消某会话的恢复定时器与计数。
+  void _cancelRecovery(String key) {
+    _recoveryTimers.remove(key)?.cancel();
+    _recoveryFailures.remove(key);
   }
 
   PermissionSet _permissionsOf(String peerId) =>
@@ -5576,6 +5766,13 @@ class MeshRepository extends ChangeNotifier {
     );
     controller.negotiate();
 
+    final launch = _PeripheralLaunch(
+      role: role,
+      direction: direction,
+      spec: negotiatedAudio,
+      videoSpec: negotiatedVideo,
+      sessionId: controller.session.sessionId,
+    );
     final receipt = await sendCommand(targetId, DeviceCommand.peripheralStart, {
       'peripheral': role.name,
       'direction': direction.name,
@@ -5597,6 +5794,9 @@ class MeshRepository extends ChangeNotifier {
     // 失败同样保留 error 会话，便于 UI 呈现可读错误；停止时统一清空。
     final key = _peripheralKey(targetId, role);
     _peripheralControllers[key] = controller;
+    // 记住这次是怎么起的：断链后只有按原物重发，对端才知道要恢复哪一路。
+    _peripheralLaunches[key] = launch;
+    _cancelRecovery(key);
     // 通道可能先于会话挂载：激活后若通道已在，重挂 sink 回放桥接，
     // 与入站同意路径对齐；source 方向由桥接内部按方向跳过。
     final channel = _streamChannels[key];
@@ -5636,6 +5836,9 @@ class MeshRepository extends ChangeNotifier {
       // （3 秒），看起来像「已经停了但画面还在动」。
       _latestVideoFrames.remove(entry.key);
       _lastVideoNotifyAt.remove(entry.key);
+      // 用户主动停：恢复定时器与入参快照一并丢掉，别让它自己又爬起来。
+      _cancelRecovery(entry.key);
+      _peripheralLaunches.remove(entry.key);
       await sendCommand(targetId, DeviceCommand.peripheralStop, {
         'peripheral': controller.session.role.name,
         'sessionId': controller.session.sessionId,
@@ -5660,6 +5863,12 @@ class MeshRepository extends ChangeNotifier {
       timer.cancel();
     }
     _pendingTimers.clear();
+    for (final timer in _recoveryTimers.values) {
+      timer.cancel();
+    }
+    _recoveryTimers.clear();
+    _recoveryFailures.clear();
+    _peripheralLaunches.clear();
     for (final link in _fileLinks.values) {
       unawaited(link.close());
     }
@@ -5844,4 +6053,21 @@ class _InboundFileClaim {
   final String relativePath;
   final int? totalBytes;
   final DateTime expiresAt;
+}
+
+/// 一条外设会话的启动入参快照：断链恢复时按它原样重发，不重新协商、不改规格。
+class _PeripheralLaunch {
+  const _PeripheralLaunch({
+    required this.role,
+    required this.direction,
+    required this.sessionId,
+    this.spec,
+    this.videoSpec,
+  });
+
+  final PeripheralRole role;
+  final PeripheralStreamDirection direction;
+  final String sessionId;
+  final AudioStreamSpec? spec;
+  final VideoStreamSpec? videoSpec;
 }

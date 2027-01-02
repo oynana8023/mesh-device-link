@@ -199,6 +199,9 @@ abstract final class AppStrings {
   static const peerNotSelected = '未选择对端设备';
   static const peerUnreachableSession = '对端不可达，无法发起串流';
   static const peripheralStartFailed = '外设启动失败';
+  static String peripheralRecoveryGaveUp(int n) => '已重试 $n 次仍连不上对端采集，停止自动恢复';
+  static String peripheralRecoveryRetrying(int n, int waitSec) =>
+      '第 $n 次重连失败，约 $waitSec 秒后再试';
 
   // ---- 设置分组 ----
 

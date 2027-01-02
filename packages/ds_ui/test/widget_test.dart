@@ -196,6 +196,28 @@ void main() {
     expect(find.textContaining('没收到数据'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 断链恢复：写清第几次失败，并给立即重试', (tester) async {
+    var retried = 0;
+    await tester.pumpWidget(wrap(PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.reconnecting,
+      recoveryLabel: '第 2 次重连失败，约 3 秒后再试',
+      onRetry: () => retried++,
+    )));
+    expect(find.text('第 2 次重连失败，约 3 秒后再试'), findsOneWidget);
+    expect(find.text('立即重试'), findsOneWidget);
+
+    await tester.tap(find.text('立即重试'));
+    expect(retried, 1);
+
+    // 没有恢复在跑时不留按钮，免得用户以为哪里又断了。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.active,
+    )));
+    expect(find.text('立即重试'), findsNothing);
+  });
+
   testWidgets('PeripheralCard 视频会话已连接但无首帧时给等待提示', (tester) async {
     await tester.pumpWidget(wrap(const PeripheralCard(
       role: PeripheralRole.extendedScreen,

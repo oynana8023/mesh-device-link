@@ -131,6 +131,20 @@ class PeripheralStreamController {
     );
   }
 
+  /// 判死后的人工重试：error → reconnecting，重连计数归零。
+  ///
+  /// 自动恢复到上限会落 error（终态不再自动翻回，避免骗人），
+  /// 但用户点「立即重试」时必须给一条合法的回去的路，否则按钮毫无作用。
+  /// 仅 error 态生效，其余状态忽略。
+  void reviveForRetry() {
+    if (_session.state != PeripheralStreamState.error) return;
+    _session = _session.copyWith(
+      state: PeripheralStreamState.reconnecting,
+      reconnectAttempts: 0,
+      lastDisconnectedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
   /// 进入协商中（idle → negotiating）。
   void negotiate() {
     if (_session.state != PeripheralStreamState.idle) return;

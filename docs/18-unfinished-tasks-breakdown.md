@@ -3678,3 +3678,53 @@ Dart：`ds_app/test/echo_cancellation_test.dart` +4（启动默认下发开、�
 **边界（如实）**：ECNR 只做回声消除，不做降噪与增益（Android 仍有系统降噪）；
 参数固定 48k / 512 阶，非 48k 采样会按比例缩短尾长（侧车取窗已按采样率换算）；
 **听感需真机验证**（云端 Linux 不能跑 Windows 音频栈），属于待真机确认 G 项。
+
+## 134. 断链恢复真重连 + 掉线后心跳恢复被状态机卡死的真 bug
+
+**起因**：链路在线态翻转时，仓库只把外设会话标成「重连中 / 恢复」，
+**从不真的重新下发 `peripheralStart`**。对端侧车在断链时往往已经把采集 / 渲染停掉，
+本地却写回 active —— 卡片一片绿、实际没声音没画面（与「他看着是通啊」同一类假绿）。
+第 15 批刚加的 AEC 也救不了这种「链路层已死」的场面。
+
+**做法**：
+- 纯算术策略 `packages/ds_control/lib/session_recovery.dart`：
+  `RecoveryPolicy(maxAttempts / baseDelayMs / backoffFactor / maxDelayMs)`、
+  `planRecovery(policy, failures)` → `RecoveryDecision.retry(delayMs, nextAttempt)`
+  或 `giveUp`。不含定时器、不碰网络，退避与封顶都可单测。
+- 仓库 `_peripheralLaunches`：记录每次启动的 role / direction / spec / videoSpec /
+  sessionId，恢复时**原样重发**，不重新协商、不改规格。
+- 掉线：`reconnect()` 状态 + 排恢复定时器；
+  上线：**先真发 `peripheralStart`，回执成功才 `restore()`**，失败退避再试，
+  到上限落 `error` 并写「已重试 N 次仍连不上对端采集，停止自动恢复」（同时落审计）。
+- **掉线期间不消耗重试次数**：链路断着发任何命令都必然失败，把它当「重连失败」
+  会把一场短暂断网直接升级成判死。离线时只按首档延时轮询等待对端回来。
+- `PeripheralStreamController.reviveForRetry()`：`error → reconnecting` 的唯一合法回路。
+  error 是终态（不能被自动翻回去骗人），但用户点「立即重试」必须真能重试，
+  否则按钮就是摆设。仓库 `retryPeripheralNow()` 清零计数并立刻重发。
+- 清理：用户 `stopPeripheral`、`removePeer`、`dispose` 都会取消定时器、丢弃入参快照，
+  避免对着已删除的对端一直重发。
+- UI：`PeripheralCard.recoveryLabel` + 「立即重试」按钮（Wrap 自适应，不占位不空盒），
+  概览卡按 `peripheralRecoveryLabelOf` 显示「第 N 次重连失败，约 X 秒后再试」。
+
+**顺带挖出并修掉一个真 bug（本轮最有价值的一处）**：
+`upsertPeer` 用 `ConnectionStateMachine.transition(old.status, new.status)` 合并状态，
+而状态机**不认 `disconnected → connected`**（要求经 `connecting`）。
+于是对端掉线一次后再心跳回来，状态永远停在 `disconnected`：
+界面一直显离线，`PeerSession.online` 恒为 false，连带的断链恢复也因为
+「对端不在线」永远发不出 `peripheralStart` —— 表面现象就是「必须重启 App 才能连上」。
+修法：当心跳证明可达（`device.online == true` 且目标态是 connected/relay）时，
+经 `connecting` 中转过一次再转移。这不破坏状态机约束语义，只是补齐了缺失的中间态。
+
+**验证**：`ds_control/test/session_recovery_test.dart` +9（首次延时、退避翻倍、封顶、
+attempt≤0 归一到首次、倍数 1 恒定、到上限放弃、计划给出序号与延时、放弃不给延时、
+负数按 0）；`peripheral_stream_test.dart` +2（判死后 revive 回重连并归零计数、
+非 error 态调用不改变状态）；`ds_app/test/peripheral_recovery_test.dart` +6
+（掉线不白发不判死、上线先重发再 active、在线失败退避到上限落 error、
+手动重试从 error 拉回并再发、主动停止不自动爬起、移出对端作废定时器）；
+`ds_ui` +1（恢复行与重试按钮出现/不占位、点击回调）。
+另修既有 2 条用例（恢复改为等一次事件循环，因为现在必须真发命令才恢复）。
+→ ds_control 300、ds_ui 94、ds_app 583、ds_protocol 197；desktop 11、mobile 6。
+
+**边界（如实）**：只恢复「本机发起的外设会话」，入站会话（对端推给我）仍由对端决定；
+自动恢复不重置视频画质档位（下一段会话重新自适应）；
+弱网抖动会触发多次重连，退避上限 8s 封顶，避免刷屏。

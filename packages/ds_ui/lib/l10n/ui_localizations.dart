@@ -214,6 +214,8 @@ class UiStringsDictionary {
       : fallback.AppStrings.awaitingFirstFrame;
 
   /// 音频会话已就绪但还没收到第一帧时的占位文案。
+  String get retryNow => _isEn ? 'Retry now' : fallback.AppStrings.retryNow;
+
   String get awaitingFirstAudio => _isEn
       ? 'Connected, waiting for first audio…'
       : fallback.AppStrings.awaitingFirstAudio;

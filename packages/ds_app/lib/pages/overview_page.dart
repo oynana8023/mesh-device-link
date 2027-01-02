@@ -500,6 +500,13 @@ List<Widget> _peripheralSection(
         session,
         isVideo,
       ),
+      // 重连进度与手动重试：自动恢复会自己跑，但用户不该只能干等。
+      recoveryLabel: session == null
+          ? null
+          : repository.peripheralRecoveryLabelOf(peerId ?? '', role),
+      onRetry: session == null
+          ? null
+          : () => repository.retryPeripheralNow(peerId: peerId, role: role),
       // 编码行：只写会话真的协商成了什么，没有会话就不写。
       codecLabel: session == null
           ? null

@@ -69,6 +69,14 @@ class AppStringsDictionary {
   String audioLatencyLabel(int ms) =>
       _isEn ? 'Link delay ~$ms ms' : AppStrings.audioLatencyLabel(ms);
 
+  String peripheralRecoveryGaveUp(int n) => _isEn
+      ? 'Gave up after $n retries: the peer capture never came back'
+      : AppStrings.peripheralRecoveryGaveUp(n);
+
+  String peripheralRecoveryRetrying(int n, int waitSec) => _isEn
+      ? 'Retry #$n failed, next attempt in about $waitSec s'
+      : AppStrings.peripheralRecoveryRetrying(n, waitSec);
+
   String get settingEchoCancellation => _isEn ? 'Echo cancellation' : '回声消除';
   String get settingEchoCancellationHint => _isEn
       ? 'Removes the peer audio that leaks back into the mic. Turn it off only if you want to hear your own echo when both sides speak at once.'

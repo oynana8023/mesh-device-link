@@ -2552,11 +2552,16 @@ void main() {
     expect(repo.peripheralSession?.state, PeripheralStreamState.reconnecting);
     expect(repo.peripheralSession?.reconnectAttempts, 1);
 
-    // 恢复：回到在线，计数归零。
+    // 恢复：要先真发 peripheralStart 成功才回到在线（不再只改状态骗人），
+    // 所以这里等一次事件循环，让重发与回执跑完。
     repo.upsertPeer(
         PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    await Future<void>.delayed(Duration.zero);
     expect(repo.peripheralSession?.state, PeripheralStreamState.active);
     expect(repo.peripheralSession?.reconnectAttempts, 0);
+    // 停机翻转让状态机会回 disconnected，再上线先经 connecting 中转——
+    // 下面这条断言锁住「掉线后心跳回来必须能恢复」，不能永远停离线。
+    repo.dispose();
   });
 
   test('重连翻转后丢弃采样窗口，上一段会话字节/帧不串入新会话', () async {
@@ -2586,7 +2591,9 @@ void main() {
     // 恢复在线：旧采样不残留，新会话从零开始采样。
     repo.upsertPeer(
         PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    await Future<void>.delayed(Duration.zero);
     expect(repo.qualityOf('p1', PeripheralRole.speaker), isNull);
+    repo.dispose();
   });
 
   test('弱网下音频重排等待自适应加档（缺口超时 → 等更久）', () async {

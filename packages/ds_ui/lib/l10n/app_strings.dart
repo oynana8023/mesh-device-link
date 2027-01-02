@@ -38,6 +38,7 @@ abstract final class AppStrings {
 
   static const statusNegotiating = '协商中…';
   static const awaitingFirstFrame = '已连上，等待首帧画面…';
+  static const retryNow = '立即重试';
   static const awaitingFirstAudio = '已连上，等待首帧音频…';
   static String streamSilentHint(int seconds) =>
       '已 $seconds 秒没收到数据：链路是通的，问题在对端采集（权限 / 被系统静音 / 被别的应用占用）';
