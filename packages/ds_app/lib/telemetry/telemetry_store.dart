@@ -49,6 +49,31 @@ class TelemetryStore {
     buffer.addMetrics(packet.metrics, packet.timestamp);
   }
 
+  /// 用命令回执里的读数就地更新单个指标（不走 5s 轮询）。
+  ///
+  /// 音量 / 亮度这类「我刚设成多少」的值，对端在回执里直接给出来了；
+  /// 等下一帧遥测才刷新会让滑块和真实状态错开好几秒。
+  /// 只替换同键读数，其余指标与历史缓冲保持不动。
+  void mergeMetric(String peerId, String key, double value, {String? unit}) {
+    // 上报进来的列表可能是不可修改视图，一律复制一份再改。
+    final list = List<TelemetryMetric>.of(_metrics[peerId] ?? const []);
+    final index = list.indexWhere((m) => m.key == key);
+    final merged = TelemetryMetric(
+      key: key,
+      value: value,
+      unit: unit ?? (index >= 0 ? list[index].unit : null),
+      label: index >= 0 ? list[index].label : null,
+    );
+    if (index >= 0) {
+      list[index] = merged;
+    } else {
+      list.add(merged);
+    }
+    _metrics[peerId] = list;
+    final buffer = _history.putIfAbsent(peerId, () => TelemetryHistoryBuffer());
+    buffer.addMetrics([merged], DateTime.now().millisecondsSinceEpoch);
+  }
+
   /// 整体替换某对端的进程列表。
   void replaceProcesses(String peerId, List<ProcessEntry> processes) {
     _processes[peerId] = List.unmodifiable(processes);

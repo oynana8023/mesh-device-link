@@ -3552,3 +3552,33 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 **验证**：`ds_ui/test/widget_test.dart` +1（不可运行置灰、点击不触发、Tooltip 给出原因、
 同面板里可运行的动作照常触发）；`ds_app/test/overview_settings_page_test.dart` +1
 （命令动作指向已删条目时概览页出现该提示）→ ds_ui 92、ds_app 553。
+
+## §130 命令回执带回真实读数：音量 / 亮度改完立刻对齐，不等 5s 轮询
+
+**问题**：此前「设置音量 / 亮度」成功后，对端要等下一帧 5s 遥测才把新值推回来。
+用户在这几秒里看到的是**旧值**：滑块还停在 40%，其实电脑已经是 42% 了。
+一来会怀疑「没生效」，二来会手贱再拖一次，反而把值弄乱。
+
+**做法**
+- 回执协议早就留了 `data` 字段（`CommandReceipt.data`，`parseAckPayload` 已解析），
+  只是没人填。这次让两侧原生在**真正落值之后回读**，把读数塞进 `data`：
+  - Windows：`volumeSet` 回 `GetMasterVolumeScalar()*100`；`displayBrightnessSet`
+    回 `GetCurrentBrightnessPercent()`（WMI / DDC-CI / 伽马三档兜底后的真实落点）。
+  - Android：`volumeSet` 回 `roundToInt` 后的**实际档位**折百分比
+    （音量是离散 15 档，请求 45 可能落到 46.7）；`displayBrightnessSet` 回
+    `screenBrightness * 100`。侧车新增 `okWithData(message, data)` 统一出口。
+- Dart 侧 `MeshRepository._applyReceiptMetrics`：仅对 `volumeSet` /
+  `displayBrightnessSet` 两条命令、且回执 `success == true` 时，把 `data.volume` /
+  `data.brightness` 合进遥测缓存；`TelemetryStore.mergeMetric` 就地替换同键读数
+  （保留原有 `unit` / `label`）并追加一条历史，趋势图不断点。
+- 口径统一 0-100 百分比，与遥测 `audio.volume` / `display.brightness` 和
+  面板滑块完全一致，不做二次换算。
+- **绝不拿请求值冒充结果**：回执没带读数、读数不是数字、命令失败，一律不写缓存。
+
+**踩坑**：`pushTelemetry` 存的是上报帧里的列表，可能是不可修改视图，
+原地 `list[index] = ...` 会抛 `Cannot modify an unmodifiable list`——
+`mergeMetric` 改为先复制再替换。
+
+**验证**：`volume_brightness_receipt_sync_test.dart` +8（音量回执立即生效、亮度回执、
+无读数不改动、失败回执 data 不采信、其它命令不写、非数字忽略、`mergeMetric` 替换与追加、
+历史缓冲补点）→ ds_app 561。

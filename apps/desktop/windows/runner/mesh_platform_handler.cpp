@@ -3813,8 +3813,17 @@ void MeshPlatformHandler::HandleMethodCall(
       volume_pct = volume_pct < 0 ? 0 : volume_pct > 100 ? 100 : volume_pct;
       std::string message;
       if (SetMasterVolume(volume_pct / 100.0, message)) {
+        // 回执带回「设置后真实读回」的音量：发送端可立刻刷新界面，
+        // 不用等下一轮遥测（那要 5 秒）。
+        double applied = volume_pct;
+        if (auto scalar = GetMasterVolumeScalar()) {
+          applied = *scalar * 100.0;
+        }
         result->Success(flutter::EncodableMap{
-            {"success", true}, {"message", "音量已调整"}});
+            {"success", true},
+            {"message", "音量已调整"},
+            {"data", flutter::EncodableMap{{"volume", applied}}},
+        });
       } else {
         result->Success(flutter::EncodableMap{
             {"success", false}, {"errorCode", "failed"}, {"message", message}});
@@ -3922,8 +3931,18 @@ void MeshPlatformHandler::HandleMethodCall(
       int percent = static_cast<int>(brightness * 100.0 + 0.5);
       std::string message;
       if (SetScreenBrightness(percent, message)) {
+        // 回执只报「实际生效」的值：伽马兜底 / 硬件换算都可能把 40% 落成 39%，
+        // 报回去的数要和屏幕上真的一样。
+        // 与遥测同口径：0-100 的百分比，发送端不用再换算。
+        double applied = static_cast<double>(percent);
+        if (auto current = GetCurrentBrightnessPercent()) {
+          applied = static_cast<double>(*current);
+        }
         result->Success(flutter::EncodableMap{
-            {"success", true}, {"message", "亮度已调整"}});
+            {"success", true},
+            {"message", "亮度已调整"},
+            {"data", flutter::EncodableMap{{"brightness", applied}}},
+        });
       } else {
         // 设备不暴露软件亮度接口（台式机 / 外接显示器常见），回 unsupported。
         result->Success(flutter::EncodableMap{

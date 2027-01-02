@@ -4164,6 +4164,29 @@ class MeshRepository extends ChangeNotifier {
   /// - 执行超时（10 秒）：返回 `timeout` 错误码；
   /// - 同一对端 + 命令 + 参数的在途请求合并，避免重复提交；
   /// - 通道抛异常：捕获并记失败。
+  /// 把命令回执里的读数合并进遥测缓存。
+  ///
+  /// 只有「设置类」命令会带这个数据，且以对端读回的值为准——它才是真实生效的。
+  void _applyReceiptMetrics(
+    String peerId,
+    DeviceCommand command,
+    CommandReceipt receipt,
+  ) {
+    if (!receipt.success) return;
+    final data = receipt.data;
+    if (data == null) return;
+    final key = switch (command) {
+      DeviceCommand.volumeSet => 'audio.volume',
+      DeviceCommand.displayBrightnessSet => 'display.brightness',
+      _ => null,
+    };
+    if (key == null) return;
+    final raw = data[key == 'audio.volume' ? 'volume' : 'brightness'];
+    if (raw is! num) return;
+    // 两个键都是 0-100 百分比（与遥测同口径），不做额外换算。
+    _telemetry.mergeMetric(peerId, key, raw.toDouble());
+  }
+
   Future<CommandReceipt> sendCommand(
     String peerId,
     DeviceCommand command,
@@ -4218,6 +4241,9 @@ class MeshRepository extends ChangeNotifier {
         _inFlightByPeer.remove(peerId);
       }
     }
+
+    // 回执里带真实读数的（音量 / 亮度）立刻落进指标缓存：UI 不必等 5s 遥测。
+    _applyReceiptMetrics(peerId, command, receipt);
 
     // 记录最近回执，供 UI 呈现失败 / 超时 / 无响应；完成后刷新控制中状态。
     // 若等待期间对端已解绑，不回写孤儿回执。

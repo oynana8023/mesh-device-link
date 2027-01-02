@@ -16,6 +16,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import kotlin.math.roundToInt
 import java.io.ByteArrayOutputStream
 import android.os.Debug
 import android.os.Environment
@@ -1639,6 +1640,14 @@ class MainActivity : FlutterActivity() {
     "message" to message,
   )
 
+  // 带结构化数据的成功回执：让发送端能立刻刷新界面，不必等下一轮遥测。
+  private fun okWithData(message: String, data: Map<String, Any?>) = mapOf(
+    "success" to true,
+    "errorCode" to null,
+    "message" to message,
+    "data" to data,
+  )
+
   private fun failed(errorCode: String, message: String) = mapOf(
     "success" to false,
     "errorCode" to errorCode,
@@ -2885,9 +2894,15 @@ class MainActivity : FlutterActivity() {
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val target = volume.coerceIn(0, 100)
-        val index = (target / 100.0 * max).toInt().coerceIn(0, max)
+        // 档位是离散的：100 档换成 15 档必然取整，回执要报「实际落到的档位」。
+        val index = (target / 100.0 * max).roundToInt().coerceIn(0, max)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
-        ok("音量已调整")
+        val applied = if (max > 0) {
+          audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0 / max
+        } else {
+          target.toDouble()
+        }
+        okWithData("音量已调整", mapOf("volume" to applied))
       }
       "displayBrightnessSet" -> {
         val brightness = (args["brightness"] as? Number)?.toDouble()
@@ -2895,7 +2910,11 @@ class MainActivity : FlutterActivity() {
         val attrs = window.attributes
         attrs.screenBrightness = brightness.coerceIn(0.0, 1.0).toFloat()
         window.attributes = attrs
-        ok("亮度已调整")
+        okWithData(
+          "亮度已调整",
+          // 与遥测同口径：0-100 的百分比。
+          mapOf("brightness" to window.attributes.screenBrightness * 100.0),
+        )
       }
       // 外设会话起停：对端请求把本机喇叭 / 麦克风当成它的输出或输入。
       // 这里做「能力闸门」——真实帧流由媒体通道承载（喇叭 sink 走 playAudioFrame，

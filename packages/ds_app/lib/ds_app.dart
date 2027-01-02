@@ -16,6 +16,7 @@ export 'pages/pairing_dialog.dart';
 export 'pages/quick_action_dialog.dart';
 export 'mesh_repository.dart';
 export 'diagnostics/diagnostic_collector.dart';
+export 'telemetry/telemetry_store.dart';
 export 'error_reporting.dart';
 export 'platform_secret_store.dart';
 export 'secret_store.dart';
