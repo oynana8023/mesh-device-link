@@ -3798,3 +3798,12 @@ JPEG 回落重开沿用 `cameraSelectedId` 不换镜头。
 **测试**：`packages/ds_protocol/test/camera_device_test.dart`(4)、
 `packages/ds_app/test/camera_device_selection_test.dart`(7：解析 / 标记 active /
 桥缺失置空留原因 / 选定记审计 / 设置往返)。ds_protocol 201、ds_app 590 全绿。
+
+## 138. 版本 0.4.3：摄像头按设备选择进可安装包
+
+三处版本同步升到 `0.4.3`（两端 pubspec + 两端 `lib/app_version.dart`）。内容即 §137。
+补记一条 CI 教训：`camera_capture.cpp` 开头有 `#ifndef _WIN32` 的非 Windows 桩分支，
+`ListCameraDevices` 首次被插进那个分支 → Windows 侧根本没编进目标文件，链路报
+`LNK2019: unresolved external symbol ... ListCameraDevices`（编译无错、只有链接错，
+最容易误判成"声明缺失"）。此后改这类文件先看 `#if`/`#else` 分界，实现必须落在
+`#else`（Windows）分支内，桩分支只留空实现。
