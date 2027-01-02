@@ -3892,3 +3892,9 @@ ds_control 310、ds_app 601、ds_protocol 201、ds_ui 94 全绿，四包 analyze
 **如实标注的边界**：本轮只加密**控制面**（命令、回执、剪贴板、名单等信令），
 媒体面（音频 / 视频 / 文件分片）仍走各自裸流通道，未套会话密钥；跨 Android 与
 Windows 的真机指纹一致性未验（G-09）。
+
+## 141. 版本 0.4.5（E2EE 控制面）
+
+`apps/{desktop,mobile}/pubspec.yaml` 与两端 `lib/app_version.dart` 同步到 0.4.5，
+tag `v0.4.5` 触发 `release.yml` 产出 5 个资产（3 个 ABI 的 APK + setup.exe + zip）。
+本版唯一功能增量即 §140 的控制面端到端加密；真机验收项 G-09 需要两端都升到本版再比对指纹。
