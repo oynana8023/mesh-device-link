@@ -285,7 +285,27 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        SectionHeader(title: strings.sectionAudit),
+        // 回声消除：双端都要（Windows 是软件 AEC，Android 是系统 AEC），
+        // 所以放在平台分支之外，谁都能关。放在这里（audit 段之前）是为了
+        // 不打乱既有区块顺序，也不把上面的卡片推出视口。
+        SettingsTile(
+          title: strings.settingEchoCancellation,
+          value: settings.echoCancellation,
+          onChanged: (v) =>
+              repository.updateSettings(settings.copyWith(echoCancellation: v)),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 2, right: 2),
+          child: Text(
+            strings.settingEchoCancellationHint,
+            style: TextStyle(
+              fontSize: 12,
+              color: DSTheme.textSecondary,
+              height: 1.4,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12), SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
           EmptyHint(text: strings.emptyAudit)
         else

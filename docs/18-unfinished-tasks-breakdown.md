@@ -3639,3 +3639,42 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 `ds_app/test/stream_health_repository_test.dart` +6（无会话、等首帧、首帧后转在流、
 停会话回 null、诊断段带 silentMs/fps、dispose 后无挂起定时器）、
 `ds_ui` +1（沉默行出现与不占位）→ ds_control 289、ds_app 573、ds_ui 93。
+
+## 133. Windows 软件回声消除（AEC）与双端开关
+
+**起因**：双向同时出声的真实场景是「电脑外放 + 手机当麦」或反过来。
+Android 早就有系统级 `AcousticEchoCanceler`，Windows 侧 WASAPI **没有任何系统级 AEC 标志**
+（只有通信级 ducking），于是电脑当麦时会把本机扬声器漏回去的对端声音又送回对端，
+用户听到的就是自己的回声。这块此前一直是空的。
+
+**做法（算法）**：新增纯头文件 `apps/desktop/windows/runner/aec_core.h`，
+`mesh_aec::EchoCanceller`：512 阶 NLMS（48kHz 下约 10.6ms 尾长）、步长 mu=0.25、
+双讲保护、ERLE 与残差比统计、`Reset/Process/erle_db/residual_ratio/pending_reference`。
+**对齐责任放在调用方**：`Process(const float* ref, float* io, int n)` 要求 ref 与 mic
+第 i 个样本严格对应同一时刻，侧车从渲染历史按 `aec_delay_ms_`（默认 30ms）取窗完成配对。
+
+**算法上踩的两个坑（保留记录，别再重犯）**：
+1. 先做过「内部延迟线 + 块内超前」的自适应版本，实测只有 2.5dB 消除，等于没消——
+   原因是 NLMS 的收敛依赖样本级精确对齐，块级近似会把相关性抹平。改为调用方对齐后到 19.9dB。
+2. 双讲判据最初写成「回声估计能量为 0 且 mic 明显大 → 判双讲」，
+   但滤波器权重初始为零、回声估计恒为 0，于是**每个样本都被判成双讲**，滤波器永远学不动
+   （47k 次触发、0 增益）。改成用**参考能量**判据 `ref_energy>0 && mic_energy > 4*ref_energy`
+   才收敛正常——回声不可能长期比参考更响，只有本机人说话才会。
+
+**接线**：`CaptureLoop` 每块转换完调 `ApplyEchoCancellationIfDue`；
+`PlayAudioFrame` 在写入渲染缓冲时同步 `AppendAecReference` 记参考历史；
+`StopAudioCapture` 清历史。新桥 `setEchoCancellation`（`AppSettings.echoCancellation`，
+默认开），desktop / mobile `main` 启动各同步一次（`bootstrapEchoCancellation`）。
+Android 侧 `echoCancellationEnabled` 门控 `startMicCapture`，回执三态：
+「回声消除已开启」/「回声消除已被设置关闭」/「回声消除不可用」——**关掉也不假装开了**。
+诊断暗门新增探针 `audio.echoCancel`（算法、阶数、延迟窗、启用态）。
+
+**验证**：`tools/native/aec_core_test.cpp` 21 条断言全过（`ALL AEC CHECKS PASSED`）：
+纯回声 ERLE 19.9dB、参考未对齐仅 1.5dB（反证必须对齐）、双讲后残差/近端 0.87（语音留住）、
+无参考/参考不足时原样通过、空指针安全、`Reset` 后计数归零。
+Dart：`ds_app/test/echo_cancellation_test.dart` +4（启动默认下发开、落盘为关时下发关、
+切换立刻下发、`AppSettings` 缺字段回落开且往返保持）→ ds_app 577。
+
+**边界（如实）**：ECNR 只做回声消除，不做降噪与增益（Android 仍有系统降噪）；
+参数固定 48k / 512 阶，非 48k 采样会按比例缩短尾长（侧车取窗已按采样率换算）；
+**听感需真机验证**（云端 Linux 不能跑 Windows 音频栈），属于待真机确认 G 项。

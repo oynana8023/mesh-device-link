@@ -126,6 +126,7 @@
 | G-04 | 原生采集真机回包是否非空 | 取决于桥接是否生效，云端无法交叉编译运行 | 双端概览指标 / 进程截图 |
 | G-05 | Windows 工具链真机读数 | Linux 不能编译 Windows exe | Windows 真机运行读数 |
 | G-06 | NAT / AP 隔离下入站可达性 | 模拟器/隔离网络常拦入站 | 真机网络实测 |
+| G-07 | 双向同时出声时的回声消除听感（Windows 软件 AEC / Android 系统 AEC） | 云端 Linux 跑不了 Windows 音频栈，ERLE 只能本地纯算术验证（19.9dB） | 「电脑外放 + 手机当麦」实录或主观听感描述 |
 
 > 真机复测勾选表：控制链路 [20](20-m-a-real-device-checklist.md)、音频双向 [21](21-m-b-audio-real-device-checklist.md)、视频/副屏 [23](23-m-c-video-real-device-checklist.md)、编解码/安全 [24](24-m-d-codec-security-real-device-checklist.md)、工程化收尾 [25](25-m-e-engineering-real-device-checklist.md)。
 

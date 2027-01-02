@@ -45,6 +45,12 @@ class AppSettings {
   /// 退出统一走托盘右键菜单。后台常驻的用户预期就是这个，但必须让用户能改。
   final bool closeToTray;
 
+  /// 回声消除（默认开）：麦克风采集时减掉本机扬声器漏回去的远端声音。
+  ///
+  /// Windows 走侧车里的软件 AEC（没有系统级接口），Android 走系统
+  /// AcousticEchoCanceler。双向同时出声（电脑外放 + 手机当麦）时关掉会明显听到回声。
+  final bool echoCancellation;
+
   /// 后台连接常驻（默认开）：锁屏 / 熄屏 / 切后台时用前台服务托住通道。
   /// 关闭后交给系统回收，适合「只在用的时候连」的场景，但会明显更易掉线。
   final bool backgroundKeepAlive;
@@ -62,6 +68,7 @@ class AppSettings {
     this.backgroundKeepAlive = true,
     this.transferInboxPath = '',
     this.closeToTray = true,
+    this.echoCancellation = true,
     this.commandWhitelist = const [],
   });
 
@@ -78,6 +85,7 @@ class AppSettings {
     bool? backgroundKeepAlive,
     String? transferInboxPath,
     bool? closeToTray,
+    bool? echoCancellation,
     List<CommandWhitelistEntry>? commandWhitelist,
   }) =>
       AppSettings(
@@ -93,6 +101,7 @@ class AppSettings {
         backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
         transferInboxPath: transferInboxPath ?? this.transferInboxPath,
         closeToTray: closeToTray ?? this.closeToTray,
+        echoCancellation: echoCancellation ?? this.echoCancellation,
         commandWhitelist: commandWhitelist ?? this.commandWhitelist,
       );
 
@@ -109,6 +118,7 @@ class AppSettings {
         'backgroundKeepAlive': backgroundKeepAlive,
         'transferInboxPath': transferInboxPath,
         'closeToTray': closeToTray,
+        'echoCancellation': echoCancellation,
         'commandWhitelist':
             commandWhitelist.map((entry) => entry.toJson()).toList(),
       };
@@ -129,6 +139,7 @@ class AppSettings {
         backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
         transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
         closeToTray: asBoolOr(json['closeToTray'], true),
+        echoCancellation: asBoolOr(json['echoCancellation'], true),
         commandWhitelist: (json['commandWhitelist'] is List
                 ? json['commandWhitelist'] as List
                 : const [])

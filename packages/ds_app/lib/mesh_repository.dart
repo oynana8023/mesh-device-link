@@ -864,6 +864,7 @@ class MeshRepository extends ChangeNotifier {
     _applyBackgroundKeepAlive(settings.backgroundKeepAlive);
     unawaited(_applyClipboardWatch(settings.clipboardSync));
     _applyCloseToTray(settings.closeToTray);
+    _applyEchoCancellation(settings.echoCancellation);
     _applyCommandWhitelist(settings.commandWhitelist);
     _notify();
   }
@@ -906,6 +907,19 @@ class MeshRepository extends ChangeNotifier {
     }
     _notify();
   }
+
+  /// 把「回声消除」开关下发到原生；未落地该桥的平台静默忽略。
+  ///
+  /// Windows 侧车是软件 AEC（NLMS），Android 走系统 AcousticEchoCanceler。
+  void _applyEchoCancellation(bool enabled) {
+    _platformBridge?.invokeMethod<bool>('setEchoCancellation', {
+      'enabled': enabled,
+    }).catchError((_) => null);
+  }
+
+  /// 启动时同步一次回声消除设置，避免落盘的开关与运行期不一致。
+  void bootstrapEchoCancellation() =>
+      _applyEchoCancellation(_settings.echoCancellation);
 
   /// 把「关闭窗口最小化到托盘」开关下发到原生（Windows）；无此语义的平台静默忽略。
   void _applyCloseToTray(bool enabled) {

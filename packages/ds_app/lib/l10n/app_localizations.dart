@@ -69,6 +69,11 @@ class AppStringsDictionary {
   String audioLatencyLabel(int ms) =>
       _isEn ? 'Link delay ~$ms ms' : AppStrings.audioLatencyLabel(ms);
 
+  String get settingEchoCancellation => _isEn ? 'Echo cancellation' : '回声消除';
+  String get settingEchoCancellationHint => _isEn
+      ? 'Removes the peer audio that leaks back into the mic. Turn it off only if you want to hear your own echo when both sides speak at once.'
+      : AppStrings.settingEchoCancellationHint;
+
   /// 音频会话已连上但还没有首帧时的占位文案。
   String get awaitingFirstAudio =>
       _isEn ? 'Connected, waiting for first audio…' : '已连上，等待首帧音频…';

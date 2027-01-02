@@ -169,6 +169,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _repo.bootstrapClipboardSync();
     // 托盘行为：把落盘的「关闭即收起」设置同步给原生，避免运行期与设置不一致。
     _repo.bootstrapCloseToTray();
+    _repo.bootstrapEchoCancellation();
     // 白名单要给原生一份运行期副本，否则重启后「命令执行」全部被拒。
     _repo.bootstrapCommandWhitelist();
     unawaited(_repo.bootstrapLocalHardware());

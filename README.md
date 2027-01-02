@@ -110,7 +110,7 @@
 - **电脑 GPU 指标**：占用/显存走系统 PDH `GPU Engine` 计数器（NVIDIA/AMD/Intel 通用、免 SDK），温度/功耗走动态加载的 `nvml.dll`；诊断日志含 `gpu.engine`、`gpu.nvml`、`gpu.source` 三项通路自检。
 - **声音落到哪台音响**：对端可列输出端点（`audioOutputList`）并指定端点（`audioOutputSet`），回执带 `data` 回传清单；Windows 走 IMMDeviceEnumerator，Android 走 AudioTrack.setPreferredDevice。
 - **授权弹窗**：对端要征用本机摄像头 / 麦克风 / 喇叭时本地弹窗征询，拒绝即回落 `peripheralStop`，同一会话不重复打扰。
-- **回声消除**：Android 麦克风采集自动挂 `AcousticEchoCanceler` + `NoiseSuppressor`，按设备实际 `enabled` 状态回执，诊断日志含 `audio.aec` 自检。
+- **回声消除（双端）**：Android 麦克风采集自动挂 `AcousticEchoCanceler` + `NoiseSuppressor`，按设备实际 `enabled` 状态回执，诊断日志含 `audio.aec` 自检；Windows 没有系统级 AEC，改用自研软件 AEC（`aec_core.h`，512 阶 NLMS + 双讲保护，参考信号按渲染延迟从历史取窗对齐，本地实测纯回声 ERLE 19.9dB、双讲时语音保留 0.87），设置页「回声消除」开关双端生效、关掉时回执如实写「已被设置关闭」。
 - **音频已压缩**：IMA-ADPCM 4:1（Dart 侧纯算术、双端同构）把 PCM16 约 1.4Mbps 压到约 350kbps；再往上是 AAC-LC（Windows MF MFT / Android MediaCodec），48kHz 立体声 128kbps，「能编能解」才声明。Opus 仍缺原生编码器。
 - **画质自适应已闭环**：接收端按实测帧率 / 缺帧率自动给采集端下发 `videoQualitySet`（JPEG 质量 + 帧率上限），Windows / Android 双端热调不重启采集，卡片上直接显示当前档位。
 - **敏感值加密已落地**：设备 ID 与中继令牌经原生后端加密落盘——Windows 走 DPAPI（当前用户作用域），Android 走 Keystore AES-256-GCM（密钥在 TEE / StrongBox）；原生不可用时回退明文且不丢值，诊断日志含 `secret.dpapi` 自检。

@@ -1697,6 +1697,23 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
     }
   }
 
+  // 软件回声消除：Windows 没有系统级 AEC，这里的 NLMS 抵消是否真的在跑。
+  {
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    const bool running = aec_enabled_ && aec_.processed_samples() > 0;
+    const std::string status =
+        !aec_enabled_ ? "disabled" : (running ? "ok" : "empty");
+    std::string note = aec_skip_reason_;
+    if (note.empty() && !running) note = "尚未处理过麦克风采集（没有可用参考）";
+    probes.push_back(ProbeEntry(
+        "audio.echoCancel", "mesh_aec::EchoCanceller",
+        "Process(NLMS 512 阶)", status,
+        flutter::EncodableValue(std::string(
+            "ERLE " + std::to_string(static_cast<int>(aec_last_erle_db_)) +
+            " dB · 参考延迟 " + std::to_string(aec_delay_ms_) + " ms")),
+        note));
+  }
+
   // 开机以来运行时长（ms）：kernel32 GetTickCount64，恒可读。
   probes.push_back(ProbeEntry("system.uptime", "kernel32", "GetTickCount64",
       "ok", static_cast<int64_t>(GetTickCount64()), ""));
@@ -2564,6 +2581,8 @@ bool MeshPlatformHandler::PlayAudioFrame(const flutter::EncodableValue& payload,
   }
 
   AppendPcm16Input(pcm.data(), pcm.size(), src_channels, render_convert_);
+  // 同一份远端音频同时喂给回声消除当参考：麦克风里「扬声器漏回去」的就是它。
+  AppendAecReference(pcm, src_rate, src_channels);
   const bool device_float = MixFormatIsFloat(audio_format_);
   const std::vector<BYTE> converted = ProduceConverted(render_convert_, device_float);
   const size_t frame_bytes = static_cast<size_t>(device_channels) *
@@ -2717,6 +2736,7 @@ bool MeshPlatformHandler::StartAudioCapture(const std::string& source,
                 target_channels, MixFormatIsFloat(format), false);
 
   capture_running_ = true;
+  capture_is_mic_ = useMic;
   enumerator->Release();
 
   // 「本机声音借给对端」的落地语义：loopback 采集期间静音本机输出，
@@ -2763,8 +2783,10 @@ void MeshPlatformHandler::CaptureLoop() {
                        capture_convert_);
       }
       // 转成协商规格的 PCM16（单声道时已降混），再按字节列表上行。
-      const std::vector<BYTE> pcm = ProduceConverted(capture_convert_, false);
+      std::vector<BYTE> pcm = ProduceConverted(capture_convert_, false);
       if (!pcm.empty()) {
+        // 麦克风采集才消回声：系统回环本来就不该减别人的声音。
+        ApplyEchoCancellationIfDue(capture_is_mic_.load(), pcm);
         flutter::EncodableList chunk;
         chunk.reserve(pcm.size());
         for (const BYTE byte : pcm) {
@@ -2779,8 +2801,120 @@ void MeshPlatformHandler::CaptureLoop() {
   }
 }
 
+void MeshPlatformHandler::AppendAecReference(const std::vector<BYTE>& pcm,
+                                             int src_rate, int src_channels) {
+  if (pcm.size() < 2) return;
+  const int rate = src_rate > 0 ? src_rate : 44100;
+  const int channels = src_channels > 0 ? src_channels : 1;
+  const size_t frame_bytes = static_cast<size_t>(channels) * 2u;
+  if (frame_bytes == 0) return;
+
+  std::lock_guard<std::mutex> lock(aec_mutex_);
+  // 采样率变了要整段重建：拿不同采样率的参考去抵消只会越消越糟。
+  if (aec_ref_rate_ != rate) {
+    aec_ref_rate_ = rate;
+    aec_ref_history_.assign(static_cast<size_t>(rate) / 2u, 0.0f);  // 0.5s
+    aec_ref_write_ = 0;
+    aec_ref_filled_ = 0;
+    aec_.SetDelayMs(aec_delay_ms_, rate);
+    aec_.Reset();
+  }
+  if (aec_ref_history_.empty()) return;
+  const size_t capacity = aec_ref_history_.size();
+  const size_t frames = pcm.size() / frame_bytes;
+  for (size_t f = 0; f < frames; ++f) {
+    float sum = 0.0f;
+    for (int c = 0; c < channels; ++c) {
+      const size_t off = f * frame_bytes + static_cast<size_t>(c) * 2u;
+      int16_t raw = 0;
+      std::memcpy(&raw, pcm.data() + off, 2);
+      sum += static_cast<float>(raw) / 32768.0f;
+    }
+    aec_ref_history_[aec_ref_write_] = sum / static_cast<float>(channels);
+    aec_ref_write_ = (aec_ref_write_ + 1) % capacity;
+    if (aec_ref_filled_ < capacity) ++aec_ref_filled_;
+  }
+}
+
+bool MeshPlatformHandler::ReadAecWindow(int target_rate, int n,
+                                        std::vector<float>& out) {
+  if (n <= 0) return false;
+  const int rate = target_rate > 0 ? target_rate : 0;
+  if (rate == 0) return false;
+  std::lock_guard<std::mutex> lock(aec_mutex_);
+  if (aec_ref_rate_ != rate || aec_ref_history_.empty()) return false;
+  const size_t capacity = aec_ref_history_.size();
+  const size_t delay = static_cast<size_t>(
+      (static_cast<long long>(aec_delay_ms_) * rate) / 1000);
+  // 需要「n 个样本 + 延迟」的历史才谈得上对齐，没攒够就先不消。
+  if (aec_ref_filled_ < static_cast<size_t>(n) + delay + 1) return false;
+  out.resize(static_cast<size_t>(n));
+  // 当前写位置对应「最新的远端音频」；把它往回退 delay + n 个样本，
+  // 取到的正是此刻出现在麦克风里的那段源头。
+  const size_t start = (aec_ref_write_ + capacity - delay - static_cast<size_t>(n)) %
+                       capacity;
+  for (size_t i = 0; i < static_cast<size_t>(n); ++i) {
+    out[i] = aec_ref_history_[(start + i) % capacity];
+  }
+  return true;
+}
+
+void MeshPlatformHandler::ApplyEchoCancellationIfDue(bool is_mic,
+                                                     std::vector<BYTE>& pcm) {
+  if (!is_mic) return;
+  if (!aec_enabled_) {
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    aec_skip_reason_ = "回声消除已在设置中关闭";
+    return;
+  }
+  const int channels = capture_convert_.dst_channels;
+  const int rate = static_cast<int>(capture_convert_.dst_rate);
+  if (channels != 1) {
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    aec_skip_reason_ = "本路为双声道输出，未做回声消除（仅单声道）";
+    return;
+  }
+  if (pcm.size() < 2 || pcm.size() % 2 != 0) return;
+  const int n = static_cast<int>(pcm.size() / 2);
+  std::vector<float> ref;
+  if (!ReadAecWindow(rate, n, ref)) {
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    aec_skip_reason_ = "参考音频不足（本机此刻没有外放对端声音或采样率不一致）";
+    return;
+  }
+  std::vector<float> mic(static_cast<size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    int16_t raw = 0;
+    std::memcpy(&raw, pcm.data() + static_cast<size_t>(i) * 2u, 2);
+    mic[static_cast<size_t>(i)] = static_cast<float>(raw) / 32768.0f;
+  }
+  float erle = 0.0f;
+  {
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    erle = aec_.Process(ref.data(), mic.data(), n);
+    aec_last_erle_db_ = erle;
+    aec_skip_reason_.clear();
+  }
+  for (int i = 0; i < n; ++i) {
+    float v = mic[static_cast<size_t>(i)];
+    if (v > 1.0f) v = 1.0f;
+    if (v < -1.0f) v = -1.0f;
+    const int16_t out = static_cast<int16_t>(v * 32767.0f);
+    std::memcpy(pcm.data() + static_cast<size_t>(i) * 2u, &out, 2);
+  }
+}
+
 void MeshPlatformHandler::StopAudioCapture() {
   ClearConvert(true);
+  capture_is_mic_ = false;
+  {
+    // 采集停了，参考历史也过期了：留着会让下一段会话拿旧声音去抵消。
+    std::lock_guard<std::mutex> lock(aec_mutex_);
+    aec_ref_history_.clear();
+    aec_ref_write_ = 0;
+    aec_ref_filled_ = 0;
+    aec_.Reset();
+  }
   // 停止采集即还声：把推流期间静音的本机输出复原（只在我们确实静音过时动）。
   if (g_self_output_muted.exchange(false)) {
     std::string mute_message;
@@ -3005,6 +3139,33 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
     mesh_tray::close_to_tray() = enabled;
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (method == "setEchoCancellation") {
+    // 入参 {"enabled": bool, "delayMs": int?}：Windows 侧软件 AEC 的开关与参考延迟。
+    bool enabled = true;
+    int delay_ms = 0;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      if (auto it = args->find(flutter::EncodableValue("enabled"));
+          it != args->end()) {
+        if (const auto* flag = std::get_if<bool>(&it->second)) enabled = *flag;
+      }
+      if (auto it = args->find(flutter::EncodableValue("delayMs"));
+          it != args->end()) {
+        if (const auto* n = std::get_if<int32_t>(&it->second)) delay_ms = *n;
+      }
+    }
+    {
+      std::lock_guard<std::mutex> lock(aec_mutex_);
+      aec_enabled_ = enabled;
+      if (delay_ms > 0 && delay_ms <= 500) {
+        aec_delay_ms_ = delay_ms;
+        if (aec_ref_rate_ > 0) aec_.SetDelayMs(aec_delay_ms_, aec_ref_rate_);
+      }
+      if (!enabled) aec_.Reset();
+      aec_skip_reason_.clear();
+    }
     result->Success(flutter::EncodableValue(true));
     return;
   }

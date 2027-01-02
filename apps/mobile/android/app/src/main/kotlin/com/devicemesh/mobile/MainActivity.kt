@@ -98,6 +98,9 @@ class MainActivity : FlutterActivity() {
   private var micRecord: AudioRecord? = null
   private var micThread: Thread? = null
 
+  /// 回声消除开关（设置页下发）：关闭后麦克风采集不再挂系统 AEC。
+  private var echoCancellationEnabled = true
+
   /// 采集循环标志；置 false 后线程退出并释放 AudioRecord。
   @Volatile
   private var micCapturing = false
@@ -635,6 +638,12 @@ class MainActivity : FlutterActivity() {
             Uri.parse("package:$packageName")
           )
           startActivity(intent)
+          result.success(true)
+        }
+
+        // 回声消除开关：麦克风采集启动时决定是否挂系统 AcousticEchoCanceler。
+        "setEchoCancellation" -> {
+          echoCancellationEnabled = call.argument<Boolean>("enabled") ?: true
           result.success(true)
         }
 
@@ -1699,7 +1708,9 @@ class MainActivity : FlutterActivity() {
     // 回声消除 / 降噪挂在同一个 audioSession 上；一路失败不影响采集本身。
     val sessionId = record.audioSessionId
     val aecOn = runCatching {
-      if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+      if (!echoCancellationEnabled) {
+        false
+      } else if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
         micEchoCanceler =
           android.media.audiofx.AcousticEchoCanceler.create(sessionId)?.apply {
             enabled = true
@@ -1736,7 +1747,13 @@ class MainActivity : FlutterActivity() {
     }
     micThread?.start()
     val extras = buildList {
-      add(if (aecOn) "回声消除已开启" else "回声消除不可用")
+      add(
+        when {
+          aecOn -> "回声消除已开启"
+          !echoCancellationEnabled -> "回声消除已被设置关闭"
+          else -> "回声消除不可用"
+        }
+      )
       add(if (nsOn) "降噪已开启" else "降噪不可用")
     }
     result.success(ok("麦克风采集已启动（${extras.joinToString("，")}）"))

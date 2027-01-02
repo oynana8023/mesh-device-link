@@ -100,6 +100,9 @@ Future<void> main() async {
     transferHistory: TransferHistoryStore(),
   );
 
+  // 启动就把回声消除开关同步给原生：默认开，但用户关过就按关的来。
+  repo.bootstrapEchoCancellation();
+
   runApp(DeviceMeshApp(repo: repo));
 }
 

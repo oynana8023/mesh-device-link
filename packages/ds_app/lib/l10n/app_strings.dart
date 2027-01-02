@@ -251,6 +251,9 @@ abstract final class AppStrings {
   static const commandWhitelistInvalidId = '标识不合法：不含空格与控制字符，最长 32 位';
   static const commandWhitelistInvalidPath = '路径必须是以 .exe 结尾的完整路径';
   static const commandWhitelistRemoved = '已删除该条目';
+  static const settingEchoCancellation = '回声消除';
+  static const settingEchoCancellationHint =
+      '麦克风采集时减掉本机扬声器漏回去的对端声音。双向同时出声（电脑外放 + 手机当麦）时关掉会明显听到自己的回声。';
   static String audioLatencyLabel(int ms) => '链路延迟 ~$ms ms';
   static String audioLatencyWithDropsLabel(int ms, int drops) =>
       '链路延迟 ~$ms ms · 已丢 $drops 帧迟到帧';

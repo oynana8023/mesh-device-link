@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "aec_core.h"
 #include "audio_format_convert.h"
 #include "audio_pcm_ring.h"
 #include "gpu_telemetry.h"
@@ -74,11 +75,40 @@ class MeshPlatformHandler {
   std::mutex capture_mutex_;
   std::thread capture_thread_;
   std::atomic<bool> capture_running_{false};
+  /// 本次采集是否麦克风（true）而非系统回环（false）：只有麦克风才做 AEC。
+  std::atomic<bool> capture_is_mic_{false};
   IAudioClient* capture_client_ = nullptr;
   IAudioCaptureClient* audio_capture_ = nullptr;
   WAVEFORMATEX* capture_format_ = nullptr;
   /// 采集转换状态：输入为端点混音格式，输出为会话协商规格（PCM16）。
   AudioConvertState capture_convert_;
+
+  // —— 软件回声消除（Windows 没有系统级 AEC，只能自己消）——
+  // 参考信号 = 本机正在外放的远端音频；麦克风采集里减掉「扬声器漏回去」的部分。
+  // 只在这一路是麦克风采集、目标单声道、且参考与本路同采样率时启用；
+  // 条件不满足就如实跳过（诊断探针写明原因），绝不假装消过。
+  std::mutex aec_mutex_;
+  mesh_aec::EchoCanceller aec_;
+  /// 远端音频单声道历史（float，aec_ref_rate_ 采样率），供按延迟取窗。
+  std::vector<float> aec_ref_history_;
+  /// 环形写指针与已填量；容量按采样率算 0.5 秒。
+  size_t aec_ref_write_ = 0;
+  size_t aec_ref_filled_ = 0;
+  int aec_ref_rate_ = 0;
+  /// 取窗延迟：扬声器到麦克风的声学延迟 + 渲染缓冲，默认 30ms。
+  int aec_delay_ms_ = 30;
+  bool aec_enabled_ = true;
+  /// 最近一次 AEC 启用判定与实测 ERLE（进诊断 / 回读，不编数）。
+  std::string aec_skip_reason_;
+  float aec_last_erle_db_ = 0.0f;
+
+  /// 把远端 PCM16 帧（src 规格）转单声道 float 追加进参考历史。
+  void AppendAecReference(const std::vector<BYTE>& pcm, int src_rate,
+                          int src_channels);
+  /// 取 n 个「与当前麦克风样本对齐」的参考样本；不可用时返回 false。
+  bool ReadAecWindow(int target_rate, int n, std::vector<float>& out);
+  /// 对一段已转换好的 PCM16 采集数据做消回声；条件不满足则原样返回并记原因。
+  void ApplyEchoCancellationIfDue(bool is_mic, std::vector<BYTE>& pcm);
 
   /// 入站 H.264 解码（Media Foundation）：Annex-B 进，JPEG 出，交 Dart 的
   /// `Image.memory` 渲染。惰性创建，几帧解不出来就 Stop 掉重来，不常驻占资源。
