@@ -4967,8 +4967,13 @@ class MeshRepository extends ChangeNotifier {
   PlaybackClockAligner Function() playbackAlignerFactory =
       PlaybackClockAligner.new;
 
-  /// 某路音频累计丢掉的迟到帧数。
-  @visibleForTesting
+  /// 某路音频当前估计的链路时延（毫秒）：采集时刻到本机交付时刻的差值。
+  ///
+  /// 没收到过带时间戳的帧时返回 null——不拿「0ms」冒充一个测出来的值。
+  int? audioLinkLatencyMsOf(String peerId, PeripheralRole role) =>
+      _playbackAligners[_peripheralKey(peerId, role)]?.offsetMs;
+
+  /// 某路音频累计丢掉的迟到帧数（诊断 / 外设卡片展示用）。
   int lateAudioDropsOf(String peerId, PeripheralRole role) =>
       _lateAudioDrops[_peripheralKey(peerId, role)] ?? 0;
 

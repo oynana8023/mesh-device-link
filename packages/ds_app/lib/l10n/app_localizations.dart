@@ -66,6 +66,13 @@ class AppStringsDictionary {
   String get cancel => _isEn ? 'Cancel' : AppStrings.cancel;
 
   String get save => _isEn ? 'Save' : '保存';
+  String audioLatencyLabel(int ms) =>
+      _isEn ? 'Link delay ~$ms ms' : AppStrings.audioLatencyLabel(ms);
+
+  String audioLatencyWithDropsLabel(int ms, int drops) => _isEn
+      ? 'Link delay ~$ms ms · $drops late frames dropped'
+      : AppStrings.audioLatencyWithDropsLabel(ms, drops);
+
   String get reject => _isEn ? 'Decline' : AppStrings.reject;
   String get accept => _isEn ? 'Accept' : AppStrings.accept;
   String get retry => _isEn ? 'Retry' : AppStrings.retry;

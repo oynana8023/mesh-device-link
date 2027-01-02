@@ -3494,4 +3494,22 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 **验证**：新 `packages/ds_control/test/playback_clock_aligner_test.dart` 11 条（锚定、准时、
 缺时间戳、迟到丢弃、容差内不漂移、EWMA 快慢档、偏早、跳变重锚、连续迟到重锚、准时打断
 计数、takeLateDrops、reset）；新 `packages/ds_app/test/playback_clock_test.dart` 4 条
-（准时照播、迟到丢弃且计数、缺时间戳放行、停止会话清理）→ ds_control 281、ds_app 549。
+（准时照播、迟到丢弃且计数、缺时间戳放行、停止会话清理）→ ds_control 281、ds_app 549；§127 再补 1 条时延取值用例后 ds_app 550、ds_ui 91。
+
+## §127 音频链路时延上屏：把「能不能当音响」的第一判据摆出来
+
+**问题**：§126 已经能算出「采集时刻 → 本机交付时刻」的偏移，但这个数只活在代码里。
+真机验收时用户只能凭感觉说「有点慢 / 好像还行」，出问题也没法定位是网络还是本机。
+
+**做法**
+- `MeshRepository.audioLinkLatencyMsOf(peerId, role)`：直接取该路对齐器当前的偏移估计；
+  **没收到过带时间戳的帧时返回 null**，绝不拿 `0ms` 冒充「测出来的值」。
+- `lateAudioDropsOf` 去掉 `@visibleForTesting`：它是正常运行期观测值，外设卡片要用。
+- `PeripheralCard` 新增 `latencyLabel`（可有可无的一行小字，无值不占位）；概览页在
+  **音频 sink 会话**上拼出文案：有丢帧写「链路延迟 ~120 ms · 已丢 2 帧迟到帧」，
+  没丢帧只写时延。视频会话不显示——延迟判据对它们是画质而不是听感。
+- 文案进 l10n（`audioLatencyLabel` / `audioLatencyWithDropsLabel`，中英双份）。
+
+**验证**：`packages/ds_ui/test/widget_test.dart` 加 1 条（有采样才出现、无采样不占位）；
+`packages/ds_app/test/playback_clock_test.dart` 加 1 条（无帧为 null、有帧后落在合理区间）
+→ ds_ui 91、ds_app 550。

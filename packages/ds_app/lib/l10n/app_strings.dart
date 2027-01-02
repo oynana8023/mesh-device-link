@@ -249,6 +249,9 @@ abstract final class AppStrings {
   static const commandWhitelistInvalidId = '标识不合法：不含空格与控制字符，最长 32 位';
   static const commandWhitelistInvalidPath = '路径必须是以 .exe 结尾的完整路径';
   static const commandWhitelistRemoved = '已删除该条目';
+  static String audioLatencyLabel(int ms) => '链路延迟 ~$ms ms';
+  static String audioLatencyWithDropsLabel(int ms, int drops) =>
+      '链路延迟 ~$ms ms · 已丢 $drops 帧迟到帧';
   static const sectionMaintain = '维护';
   static const sectionPeripheral = '外设复用';
   static const sectionDir = '共享目录（只读）';

@@ -359,6 +359,26 @@ class _OverviewPageState extends State<OverviewPage> {
 ///
 /// 采集、编码与播放尚未落地，卡片按能力声明与对端在线情况置可用 / 禁用；
 /// 未接入角色的开关禁用，不展示假成功。
+/// 音频 sink 会话的链路时延文案：只有真收到过带时间戳的帧才有值，否则返回 null。
+String? _audioLatencyLabel(
+  BuildContext context,
+  MeshRepository repository,
+  String? peerId,
+  PeripheralRole role,
+  PeripheralStreamSession? session,
+  bool isVideo,
+) {
+  if (isVideo || peerId == null || session == null) return null;
+  if (session.direction != PeripheralStreamDirection.sink) return null;
+  final ms = repository.audioLinkLatencyMsOf(peerId, role);
+  if (ms == null || ms < 0) return null;
+  final drops = repository.lateAudioDropsOf(peerId, role);
+  final strings = AppLocalizations.of(context).strings;
+  return drops > 0
+      ? strings.audioLatencyWithDropsLabel(ms, drops)
+      : strings.audioLatencyLabel(ms);
+}
+
 List<Widget> _peripheralSection(
   BuildContext context,
   MeshRepository repository,
@@ -430,6 +450,14 @@ List<Widget> _peripheralSection(
               peerId != null
           ? repository.videoQualityOf(peerId, role).label
           : null,
+      latencyLabel: _audioLatencyLabel(
+        context,
+        repository,
+        peerId,
+        role,
+        session,
+        isVideo,
+      ),
       // 编码行：只写会话真的协商成了什么，没有会话就不写。
       codecLabel: session == null
           ? null

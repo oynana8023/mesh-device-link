@@ -162,6 +162,24 @@ void main() {
     expect(find.textContaining('丢包'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 时延行只在有采样时出现，另有取舍时不冒充零丢帧', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.active,
+      latencyLabel: '链路延迟 ~120 ms',
+    )));
+    expect(find.text('链路延迟 ~120 ms'), findsOneWidget);
+
+    // 没有采样（还没收到带时间戳的帧）就不写这一行，不拿 0ms 冒充测出来的值。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.active,
+    )));
+    expect(find.textContaining('链路延迟'), findsNothing);
+  });
+
   testWidgets('PeripheralCard 视频会话已连接但无首帧时给等待提示', (tester) async {
     await tester.pumpWidget(wrap(const PeripheralCard(
       role: PeripheralRole.extendedScreen,

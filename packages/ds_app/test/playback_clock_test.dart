@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:ds_app/ds_app.dart';
-import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +189,23 @@ void main() {
 
     expect(repo.lateAudioDropsOf('p1', PeripheralRole.speaker), 0);
     expect(messenger.callsTo('playAudioFrame'), 1);
+    repo.dispose();
+  });
+
+  test('链路时延取自对齐器：收到带时间戳帧后才有值，没帧时为 null', () async {
+    final (repo, channel, _) = await _openSink();
+    expect(repo.audioLinkLatencyMsOf('p1', PeripheralRole.speaker), isNull);
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    channel.emit(Uint8List.fromList(List.filled(192, 1)),
+        seq: 0, timestampMs: now - 120);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+
+    final latency = repo.audioLinkLatencyMsOf('p1', PeripheralRole.speaker);
+    expect(latency, isNotNull);
+    // 采集发生在 120ms 前，估计值应落在合理范围（不要求精确等于 120）。
+    expect(latency!, greaterThanOrEqualTo(100));
+    expect(latency, lessThan(4000));
     repo.dispose();
   });
 }

@@ -33,6 +33,12 @@ class PeripheralCard extends StatelessWidget {
   /// 当前视频画质档位文案（如 `JPEG 50% · 8fps`）；非视频会话或未调节为 null。
   final String? tuningLabel;
 
+  /// 链路时延文案（如 `链路延迟 ~120ms`）；音频 sink 还没有采样时为 null。
+  ///
+  /// 这一行是给真机验收用的：延迟多少是「能不能当音响」的第一判据，
+  /// 不让用户凭感觉猜。
+  final String? latencyLabel;
+
   /// 当前链路真正在用的编码（如 `H.264` / `IMA-ADPCM 4:1`）；未知或未协商为 null。
   ///
   /// 这一行是「别骗人」的关键：协商回落、编码器失灵回落，都会在这里如实变字。
@@ -92,6 +98,7 @@ class PeripheralCard extends StatelessWidget {
     this.quality,
     this.tuningLabel,
     this.codecLabel,
+    this.latencyLabel,
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
@@ -246,6 +253,17 @@ class PeripheralCard extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                         codecLabel!,
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: DSTheme.textSecondary),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+              // 时延：音频当音响时最关键的一行，有采样才显示。
+              latencyLabel != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        latencyLabel!,
                         style: theme.textTheme.labelSmall
                             ?.copyWith(color: DSTheme.textSecondary),
                       ),
