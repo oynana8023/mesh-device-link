@@ -2175,6 +2175,102 @@ void RemoveTrayIcon() {
   g_tray_ready = false;
 }
 
+/// 接收端「命令白名单」：对端只能按 id 选这里的条目，路径与参数都由本机持有。
+///
+/// 为什么不在原生侧读配置文件：白名单属于应用设置（Flutter 侧已落盘），
+/// 原生只保存运行期副本，启动时由 Dart 下发一次——两处存储必然漂移，只留一处。
+struct CommandWhitelistEntry {
+  std::string id;
+  std::string label;
+  std::string path;
+  std::vector<std::string> args;
+};
+
+std::mutex g_whitelist_mutex;
+std::vector<CommandWhitelistEntry> g_command_whitelist;
+
+/// 用双引号包参数（Windows 命令行解析规则：内部引号需用反斜杠转义）。
+std::wstring QuoteArg(const std::wstring& arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\"") == std::wstring::npos) {
+    return arg;
+  }
+  std::wstring quoted = L"\"";
+  size_t backslashes = 0;
+  for (const wchar_t ch : arg) {
+    if (ch == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    if (ch == L'"') {
+      quoted.append(backslashes * 2 + 1, L'\\');
+      quoted.push_back(L'"');
+    } else {
+      quoted.append(backslashes, L'\\');
+      quoted.push_back(ch);
+    }
+    backslashes = 0;
+  }
+  quoted.append(backslashes * 2, L'\\');
+  quoted.push_back(L'"');
+  return quoted;
+}
+
+/// 执行白名单里的一条命令；只接受 id，任何情况都不接受对端传来的路径。
+bool RunWhitelistedCommand(const std::string& id, std::string& message) {
+  CommandWhitelistEntry entry;
+  {
+    std::lock_guard<std::mutex> lock(g_whitelist_mutex);
+    const auto found = std::find_if(
+        g_command_whitelist.begin(), g_command_whitelist.end(),
+        [&id](const CommandWhitelistEntry& item) { return item.id == id; });
+    if (found == g_command_whitelist.end()) {
+      message = "白名单里没有这条命令：" + id + "（请先在本机设置页添加）";
+      return false;
+    }
+    entry = *found;
+  }
+  if (entry.path.empty()) {
+    message = "白名单条目的可执行文件路径为空";
+    return false;
+  }
+  const std::wstring wide_path = Utf8ToWide(entry.path);
+  // 只放行 .exe：.bat / .ps1 等于把解释器交出去，等于任意命令执行。
+  const auto dot = wide_path.find_last_of(L'.');
+  if (dot == std::wstring::npos || wide_path.substr(dot) != L".exe") {
+    message = "只允许执行 .exe，脚本类路径已拒绝";
+    return false;
+  }
+  const DWORD attr = GetFileAttributesW(wide_path.c_str());
+  if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    message = "可执行文件不存在：" + entry.path;
+    return false;
+  }
+
+  std::wstring command_line = QuoteArg(wide_path);
+  for (const auto& arg : entry.args) {
+    command_line.push_back(L' ');
+    command_line += QuoteArg(Utf8ToWide(arg));
+  }
+  // CreateProcessW 要求可写缓冲区，用 vector 兜住生命周期。
+  std::vector<wchar_t> mutable_cmd(command_line.begin(), command_line.end());
+  mutable_cmd.push_back(L'\0');
+
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(STARTUPINFOW);
+  PROCESS_INFORMATION process{};
+  const BOOL started = CreateProcessW(
+      wide_path.c_str(), mutable_cmd.data(), nullptr, nullptr, FALSE,
+      CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+  if (started == FALSE) {
+    message = "创建进程失败：" + std::to_string(GetLastError());
+    return false;
+  }
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  message = "已执行：" + (entry.label.empty() ? entry.id : entry.label);
+  return true;
+}
+
 /// 起安装器：把这个 exe 交给系统「打开」，等于用户双击它。
 /// 只关心「是否真的拉起来了」，不等安装结束——后面的事归安装器自己。
 bool LaunchInstaller(const std::wstring& path) {
@@ -2909,6 +3005,51 @@ void MeshPlatformHandler::HandleMethodCall(
       }
     }
     mesh_tray::close_to_tray() = enabled;
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (method == "setCommandWhitelist") {
+    // 入参 {"entries": [{id, label, path, args}]}；Dart 侧持有落盘配置，这里只留运行期副本。
+    std::vector<CommandWhitelistEntry> parsed;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      if (auto it = args->find(flutter::EncodableValue("entries"));
+          it != args->end()) {
+        if (const auto* list = std::get_if<flutter::EncodableList>(&it->second)) {
+          for (const auto& raw : *list) {
+            const auto* item = std::get_if<flutter::EncodableMap>(&raw);
+            if (item == nullptr) continue;
+            CommandWhitelistEntry entry;
+            auto str = [&](const char* key) -> std::string {
+              auto found = item->find(flutter::EncodableValue(key));
+              if (found == item->end()) return std::string();
+              if (const auto* text = std::get_if<std::string>(&found->second)) {
+                return *text;
+              }
+              return std::string();
+            };
+            entry.id = str("id");
+            entry.label = str("label");
+            entry.path = str("path");
+            if (auto found = item->find(flutter::EncodableValue("args"));
+                found != item->end()) {
+              if (const auto* list_args =
+                      std::get_if<flutter::EncodableList>(&found->second)) {
+                for (const auto& arg : *list_args) {
+                  if (const auto* text = std::get_if<std::string>(&arg)) {
+                    entry.args.push_back(*text);
+                  }
+                }
+              }
+            }
+            if (!entry.id.empty()) parsed.push_back(entry);
+          }
+        }
+      }
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_whitelist_mutex);
+      g_command_whitelist = std::move(parsed);
+    }
     result->Success(flutter::EncodableValue(true));
     return;
   }
@@ -3974,11 +4115,14 @@ void MeshPlatformHandler::HandleMethodCall(
       }
 
       if (kind == "runCommand") {
-        // 如实拒绝：命令白名单没有落地，绝不把任意字符串丢给 CreateProcess。
+        // target 只当「白名单条目 id」用：路径与参数一律取本机配置，
+        // 对端永远没法把任意命令塞进来。
+        std::string message;
+        const bool ok = RunWhitelistedCommand(target, message);
         result->Success(flutter::EncodableMap{
-            {"success", false},
-            {"errorCode", "unsupported"},
-            {"message", "未启用命令白名单，runCommand 暂不支持"},
+            {"success", ok},
+            {"errorCode", ok ? "" : "native-failed"},
+            {"message", message},
         });
         return;
       }

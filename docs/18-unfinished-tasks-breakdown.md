@@ -3425,3 +3425,43 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 `docs/19` §5 加 `runQuickAction` 行（两端能力如实分列）；新
 `quick_action_dispatch_source_test.dart` 1 条源码契约（每个下发点必须带
 `kind` 与 `shortcut`）→ ds_app 538、ds_protocol 173。
+
+## §125 命令白名单 `runCommand` 落地（对端只能按 ID 触发本机登记过的程序）
+
+**问题**：`runQuickAction` 的 `runCommand` 分支一直是 `unsupported`——两端侧车都不敢
+把对端传来的字符串丢给 `CreateProcess`，那等于把 shell 交出去。要让「运行命令」真能用，
+安全边界必须换一种设计：**允许执行什么由接收端自己写死**。
+
+**设计（边界先说清）**
+- 白名单存在**接收端本机设置**里（`AppSettings.commandWhitelist`，类型
+  `List<CommandWhitelistEntry>`），对端只传条目的 `id`——路径与参数它既看不到也改不了。
+- 只允许 `.exe`（`CommandWhitelistEntry.isExecutablePath`）：`.bat / .cmd / .ps1 / .sh /
+  .vbs` 一律拒，否则等于把解释器交出去。
+- `id` 必须是「一个词」（≤32、无空格与控制字符），因为它会出现在对端输入框里。
+- 原生只保留**运行期副本**（不自己读配置文件），启动与设置变更时由 Dart 通过
+  `setCommandWhitelist` 桥下发——两处存储必然漂移，所以只认一处。
+
+**落地**
+- **协议层** `packages/ds_protocol/lib/command_whitelist.dart`（新）：`CommandWhitelistEntry`
+  + `isValidId` / `isExecutablePath` / `isUsable` + `copyWith` / `toJson` / `fromJson`。
+- **设置层**：`AppSettings.commandWhitelist`（默认空），`fromJson` 用 `.where(isUsable)`
+  过滤坏条目——手工改坏的配置不会变成可执行权限。
+- **Windows（`mesh_platform_handler.cpp`）**：新 `CommandWhitelistEntry` / `g_whitelist_mutex` /
+  `g_command_whitelist` / `QuoteArg`（按 Windows 命令行规则转义反斜杠与引号）/
+  `RunWhitelistedCommand`（查 id → 校验 `.exe` 与文件存在 → `CreateProcessW(...,
+  CREATE_NO_WINDOW)`）+ 桥 `setCommandWhitelist`；`runCommand` 分支改调它，
+  回执带真实错误原因。**任何情况下都不会使用对端传来的路径或参数拼命令行**。
+- **Android**：`runCommand` 仍回 `unsupported`——没有沙箱也不该让远端拉起本机程序。
+- **Dart 仓库**：`_applyCommandWhitelist`（`updateSettings` 里自动下发）、
+  `bootstrapCommandWhitelist`（`apps/desktop/lib/main.dart` 启动时调，否则重启后白名单为空、
+  命令全被拒）、`upsertCommandWhitelistEntry`（同 id 覆盖，非法条目直接拒）、
+  `removeCommandWhitelistEntry`。
+- **UI**：设置页新增「命令白名单」卡（列表 + 登记 / 编辑 / 删除，弹窗按内容定宽、
+  窄屏可滚）；快捷动作编辑器在 `kind == runCommand` 时不再让用户手填命令，改成
+  **下拉选本机白名单条目**，白名单为空时直接提示去设置页登记，且保存按钮置灰。
+
+**验证**：新 `packages/ds_protocol/test/command_whitelist_test.dart` 17 条（id 规则、
+后缀白名单、可用性、脏 JSON、设置往返与坏条目过滤）；新
+`packages/ds_app/test/command_whitelist_sync_test.dart` 7 条（下发内容、非法条目拒写、
+同 id 覆盖、删除后重新下发空列表、bootstrap、无桥静默）→ ds_protocol 190、ds_app 545。
+`docs/19` §5 `runQuickAction` 行同步改成「已落地」。

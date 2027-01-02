@@ -9,6 +9,7 @@ export 'capability.dart';
 export 'channel.dart';
 export 'clipboard_entry.dart';
 export 'command.dart';
+export 'command_whitelist.dart';
 export 'connection_diagnostics.dart';
 export 'device_info.dart';
 export 'dir_listing.dart';

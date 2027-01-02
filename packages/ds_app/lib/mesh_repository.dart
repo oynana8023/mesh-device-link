@@ -857,6 +857,7 @@ class MeshRepository extends ChangeNotifier {
     _applyBackgroundKeepAlive(settings.backgroundKeepAlive);
     unawaited(_applyClipboardWatch(settings.clipboardSync));
     _applyCloseToTray(settings.closeToTray);
+    _applyCommandWhitelist(settings.commandWhitelist);
     _notify();
   }
 
@@ -903,6 +904,39 @@ class MeshRepository extends ChangeNotifier {
   void _applyCloseToTray(bool enabled) {
     _platformBridge?.invokeMethod<bool>(
         'setCloseToTray', {'enabled': enabled}).catchError((_) => null);
+  }
+
+  /// 把本机「命令白名单」下发给原生（只有 Windows 执行；其它平台静默忽略）。
+  ///
+  /// 白名单只存在一处（本机设置），原生拿运行期副本，能执行什么完全由这份清单决定。
+  void _applyCommandWhitelist(List<CommandWhitelistEntry> entries) {
+    _platformBridge?.invokeMethod<bool>('setCommandWhitelist', {
+      'entries': entries.map((entry) => entry.toJson()).toList(),
+    }).catchError((_) => null);
+  }
+
+  /// 启动时把白名单同步给原生，避免「重启后白名单为空、命令全被拒」。
+  void bootstrapCommandWhitelist() =>
+      _applyCommandWhitelist(_settings.commandWhitelist);
+
+  /// 新增 / 替换一条白名单（id 相同即覆盖），返回是否写入。
+  bool upsertCommandWhitelistEntry(CommandWhitelistEntry entry) {
+    if (!entry.isUsable) return false;
+    final next = [
+      ..._settings.commandWhitelist.where((item) => item.id != entry.id),
+      entry,
+    ];
+    updateSettings(_settings.copyWith(commandWhitelist: next));
+    return true;
+  }
+
+  /// 删除一条白名单，返回是否真的删掉了。
+  bool removeCommandWhitelistEntry(String id) {
+    final next =
+        _settings.commandWhitelist.where((item) => item.id != id).toList();
+    if (next.length == _settings.commandWhitelist.length) return false;
+    updateSettings(_settings.copyWith(commandWhitelist: next));
+    return true;
   }
 
   /// 启动时按设置同步一次托盘行为，避免落盘的设置与运行期不一致。

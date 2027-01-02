@@ -64,6 +64,8 @@ class AppStringsDictionary {
   // ---- 通用按钮 ----
 
   String get cancel => _isEn ? 'Cancel' : AppStrings.cancel;
+
+  String get save => _isEn ? 'Save' : '保存';
   String get reject => _isEn ? 'Decline' : AppStrings.reject;
   String get accept => _isEn ? 'Accept' : AppStrings.accept;
   String get retry => _isEn ? 'Retry' : AppStrings.retry;
@@ -183,6 +185,64 @@ class AppStringsDictionary {
           'sharing keep running. Right-click the tray icon and pick '
           '"Quit DeviceMesh" to actually exit.'
       : AppStrings.settingCloseToTrayHint;
+
+  String get settingCommandWhitelist =>
+      _isEn ? 'Command allowlist' : AppStrings.settingCommandWhitelist;
+
+  String get settingCommandWhitelistHint => _isEn
+      ? 'Only programs registered here can be started by the peer, and only by '
+          'ID. The path and arguments stay on this machine. .exe only; scripts '
+          'and interpreters are refused.'
+      : AppStrings.settingCommandWhitelistHint;
+
+  String get commandWhitelistEmpty =>
+      _isEn ? 'No program registered yet' : AppStrings.commandWhitelistEmpty;
+
+  String get commandWhitelistAdd =>
+      _isEn ? 'Register program' : AppStrings.commandWhitelistAdd;
+
+  String get commandWhitelistEdit =>
+      _isEn ? 'Edit' : AppStrings.commandWhitelistEdit;
+
+  String get commandWhitelistRemove =>
+      _isEn ? 'Remove' : AppStrings.commandWhitelistRemove;
+
+  String get commandWhitelistIdLabel => _isEn
+      ? 'ID (the peer uses this to call it)'
+      : AppStrings.commandWhitelistIdLabel;
+
+  String get commandWhitelistPathLabel =>
+      _isEn ? 'Full path (.exe)' : AppStrings.commandWhitelistPathLabel;
+
+  String get commandWhitelistArgsLabel => _isEn
+      ? 'Arguments (optional, space separated)'
+      : AppStrings.commandWhitelistArgsLabel;
+
+  String get commandWhitelistIdHint => _isEn
+      ? 'No spaces or control characters; up to 32 chars'
+      : AppStrings.commandWhitelistIdHint;
+
+  String get quickTargetCommandHint => _isEn
+      ? 'Only programs registered on this machine; the peer never sees the path.'
+      : AppStrings.quickTargetCommandHint;
+
+  String get quickTargetCommandEmpty => _isEn
+      ? 'The command allowlist is empty. Register a program in settings first.'
+      : AppStrings.quickTargetCommandEmpty;
+
+  String get commandWhitelistSaved =>
+      _isEn ? 'Saved' : AppStrings.commandWhitelistSaved;
+
+  String get commandWhitelistInvalidId => _isEn
+      ? 'Invalid ID: no spaces or control characters, up to 32 chars'
+      : AppStrings.commandWhitelistInvalidId;
+
+  String get commandWhitelistInvalidPath => _isEn
+      ? 'Path must be a full path ending with .exe'
+      : AppStrings.commandWhitelistInvalidPath;
+
+  String get commandWhitelistRemoved =>
+      _isEn ? 'Entry removed' : AppStrings.commandWhitelistRemoved;
 
   // ---- 卸载 ----
 
@@ -523,7 +583,7 @@ class AppStringsDictionary {
   String get quickTargetApp => _isEn ? 'App / path' : AppStrings.quickTargetApp;
   String get quickTargetUrl => _isEn ? 'URL' : AppStrings.quickTargetUrl;
   String get quickTargetCommand =>
-      _isEn ? 'Command / script' : AppStrings.quickTargetCommand;
+      _isEn ? 'Allowlist entry' : AppStrings.quickTargetCommand;
   String get quickTargetShortcut =>
       _isEn ? 'Target' : AppStrings.quickTargetShortcut;
   String get actionAdd => _isEn ? 'Add' : AppStrings.actionAdd;

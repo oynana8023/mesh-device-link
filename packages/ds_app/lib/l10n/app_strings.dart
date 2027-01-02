@@ -116,7 +116,9 @@ abstract final class AppStrings {
   static const quickKeyHint = '如 c、tab、d、enter';
   static const quickTargetApp = '应用 / 路径';
   static const quickTargetUrl = '网址';
-  static const quickTargetCommand = '命令 / 脚本';
+  static const quickTargetCommand = '命令白名单条目';
+  static const quickTargetCommandHint = '只列出本机已登记的程序；对端拿不到路径也改不了参数。';
+  static const quickTargetCommandEmpty = '本机命令白名单还是空的，先到设置里登记一个程序。';
   static const quickTargetShortcut = '目标';
   static const actionAdd = '添加';
 
@@ -232,6 +234,21 @@ abstract final class AppStrings {
   static const settingCloseToTray = '关闭窗口时最小化到托盘';
   static const settingCloseToTrayHint = '开启后点窗口关闭只是收起界面，会话、文件传输与投屏继续运行；'
       '要彻底退出请右键托盘图标选「退出 DeviceMesh」。关闭本项则关闭即退出。';
+  static const settingCommandWhitelist = '命令白名单';
+  static const settingCommandWhitelistHint = '只有登记在这里的程序，对端才能按 ID 触发运行；'
+      '路径与参数全部留在本机，对端看不到也改不了。只接受 .exe，脚本与解释器一律拒绝。';
+  static const commandWhitelistEmpty = '还没有登记任何程序';
+  static const commandWhitelistAdd = '登记程序';
+  static const commandWhitelistEdit = '编辑';
+  static const commandWhitelistRemove = '删除';
+  static const commandWhitelistIdLabel = '标识（对端用这个 ID 调用）';
+  static const commandWhitelistPathLabel = '程序完整路径（.exe）';
+  static const commandWhitelistArgsLabel = '参数（可选，多个用空格分隔）';
+  static const commandWhitelistIdHint = '不含空格与控制字符，最长 32 位';
+  static const commandWhitelistSaved = '已保存';
+  static const commandWhitelistInvalidId = '标识不合法：不含空格与控制字符，最长 32 位';
+  static const commandWhitelistInvalidPath = '路径必须是以 .exe 结尾的完整路径';
+  static const commandWhitelistRemoved = '已删除该条目';
   static const sectionMaintain = '维护';
   static const sectionPeripheral = '外设复用';
   static const sectionDir = '共享目录（只读）';

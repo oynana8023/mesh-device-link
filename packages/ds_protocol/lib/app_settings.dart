@@ -1,4 +1,5 @@
 /// 本机应用设置（端侧持久化，默认最小授权）。
+import 'command_whitelist.dart';
 import 'enum_decode.dart';
 
 class AppSettings {
@@ -34,6 +35,10 @@ class AppSettings {
   /// 让用户把收件箱指到「下载」这类自己找得到的目录，而不是埋在临时目录里。
   final String transferInboxPath;
 
+  /// 接收端「命令白名单」：对端只能按 id 选这些程序，路径与参数都在本机。
+  /// 为空表示不开放任何命令执行（快捷动作 runCommand 会如实回 unsupported）。
+  final List<CommandWhitelistEntry> commandWhitelist;
+
   /// 关闭窗口时是否最小化到托盘（默认开，仅桌面端有意义）。
   ///
   /// 关掉后「关闭」等于退出进程；开着则只收起界面，会话 / 传输 / 投屏继续跑，
@@ -57,6 +62,7 @@ class AppSettings {
     this.backgroundKeepAlive = true,
     this.transferInboxPath = '',
     this.closeToTray = true,
+    this.commandWhitelist = const [],
   });
 
   AppSettings copyWith({
@@ -72,6 +78,7 @@ class AppSettings {
     bool? backgroundKeepAlive,
     String? transferInboxPath,
     bool? closeToTray,
+    List<CommandWhitelistEntry>? commandWhitelist,
   }) =>
       AppSettings(
         autoStart: autoStart ?? this.autoStart,
@@ -86,6 +93,7 @@ class AppSettings {
         backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
         transferInboxPath: transferInboxPath ?? this.transferInboxPath,
         closeToTray: closeToTray ?? this.closeToTray,
+        commandWhitelist: commandWhitelist ?? this.commandWhitelist,
       );
 
   Map<String, dynamic> toJson() => {
@@ -101,6 +109,8 @@ class AppSettings {
         'backgroundKeepAlive': backgroundKeepAlive,
         'transferInboxPath': transferInboxPath,
         'closeToTray': closeToTray,
+        'commandWhitelist':
+            commandWhitelist.map((entry) => entry.toJson()).toList(),
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -119,5 +129,14 @@ class AppSettings {
         backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
         transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
         closeToTray: asBoolOr(json['closeToTray'], true),
+        commandWhitelist: (json['commandWhitelist'] is List
+                ? json['commandWhitelist'] as List
+                : const [])
+            .whereType<Map>()
+            .map((raw) =>
+                CommandWhitelistEntry.fromJson(raw.cast<String, dynamic>()))
+            // 只保留可用条目：坏配置（缺 id / 非 .exe）静默丢弃比带病下发安全。
+            .where((entry) => entry.isUsable)
+            .toList(),
       );
 }

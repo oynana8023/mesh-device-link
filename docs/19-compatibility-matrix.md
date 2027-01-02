@@ -80,7 +80,7 @@
 | 指针滚动 `pointerScroll` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput 滚轮注入） |
 | 指针拖拽 `pointerDrag` | 已落地（无障碍 `dispatchGesture`；服务未开启回 denied） | 已落地（SendInput 按键按住 / 释放） |
 | 组合快捷键 `sendShortcut` | 未落地 | 已落地（SendInput 注入修饰键 + 主键） |
-| 快捷动作 `runQuickAction` | 已落地「启动应用」（`getLaunchIntentForPackage`，manifest 用 `<queries>` 放开 LAUNCHER 可见性）与「打开网址」（`ACTION_VIEW`，只收 http(s)）；组合键 / 命令回 `unsupported` | 已落地「组合键」（复用 SendInput 注入）与「启动应用 / 打开网址」（`ShellExecuteW`）；`runCommand` 白名单未做，如实回 `unsupported` |
+| 快捷动作 `runQuickAction` | 已落地「启动应用」（`getLaunchIntentForPackage`，manifest 用 `<queries>` 放开 LAUNCHER 可见性）与「打开网址」（`ACTION_VIEW`，只收 http(s)）；组合键 / 命令回 `unsupported` | 已落地「组合键」（复用 SendInput 注入）、「启动应用 / 打开网址」（`ShellExecuteW`）与「运行命令」——`runCommand` 只认本机白名单条目的 `id`，路径与参数一律取本机配置，只允许 `.exe`，`CreateProcessW` 带 `CREATE_NO_WINDOW` |
 | 文本输入 `keyText` | 未落地 | 已落地（SendInput UNICODE 注入，不走按键映射） |
 | 外设串流起 `peripheralStart` | 已落地目录（喇叭上行 / 下行、麦克风上行；摄像头 / 收音机 / 副屏回 unsupported） | 已落地（喇叭 sink 预热 WASAPI 渲染端点；喇叭 / 麦克风 source 校验采集端点存在） |
 | 视频画质自适应 `videoQualitySet` | 已落地（改 MediaProjection 压缩质量与最小帧间隔，下一帧生效） | 已落地（改 Desktop Duplication / MF 的 JPEG 质量与帧间隔，热调不重启会话） |

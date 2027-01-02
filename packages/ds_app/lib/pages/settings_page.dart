@@ -113,6 +113,9 @@ class SettingsPage extends StatelessWidget {
               repository.updateSettings(settings.copyWith(notifySync: v)),
         ),
         const SizedBox(height: 12),
+        // 命令白名单排在开关组之后：桌面端专属的高阶配置，不挤占常用开关。
+        if (repository.platform != AppPlatformKind.mobile)
+          _CommandWhitelistCard(repository: repository),
         // 通知使用权：Android 上这是独立一档系统授权，没它则读不到任何通知，
         // 开关打开也「什么都没发生」。这里把真实状态摆出来并给跳转入口。
         if (repository.platform == AppPlatformKind.mobile)
@@ -840,6 +843,227 @@ class _NotificationAccessCardState extends State<_NotificationAccessCard>
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 命令白名单：登记本机允许被对端按 ID 触发的程序。
+///
+/// 设计要点：路径与参数只存在本机，对端只能传 ID；因此哪怕对端被完全攻陷，
+/// 也只能在「用户自己登记过的程序」里挑选，无法注入任意命令。
+class _CommandWhitelistCard extends StatelessWidget {
+  final MeshRepository repository;
+
+  const _CommandWhitelistCard({required this.repository});
+
+  Future<void> _openEditor(
+    BuildContext context,
+    CommandWhitelistEntry? existing,
+  ) async {
+    final strings = AppLocalizations.of(context).strings;
+    final idController = TextEditingController(text: existing?.id ?? '');
+    final pathController = TextEditingController(text: existing?.path ?? '');
+    final argsController = TextEditingController(
+      text: existing?.args.join(' ') ?? '',
+    );
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        // 弹窗按内容定宽，窄屏由 insetPadding 收边。
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        title: Text(
+          existing == null
+              ? strings.commandWhitelistAdd
+              : strings.commandWhitelistEdit,
+        ),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: idController,
+                  decoration: InputDecoration(
+                    labelText: strings.commandWhitelistIdLabel,
+                    helperText: strings.commandWhitelistIdHint,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pathController,
+                  decoration: InputDecoration(
+                    labelText: strings.commandWhitelistPathLabel,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: argsController,
+                  decoration: InputDecoration(
+                    labelText: strings.commandWhitelistArgsLabel,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.save),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    final id = idController.text.trim();
+    final path = pathController.text.trim();
+    final args = argsController.text
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((item) => item.isNotEmpty)
+        .toList();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (!CommandWhitelistEntry.isValidId(id)) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(strings.commandWhitelistInvalidId)),
+      );
+      return;
+    }
+    if (!CommandWhitelistEntry.isExecutablePath(path)) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(strings.commandWhitelistInvalidPath)),
+      );
+      return;
+    }
+    final entry = CommandWhitelistEntry(
+      id: id,
+      label: existing?.label.isNotEmpty == true ? existing!.label : id,
+      path: path,
+      args: args,
+    );
+    final ok = repository.upsertCommandWhitelistEntry(entry);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? strings.commandWhitelistSaved
+              : strings.commandWhitelistInvalidPath,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context).strings;
+    final entries = repository.settings.commandWhitelist;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GlassPanel(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      strings.settingCommandWhitelist,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _openEditor(context, null),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(strings.commandWhitelistAdd),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                strings.settingCommandWhitelistHint,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: DSTheme.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (entries.isEmpty)
+                Text(
+                  strings.commandWhitelistEmpty,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: DSTheme.textSecondary,
+                  ),
+                )
+              else
+                for (final entry in entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entry.id,
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                              Text(
+                                entry.args.isEmpty
+                                    ? entry.path
+                                    : '${entry.path}  ${entry.args.join(' ')}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: DSTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: strings.commandWhitelistEdit,
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          onPressed: () => _openEditor(context, entry),
+                        ),
+                        IconButton(
+                          tooltip: strings.commandWhitelistRemove,
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: () {
+                            final removed = repository
+                                .removeCommandWhitelistEntry(entry.id);
+                            ScaffoldMessenger.maybeOf(
+                              context,
+                            )?.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  removed
+                                      ? strings.commandWhitelistRemoved
+                                      : strings.commandWhitelistEmpty,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

@@ -58,7 +58,21 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
     if (_kind == QuickActionKind.shortcut) {
       return _key.text.trim().isNotEmpty;
     }
-    return _target.text.trim().isNotEmpty;
+    final target = _target.text.trim();
+    if (target.isEmpty) return false;
+    if (_kind == QuickActionKind.runCommand) {
+      // 命令只能指向本机已登记的白名单条目，否则保存也没法执行。
+      return widget.repository.settings.commandWhitelist
+          .any((entry) => entry.id == target);
+    }
+    return true;
+  }
+
+  /// 白名单条目换了要清掉旧 target，避免留下指向已删除条目的动作。
+  void _selectCommandId(String? id) {
+    setState(() {
+      _target.text = id ?? '';
+    });
   }
 
   void _save() {
@@ -100,6 +114,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final actions = widget.repository.quickActions;
+    final commands = widget.repository.settings.commandWhitelist;
     final strings = AppLocalizations.of(context).strings;
 
     return AlertDialog(
@@ -214,6 +229,40 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                     ),
                   ],
                 ),
+              ] else if (_kind == QuickActionKind.runCommand) ...[
+                const SizedBox(height: 12),
+                if (commands.isEmpty)
+                  Text(
+                    strings.quickTargetCommandEmpty,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: DSTheme.textSecondary),
+                  )
+                else ...[
+                  DropdownButtonFormField<String>(
+                    initialValue:
+                        commands.any((e) => e.id == _target.text.trim())
+                            ? _target.text.trim()
+                            : null,
+                    decoration: InputDecoration(
+                      labelText: strings.quickTargetCommand,
+                      helperText: strings.quickTargetCommandHint,
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final entry in commands)
+                        DropdownMenuItem(
+                          value: entry.id,
+                          child: Text(
+                            entry.label.isEmpty
+                                ? entry.id
+                                : '${entry.label} · ${entry.id}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _selectCommandId,
+                  ),
+                ],
               ] else ...[
                 const SizedBox(height: 12),
                 TextField(
@@ -222,8 +271,7 @@ class _QuickActionEditorDialogState extends State<QuickActionEditorDialog> {
                     labelText: switch (_kind) {
                       QuickActionKind.launchApp => strings.quickTargetApp,
                       QuickActionKind.openUrl => strings.quickTargetUrl,
-                      QuickActionKind.runCommand => strings.quickTargetCommand,
-                      QuickActionKind.shortcut => strings.quickTargetShortcut,
+                      _ => strings.quickTargetShortcut,
                     },
                     isDense: true,
                   ),
