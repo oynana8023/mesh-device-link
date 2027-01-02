@@ -1,6 +1,4 @@
 import 'package:ds_app/ds_app.dart';
-import 'package:ds_app/widgets/inbound_consent_gate.dart';
-import 'package:ds_control/ds_control.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
