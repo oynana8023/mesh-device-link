@@ -130,6 +130,7 @@
 | G-08 | 摄像头手动曝光 / 对焦实际效果（Android 采集端 + Windows IAMCameraControl） | 云端无摄像头硬件，只能编译与单测；API 28 以下焦距只能锁焦；Windows 侧曝光依赖驱动支持 log2 档位、对焦按量程归一未做米制标定 | 真机逆光 / 拍纸面 / 夜间拍屏幕三场景各录一段；Windows 端额外记录诊断 `video.camera.controls` 的 ok/empty 取值 |
 | G-09 | E2EE 会话指纹两端是否一致（控制面握手） | 云端只跑双仓库回环（同一套 Dart 代码），真机跨 Android / Windows 的指纹比对未做 | 两端设置页「端到端加密」指纹截图，两串需逐字符相同 |
 | G-10 | 预览区双击在真机上是否被识别为双击（Android 无障碍两次 tap 注入 / Windows 两次 SendInput 间隔 60ms） | 云端只能断言命令载荷带 `doubleTap:true`，无法验证注入端语义 | Android 端双击一段文本应选中单词、Windows 端双击文件应打开；若被识别成两次单击，记录回执文案与目标行为 |
+| G-11 | Windows 系统音量被本机直接改动时手机是否即时跟随（Core Audio `IAudioEndpointVolumeCallback`） | 云端无音频端点可注册，只能编译与单测；回调线程经 MethodChannel 回 Dart 的线程安全性只能在真机看 | Windows 混音器 / 键盘音量键各拖一次，手机概览页音量应在 ~120ms 内跟随；Android 侧仍为 5s 周期（无公开回调），记录实际延迟 |
 
 > 真机复测勾选表：控制链路 [20](20-m-a-real-device-checklist.md)、音频双向 [21](21-m-b-audio-real-device-checklist.md)、视频/副屏 [23](23-m-c-video-real-device-checklist.md)、编解码/安全 [24](24-m-d-codec-security-real-device-checklist.md)、工程化收尾 [25](25-m-e-engineering-real-device-checklist.md)。
 

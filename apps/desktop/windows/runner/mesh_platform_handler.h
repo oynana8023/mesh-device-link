@@ -4,6 +4,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/encodable_value.h>
 #include <audioclient.h>
+#include <endpointvolume.h>
+#include <functional>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -172,6 +174,19 @@ class MeshPlatformHandler {
   // 启停剪贴板监听线程；重复调用安全。
   void StartClipboardWatch();
   bool ClipboardWatchRunning() const { return clipboard_running_.load(); }
+
+  // —— 系统音量变化监听（Core Audio 回调）——
+  // 用户在混音器 / 音量键 / 其它播放器里改音量时系统直接回调，
+  // 端到端同步不必等 5s 周期采集。注册失败如实留空，不假装在听。
+  IAudioEndpointVolume* volume_endpoint_ = nullptr;
+  IAudioEndpointVolumeCallback* volume_sink_ = nullptr;
+  std::atomic<long long> volume_last_emit_ms_{0};
+  std::atomic<bool> volume_watch_attempted_{false};
+  /// 注册音量回调；重复调用安全，失败只尝试一次（无音频端点时别每轮重试）。
+  bool EnsureVolumeWatch();
+  void StopVolumeWatch();
+  /// 回调入口：按 120ms 节流后把 0–100 的音量推给 Dart。
+  void OnSystemVolumeChanged(double scalar);
 
   // 写/删 HKCU Run 自启动注册表项；失败回填 message 并返回 false。
   bool SetAutoStart(bool enabled, std::string& message);

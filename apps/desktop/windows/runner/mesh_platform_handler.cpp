@@ -795,6 +795,42 @@ bool SendShortcut(bool ctrl, bool alt, bool shift, bool meta,
   return true;
 }
 
+// 系统音量变化回调：用户在混音器 / 音量键里改音量时 Core Audio 直接回调。
+// 只把变化交给持有者处理，不在这里读设备（回调线程里少做事）。
+class VolumeCallbackSink : public IAudioEndpointVolumeCallback {
+ public:
+  explicit VolumeCallbackSink(std::function<void(double)> on_change)
+      : on_change_(std::move(on_change)) {}
+
+  IFACEMETHODIMP OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA data) override {
+    if (data != nullptr && on_change_) on_change_(data->fMasterVolume);
+    return S_OK;
+  }
+
+  IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    if (ppv == nullptr) return E_POINTER;
+    if (riid == __uuidof(IAudioEndpointVolumeCallback) || riid == IID_IUnknown) {
+      *ppv = static_cast<IAudioEndpointVolumeCallback*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+
+  IFACEMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+
+  IFACEMETHODIMP_(ULONG) Release() override {
+    const ULONG refs = --refs_;
+    if (refs == 0) delete this;
+    return refs;
+  }
+
+ private:
+  std::function<void(double)> on_change_;
+  std::atomic<ULONG> refs_{1};
+};
+
 // 主音量调节：经 Core Audio 端点音量设主音量标量（0..1）。
 // 主线程已初始化 STA COM，此处不再 CoInitialize/CoUninitialize。
 bool SetMasterVolume(double scalar, std::string& message) {
@@ -3046,14 +3082,81 @@ MeshPlatformHandler::MeshPlatformHandler(flutter::FlutterEngine* engine) {
 
   // 托盘图标与「关闭即隐藏」的行为要跟应用一起就位，不能等第一条通知。
   EnsureTrayIcon();
+  // 系统音量监听同理：装上就生效，用户第一次拖音量手机就该看到。
+  EnsureVolumeWatch();
 }
 
 MeshPlatformHandler::~MeshPlatformHandler() {
+  StopVolumeWatch();
   StopClipboardWatch();
   StopAudioCapture();
   ReleaseAudioRenderer();
   // 托盘图标是进程级资源，退出前主动删掉，别在通知区留一个死图标。
   RemoveTrayIcon();
+}
+
+bool MeshPlatformHandler::EnsureVolumeWatch() {
+  if (volume_sink_ != nullptr) return true;
+  // 没有音频端点的机器（无声卡 / 服务禁用）重试也拿不到，只试一次。
+  if (volume_watch_attempted_.exchange(true)) return false;
+  IMMDeviceEnumerator* enumerator = nullptr;
+  HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator));
+  if (FAILED(hr) || enumerator == nullptr) return false;
+  IMMDevice* device = nullptr;
+  hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  enumerator->Release();
+  if (FAILED(hr) || device == nullptr) return false;
+  IAudioEndpointVolume* endpoint = nullptr;
+  hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(&endpoint));
+  device->Release();
+  if (FAILED(hr) || endpoint == nullptr) return false;
+  auto* sink =
+      new VolumeCallbackSink([this](double scalar) { OnSystemVolumeChanged(scalar); });
+  hr = endpoint->RegisterControlChangeNotify(sink);
+  if (FAILED(hr)) {
+    sink->Release();
+    endpoint->Release();
+    return false;
+  }
+  volume_endpoint_ = endpoint;
+  volume_sink_ = sink;
+  return true;
+}
+
+void MeshPlatformHandler::StopVolumeWatch() {
+  if (volume_endpoint_ != nullptr && volume_sink_ != nullptr) {
+    volume_endpoint_->UnregisterControlChangeNotify(volume_sink_);
+  }
+  if (volume_sink_ != nullptr) {
+    volume_sink_->Release();
+    volume_sink_ = nullptr;
+  }
+  if (volume_endpoint_ != nullptr) {
+    volume_endpoint_->Release();
+    volume_endpoint_ = nullptr;
+  }
+}
+
+void MeshPlatformHandler::OnSystemVolumeChanged(double scalar) {
+  auto channel = channel_.get();
+  if (channel == nullptr) return;
+  // 拖动音量条会连发几十次回调：120ms 一次足够跟手，也不至于把通道刷满。
+  const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+  const long long prev = volume_last_emit_ms_.load();
+  if (prev != 0 && now - prev < 120) return;
+  volume_last_emit_ms_.store(now);
+  double pct = scalar * 100.0;
+  if (pct < 0.0) pct = 0.0;
+  if (pct > 100.0) pct = 100.0;
+  channel->InvokeMethod(
+      "onSystemVolumeChanged",
+      std::make_unique<flutter::EncodableValue>(
+          flutter::EncodableMap{{"volume", flutter::EncodableValue(pct)}}));
 }
 
 namespace {

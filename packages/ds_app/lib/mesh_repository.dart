@@ -159,6 +159,19 @@ class MeshRepository extends ChangeNotifier {
           }
         }
         return null;
+      case 'onSystemVolumeChanged':
+        // Windows 侧 Core Audio 音量回调：混音器 / 音量键 / 其它播放器改音量时
+        // 立刻推一条，手机端不必等 5s 采样才发现数字变了。
+        final args = call.arguments;
+        final raw = args is Map ? args['volume'] : null;
+        if (raw is num) {
+          unawaited(pushLocalMetricPatch(
+            'audio.volume',
+            raw.toDouble().clamp(0, 100).toDouble(),
+            unit: '%',
+          ));
+        }
+        return null;
       case 'onHardwareInfo':
         final args = call.arguments;
         if (args is Map) {
@@ -3273,6 +3286,35 @@ class MeshRepository extends ChangeNotifier {
     }
   }
 
+  /// 本机指标刚被系统直接改过（音量键 / 混音器 / 亮度键）时，把这一条
+  /// 立刻同步给对端，不等下一轮周期采集。
+  ///
+  /// 走 `telemetryPatch` 差量而不是整表 `telemetry`：整表是替换语义，
+  /// 只带一条会把对端看到的其它读数一起抹掉。
+  Future<void> pushLocalMetricPatch(
+    String key,
+    double value, {
+    String? unit,
+  }) async {
+    _telemetry.mergeMetric(localDeviceId, key, value, unit: unit);
+    _notify();
+    if (!_settings.telemetryShare) return;
+    final payload = {
+      'metrics': [
+        TelemetryMetric(key: key, value: value, unit: unit).toJson(),
+      ],
+    };
+    for (final peer in _peers) {
+      if (!peer.online) continue;
+      await _sendOutbound(
+        peer.device.deviceId,
+        MeshMessageKind.telemetryPatch,
+        payload,
+        'telemetry.patch',
+      );
+    }
+  }
+
   /// 把本机遥测 / 进程 / 蓝牙快照上报给所有在线对端。
   ///
   /// 关闭"遥测共享"后不再上报本机读数；能力声明仍上报，便于对端展示可用入口。
@@ -3570,6 +3612,8 @@ class MeshRepository extends ChangeNotifier {
     switch (kind) {
       case MeshMessageKind.telemetry:
         _handleTelemetry(from, payload);
+      case MeshMessageKind.telemetryPatch:
+        _handleTelemetryPatch(from, payload);
       case MeshMessageKind.processes:
         _handleProcesses(from, payload);
       case MeshMessageKind.bluetooth:
@@ -3642,6 +3686,33 @@ class MeshRepository extends ChangeNotifier {
     }
     _channel?.emitTelemetry(packet);
     pushTelemetry(packet);
+  }
+
+  /// 单键遥测补丁：只合并收到的键，其余读数与历史缓冲保持不动。
+  ///
+  /// 用整表 `telemetry` 送单条会让接收端只剩这一项（整表是替换语义），
+  /// 所以音量 / 亮度这类「本机被直接改了一下」必须走补丁。
+  void _handleTelemetryPatch(String from, Map<String, dynamic> payload) {
+    if (!_requireViewPermission(
+        from, Permission.viewTelemetry, MeshMessageKind.telemetryPatch)) {
+      return;
+    }
+    final raw = payload['metrics'];
+    if (raw is! List) return;
+    var merged = false;
+    for (final e in raw.whereType<Map>()) {
+      final key = asStringOrNull(e['key']);
+      final value = e['value'];
+      if (key == null || value is! num) continue;
+      _telemetry.mergeMetric(
+        from,
+        key,
+        value.toDouble(),
+        unit: asStringOrNull(e['unit']),
+      );
+      merged = true;
+    }
+    if (merged) _notify();
   }
 
   void _handleProcesses(String from, Map<String, dynamic> payload) {

@@ -3973,3 +3973,33 @@ g++ 严格编译断言——这两段算法以前只在本地跑过，现在每�
 且顺序仍是 `pointerMove → pointerTap`；ds_app 602 / ds_ui 94 全绿。
 双击在真机上的识别效果（Android 无障碍注入两次 tap 是否被识别为双击、
 Windows 60ms 间隔是否够）进 G-10 真机项。
+
+## 145. 系统音量变化即时同步（Windows Core Audio 回调）
+
+用户最早的原话是「电脑自己调，手机也要同步更新」。此前这条靠 5s 周期采集兜着，
+拖着音量条时手机上的数字要等下一轮才动，观感是「不同步」。
+
+本批把 Windows 侧改成事件驱动：
+
+- 新增 `VolumeCallbackSink : IAudioEndpointVolumeCallback`，`OnNotify` 只把标量
+  转给持有者，不在回调线程里读设备。
+- `MeshPlatformHandler` 新增 `EnsureVolumeWatch()`（构造时注册默认渲染端点的
+  音量回调，`RegisterControlChangeNotify`）+ `StopVolumeWatch()`（析构先
+  `UnregisterControlChangeNotify` 再释放，引用计数正确）。**只尝试一次**：
+  无声卡 / 音频服务被禁的机器重试也拿不到，不做每轮空转。
+- `OnSystemVolumeChanged` 做 **120ms 节流**（拖音量条会连发几十次回调），再把
+  `0–100` 百分比经 `onSystemVolumeChanged` 回传 Dart。
+- Dart 新增 `pushLocalMetricPatch(key, value, {unit})` 与新消息类型
+  `MeshMessageKind.telemetryPatch`：**单键差量**，接收端逐个 `mergeMetric`，
+  不整表替换（整表 `telemetry` 是替换语义，只带一条会把对端其它读数抹掉）。
+  发送受「遥测共享」开关门控，与既有上报口径一致。
+- 本机读数同样先 `mergeMetric(localDeviceId, …)`，界面立即一致，不用等回读。
+
+**已知边界（如实写）**：Android 没有公开的「系统音量变化」回调
+（`VOLUME_CHANGED_ACTION` 是受保护广播，普通应用收不到），手机侧仍靠 5s 周期
+采集 + 命令回执回读；Windows 侧被对端设音量时也会触发一次回调，会向对端回推
+同值一次（幂等，仅多一条小包）。
+
+**测试**：`mesh_repository_test.dart` 新增 2 条——补丁只合并单键（另一键 `cpu.usage`
+保持不动）、本机音量补丁先更新本机读数再按 `telemetryPatch` 出站；ds_app 151 条
+文件内用例全绿。真机项见 G-11。

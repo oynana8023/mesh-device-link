@@ -8,6 +8,10 @@ import 'ds_control.dart';
 /// 显示器、系统摘要等扩展载荷也经同一通道投递，用下列 kind 区分。
 class MeshMessageKind {
   static const telemetry = 'telemetry';
+
+  /// 单键遥测补丁：系统音量 / 亮度被本机用户直接改动时的一条差量，
+  /// 与 `telemetry` 整表快照不同，接收端只合并该键，不抹掉其它读数。
+  static const telemetryPatch = 'telemetryPatch';
   static const command = 'command';
   static const ack = 'ack';
   static const pairing = 'pairing';

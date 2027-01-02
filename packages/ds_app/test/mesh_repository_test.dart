@@ -898,6 +898,62 @@ void main() {
     expect(repo.displaysOf('p1').single.name, '主屏');
   });
 
+  test('遥测补丁只合并单键，其余读数保持不动', () {
+    final repo = MeshRepository(localDeviceId: 'local');
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.telemetry,
+      'payload': const TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [
+          TelemetryMetric(key: 'audio.volume', value: 20, unit: '%'),
+          TelemetryMetric(key: 'cpu.usage', value: 5, unit: '%'),
+        ],
+      ).toJson(),
+    });
+    // 补丁只带音量一条：其它读数不能被抹掉（整表 telemetry 是替换语义）。
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.telemetryPatch,
+      'payload': const {
+        'metrics': [
+          {'key': 'audio.volume', 'value': 66.0, 'unit': '%'},
+        ],
+      },
+    });
+    expect(repo.metricValueOf('p1', 'audio.volume'), 66);
+    expect(repo.metricValueOf('p1', 'cpu.usage'), 5);
+  });
+
+  test('本机音量变化按补丁推给在线对端，且先更新本机读数', () async {
+    final control = _StubControlChannel(() => CommandReceipt.ok());
+    final repo = MeshRepository(localDeviceId: 'local', channel: control);
+    repo.upsertPeer(
+        PeerSession(device: _peer('p1'), status: ConnectionStatus.connected));
+    repo.handleInboxMessage({
+      'from': 'p1',
+      'kind': MeshMessageKind.telemetry,
+      'payload': const TelemetryPacket(
+        deviceId: 'p1',
+        timestamp: 1700000000000,
+        metrics: [TelemetryMetric(key: 'cpu.usage', value: 5, unit: '%')],
+      ).toJson(),
+    });
+    control.sent.clear();
+
+    await repo.pushLocalMetricPatch('audio.volume', 42, unit: '%');
+    expect(repo.metricValueOf('local', 'audio.volume'), 42);
+    final patch = control.sent
+        .singleWhere((e) => e['kind'] == MeshMessageKind.telemetryPatch);
+    final payload = patch['payload'] as Map<String, dynamic>;
+    final metrics = payload['metrics'] as List;
+    expect(metrics.single['key'], 'audio.volume');
+    expect(metrics.single['value'], 42);
+  });
+
   test('未授权时遥测 / 进程 / 蓝牙不入库并记 denied 审计', () {
     final repo = MeshRepository(localDeviceId: 'local');
     repo.upsertPeer(
