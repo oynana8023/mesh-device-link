@@ -65,6 +65,22 @@ class DiagnosticCollector {
       quickActions: repo.quickActions.map((a) => a.toJson()).toList(),
       peripheralSessions:
           repo.peripheralSessions.map((s) => s.toJson()).toList(),
+      // 运行时指标：会话协商之外，真跑起来之后的闸门 / 时延 / 丢帧。
+      streamRuntime: [
+        for (final session in repo.peripheralSessions)
+          if (session.peerId != null)
+            {
+              'peerId': session.peerId,
+              'role': session.role.name,
+              'direction': session.direction.name,
+              'state': session.state.name,
+              'gateWaitMs':
+                  repo.audioGateWaitMsOf(session.peerId!, session.role),
+              'linkDelayMs':
+                  repo.audioLinkLatencyMsOf(session.peerId!, session.role),
+              'lateDrops': repo.lateAudioDropsOf(session.peerId!, session.role),
+            },
+      ],
       settings: settingsJson,
       nativeEnv: nativeEnv,
     );

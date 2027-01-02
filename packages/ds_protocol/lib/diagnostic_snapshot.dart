@@ -54,6 +54,12 @@ class DiagnosticSnapshot {
   /// 外设串流会话快照。
   final List<Map<String, dynamic>> peripheralSessions;
 
+  /// 流媒体运行时指标（重排闸门等待、链路时延、迟到丢帧）。
+  ///
+  /// 与 [peripheralSessions] 的区别：那边写的是「会话协商成什么样」，
+  /// 这边写的是「跑起来之后链路实际表现如何」——听感问题的第一手证据。
+  final List<Map<String, dynamic>> streamRuntime;
+
   /// 脱敏后的应用设置（不含中继密钥明文）。
   final Map<String, dynamic> settings;
 
@@ -76,6 +82,7 @@ class DiagnosticSnapshot {
     this.clipboard = const [],
     this.quickActions = const [],
     this.peripheralSessions = const [],
+    this.streamRuntime = const [],
     this.settings = const {},
     this.nativeEnv,
   });
@@ -95,6 +102,7 @@ class DiagnosticSnapshot {
         'clipboard': _listOf(clipboard),
         'quickActions': _listOf(quickActions),
         'peripheralSessions': _listOf(peripheralSessions),
+        'streamRuntime': _listOf(streamRuntime),
         'settings': Map<String, dynamic>.of(settings),
         if (nativeEnv != null) 'nativeEnv': Map<String, dynamic>.of(nativeEnv!),
       };
@@ -116,6 +124,7 @@ class DiagnosticSnapshot {
         clipboard: _listOfJson(json['clipboard']),
         quickActions: _listOfJson(json['quickActions']),
         peripheralSessions: _listOfJson(json['peripheralSessions']),
+        streamRuntime: _listOfJson(json['streamRuntime']),
         settings: _mapOf(json['settings']),
         nativeEnv: json['nativeEnv'] is Map ? _mapOf(json['nativeEnv']) : null,
       );
@@ -167,6 +176,16 @@ String diagnosticSnapshotToText(DiagnosticSnapshot snapshot) {
   section('剪贴板条目', snapshot.clipboard);
   section('快捷动作', snapshot.quickActions);
   section('外设串流会话', snapshot.peripheralSessions);
+  section('流媒体运行时', snapshot.streamRuntime);
+  for (final line in snapshot.streamRuntime) {
+    buf.writeln(
+      '- ${line['role'] ?? '?'} / ${line['direction'] ?? '?'}'
+      '（${line['state'] ?? '?'}）'
+      ' · 闸门等待 ${line['gateWaitMs'] ?? '-'}ms'
+      ' · 链路时延 ${line['linkDelayMs'] ?? '-'}ms'
+      ' · 迟到丢帧 ${line['lateDrops'] ?? 0}',
+    );
+  }
 
   buf.writeln('## 设置（脱敏）');
   snapshot.settings.forEach((k, v) => buf.writeln('$k: $v'));

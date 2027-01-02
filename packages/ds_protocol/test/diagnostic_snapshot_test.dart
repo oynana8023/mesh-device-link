@@ -110,4 +110,70 @@ void main() {
       expect(text, contains('查询失败'));
     });
   });
+
+  group('流媒体运行时', () {
+    test('结构化字段往返保留，缺省为空列表', () {
+      const snapshot = DiagnosticSnapshot(
+        capturedAt: 1700000000000,
+        platform: 'desktop',
+        local: {'deviceId': 'local'},
+        streamRuntime: [
+          {
+            'peerId': 'p1',
+            'role': 'speaker',
+            'direction': 'sink',
+            'state': 'active',
+            'gateWaitMs': 180,
+            'linkDelayMs': 96,
+            'lateDrops': 3,
+          },
+        ],
+      );
+      final restored = DiagnosticSnapshot.fromJson(snapshot.toJson());
+      expect(restored.streamRuntime, hasLength(1));
+      expect(restored.streamRuntime.single['linkDelayMs'], 96);
+      expect(restored.streamRuntime.single['lateDrops'], 3);
+      expect(
+          const DiagnosticSnapshot(
+            capturedAt: 0,
+            platform: 'desktop',
+            local: {},
+          ).streamRuntime,
+          isEmpty);
+    });
+
+    test('文本段列出每路的闸门等待 / 时延 / 丢帧', () {
+      const snapshot = DiagnosticSnapshot(
+        capturedAt: 1700000000000,
+        platform: 'desktop',
+        local: {'deviceId': 'local'},
+        streamRuntime: [
+          {
+            'role': 'speaker',
+            'direction': 'sink',
+            'state': 'active',
+            'gateWaitMs': 180,
+            'linkDelayMs': 96,
+            'lateDrops': 3,
+          },
+        ],
+      );
+      final text = diagnosticSnapshotToText(snapshot);
+      expect(text, contains('## 流媒体运行时（1）'));
+      expect(text, contains('speaker / sink'));
+      expect(text, contains('闸门等待 180ms'));
+      expect(text, contains('链路时延 96ms'));
+      expect(text, contains('迟到丢帧 3'));
+    });
+
+    test('无运行时数据时写「无」，不伪造 0ms', () {
+      const snapshot = DiagnosticSnapshot(
+        capturedAt: 1700000000000,
+        platform: 'desktop',
+        local: {},
+      );
+      final text = diagnosticSnapshotToText(snapshot);
+      expect(text, contains('## 流媒体运行时（0）'));
+    });
+  });
 }

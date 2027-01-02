@@ -4999,7 +4999,8 @@ class MeshRepository extends ChangeNotifier {
   AudioGateTuner Function() audioGateTunerFactory = AudioGateTuner.new;
 
   /// 当前某路音频会话的缺口等待时长（毫秒）；无会话时返回 null。
-  @visibleForTesting
+  ///
+  /// 除单测外，诊断日志与真机排查也读它，所以是公开 API。
   int? audioGateWaitMsOf(String peerId, PeripheralRole role) =>
       _gateTuners[_peripheralKey(peerId, role)]?.waitMs;
 

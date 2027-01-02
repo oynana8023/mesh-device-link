@@ -3513,3 +3513,24 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 **验证**：`packages/ds_ui/test/widget_test.dart` 加 1 条（有采样才出现、无采样不占位）；
 `packages/ds_app/test/playback_clock_test.dart` 加 1 条（无帧为 null、有帧后落在合理区间）
 → ds_ui 91、ds_app 550。
+
+## §128 诊断暗门补「流媒体运行时」：把听感问题变成可回传的数字
+
+**问题**：诊断日志早就有「外设串流会话」段，但那段写的是**协商结果**（编码 / 方向 / 状态）。
+真机反馈「听着有延迟 / 偶尔卡一下」时，日志里没有任何「跑起来之后」的证据——
+用户只能描述感觉，排查只能靠猜。
+
+**做法**
+- `DiagnosticSnapshot` 新增 `streamRuntime`（默认空列表，进 `toJson` / `fromJson`）；
+  文本导出多一段「流媒体运行时（N）」，每路一行：
+  `speaker / sink（active）· 闸门等待 180ms · 链路时延 96ms · 迟到丢帧 3`。
+- `DiagnosticCollector` 按本机在册外设会话逐条填：
+  `gateWaitMs`（自适应重排等待）、`linkDelayMs`（§126 的偏移估计）、`lateDrops`（迟到丢弃数）。
+- **没有采样就写 null**：会话刚建、还没收到带时间戳的帧时，闸门调节器与偏移都还不存在，
+  这时如实写 `null`，不拿「默认 240ms / 0ms」冒充正在生效的读数。
+- 同时把 `audioGateWaitMsOf` 的 `@visibleForTesting` 去掉：诊断与真机排查也在读它，
+  它本来就是运行期观测值。
+
+**验证**：`diagnostic_snapshot_test.dart` +3（结构化往返、文本段渲染、空态写「无」）；
+`diagnostic_collector_test.dart` +2（有会话时带出运行时段且无采样为 null、无会话时为空）
+→ ds_protocol 193、ds_app 552。

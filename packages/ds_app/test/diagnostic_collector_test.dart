@@ -141,6 +141,38 @@ void main() {
     expect(probes, isA<List>());
     expect((probes as List).first['key'], 'cpu.temperature');
   });
+
+  test('有外设会话时快照带出流媒体运行时（无采样写 null 而不是 0）', () async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      platform: AppPlatformKind.desktop,
+    );
+    repo.upsertPeer(_testPeer('p1'));
+    await repo.startPeripheral(
+      role: PeripheralRole.speaker,
+      direction: PeripheralStreamDirection.sink,
+      peerId: 'p1',
+    );
+
+    final snapshot = await DiagnosticCollector(repo).collect();
+    expect(snapshot.streamRuntime, isNotEmpty);
+    final line = snapshot.streamRuntime.first;
+    expect(line['peerId'], 'p1');
+    expect(line['role'], 'speaker');
+    expect(line['direction'], 'sink');
+    // 还没收到任何音频帧：闸门调节器与本机时延都还没建立采样，如实写 null，
+    // 不拿默认值 240ms 冒充「正在生效的等待时长」。
+    expect(line['gateWaitMs'], isNull);
+    expect(line['linkDelayMs'], isNull);
+    expect(line['lateDrops'], 0);
+    repo.dispose();
+  });
+
+  test('没有外设会话时运行时段为空，不塞占位条目', () async {
+    final repo = MeshRepository(localDeviceId: 'local');
+    final snapshot = await DiagnosticCollector(repo).collect();
+    expect(snapshot.streamRuntime, isEmpty);
+  });
 }
 
 class _NoopMessenger implements BinaryMessenger {
