@@ -1013,6 +1013,7 @@ class MeshRepository extends ChangeNotifier {
     _streamSamples.removeWhere((k, _) => k.startsWith('$peerId:'));
     _audioGates.removeWhere((k, _) => k.startsWith('$peerId:'));
     _gateTuners.removeWhere((k, _) => k.startsWith('$peerId:'));
+    _playbackAligners.removeWhere((k, _) => k.startsWith('$peerId:'));
     _videoGovernors.removeWhere((k, _) => k.startsWith('$peerId:'));
     _lastVideoTuneAt.removeWhere((k, _) => k.startsWith('$peerId:'));
     _sinkBridgeSubs.removeWhere((k, sub) {
@@ -4509,6 +4510,7 @@ class MeshRepository extends ChangeNotifier {
     final sub = _sinkBridgeSubs.remove(key);
     _audioGates.remove(key);
     _gateTuners.remove(key);
+    _playbackAligners.remove(key);
     _videoGovernors.remove(key);
     _lastVideoTuneAt.remove(key);
     _h264DecodeFailures.remove(key);
@@ -4847,6 +4849,7 @@ class MeshRepository extends ChangeNotifier {
     // 重挂桥接即视为新一段码流：清掉旧闸门，期望序号随首帧重新对齐。
     _audioGates.remove(key);
     _gateTuners.remove(key);
+    _playbackAligners.remove(key);
     _videoGovernors.remove(key);
     _lastVideoTuneAt.remove(key);
     // 新一段码流：解码失败计数与「已放弃」标记都归零，重新给一次机会。
@@ -4918,7 +4921,9 @@ class MeshRepository extends ChangeNotifier {
   ) {
     final seq = packet.seq;
     if (seq == null) {
-      _playSinkAudioFrame(method, streamSpec, spec, packet.payload);
+      if (_admitByPlaybackClock(key, packet)) {
+        _playSinkAudioFrame(method, streamSpec, spec, packet.payload);
+      }
       return;
     }
     final gate = _audioGates.putIfAbsent(
@@ -4934,7 +4939,9 @@ class MeshRepository extends ChangeNotifier {
     final droppedBefore = gate.dropped;
     final reorderedBefore = gate.reordered;
     for (final ready in gate.poll(now)) {
-      _playSinkAudioFrame(method, streamSpec, spec, ready.payload);
+      if (_admitByPlaybackClock(key, ready)) {
+        _playSinkAudioFrame(method, streamSpec, spec, ready.payload);
+      }
     }
     // 缺口超时：这一轮 poll 把缺失序号计进了 dropped。
     final gaveUp = gate.dropped > droppedBefore;
@@ -4943,6 +4950,40 @@ class MeshRepository extends ChangeNotifier {
     if (tuner.onEvent(gaveUp: gaveUp, reordered: reordered)) {
       gate.retune(tuner.waitMs);
     }
+  }
+
+  /// 每路音频的回放时钟对齐器：按采集时间戳判断该帧是否已经迟到到该丢。
+  ///
+  /// 光有重排闸门只能把乱序摆正，挡不住「链路拥塞导致帧整体越来越晚」——
+  /// 那会让原生播放队列一点点堆积，最后听起来像隔了一层墙。这里用采集时间戳
+  /// 建立偏移并丢弃真迟到帧，队列才不会失控。
+  final Map<String, PlaybackClockAligner> _playbackAligners = {};
+
+  /// 因迟到被丢掉的音频帧计数（按通路），诊断与遥测用。
+  final Map<String, int> _lateAudioDrops = {};
+
+  /// 对齐器工厂：测试可注入更严格的参数。
+  @visibleForTesting
+  PlaybackClockAligner Function() playbackAlignerFactory =
+      PlaybackClockAligner.new;
+
+  /// 某路音频累计丢掉的迟到帧数。
+  @visibleForTesting
+  int lateAudioDropsOf(String peerId, PeripheralRole role) =>
+      _lateAudioDrops[_peripheralKey(peerId, role)] ?? 0;
+
+  /// 时钟判定：返回 false 表示这帧已经迟到太多，不该再进原生播放队列。
+  bool _admitByPlaybackClock(String key, StreamFramePacket packet) {
+    final aligner = _playbackAligners.putIfAbsent(key, playbackAlignerFactory);
+    final verdict = aligner.judge(
+      packet.timestampMs,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    if (verdict == PlaybackClockVerdict.dropLate) {
+      _lateAudioDrops[key] = (_lateAudioDrops[key] ?? 0) + 1;
+      return false;
+    }
+    return true;
   }
 
   /// 每路音频的自适应等待调节器：弱网加长、强网收紧（见 ds_control 同名类）。
@@ -5552,6 +5593,7 @@ class MeshRepository extends ChangeNotifier {
     }
     _sinkBridgeSubs.clear();
     _audioGates.clear();
+    _playbackAligners.clear();
     _gateTuners.clear();
     _pendingServerChannels.clear();
     unawaited(_mediaServerSub?.cancel());

@@ -1475,7 +1475,7 @@
 
 **验证基线**：七处 Dart analyze 0 issue；ds_app 272 全绿；relay 42 pass。
 
-**边界**：闸门只做顺序与缺口容忍，不做重采样 / 变速播放；时间戳仍未参与对齐（`AudioFrame.timestampMs` 采集侧已带，回放侧尚未用它做时钟同步），断流重建后的时钟漂移仍在待办。
+**边界**：闸门只做顺序与缺口容忍，不做重采样 / 变速播放；时间戳对齐已在 §126 补上（迟到帧丢弃 + EWMA 偏移平滑），断流重建后仍靠重锚兜底。
 
 ### 50. Windows 音频双方向格式转换（变调 / 噪声根因修复）
 
@@ -3465,3 +3465,33 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 `packages/ds_app/test/command_whitelist_sync_test.dart` 7 条（下发内容、非法条目拒写、
 同 id 覆盖、删除后重新下发空列表、bootstrap、无桥静默）→ ds_protocol 190、ds_app 545。
 `docs/19` §5 `runQuickAction` 行同步改成「已落地」。
+
+## §126 回放时钟对齐：用采集时间戳丢迟到帧，别让声音越播越晚
+
+**问题（真机长用才会暴露）**：重排闸门只解决「乱序」，不解决「整体越来越晚」。音频帧
+是**采集时刻**的产物，而 Dart 侧收到就立刻交给原生 `playAudioFrame`——实际播的是
+「到达时刻」。两机时钟不同步、链路时延还会持续变化，于是抖动被原样搬进扬声器；
+一旦出现一段拥塞，迟到帧会在原生播放队列里越堆越多，声音越播越晚且**永远不回落**。
+
+**做法**：新类 `PlaybackClockAligner`（`packages/ds_control/lib/playback_clock_aligner.dart`）
+纯逻辑、无定时器、时间与帧都由调用方注入：
+1. **锚定**：首帧用 `本地到达时刻 − 采集时刻` 作为链路偏移初值。
+2. **平滑**：偏差超容差（默认 40ms）才用 EWMA（默认 α=0.1）修偏移——每帧都修会把
+   抖动平均成慢性漂移。
+3. **丢弃真迟到帧**：修正后仍落后超过 `maxLatenessMs`（默认 1500ms，语音里这个延迟
+   已无法交流）直接丢，宁可少一帧也不让队列失控。
+4. **重锚**：采集时间戳单步跳变 > 5s（时钟被改 / 重连换锚点），或连续丢 4 帧，
+   立即用当前帧重锚，避免「一直丢」把音频整段吞掉。
+5. **无时间戳不猜**：`timestampMs` 为 null / 非正时一律放行，不做任何推断。
+
+**接线（`packages/ds_app/lib/mesh_repository.dart`）**：
+- 每路音频一个对齐器（`_playbackAligners`），`_admitByPlaybackClock` 在**进原生播放前**
+  判一次；序号直通分支与闸门交付分支都过同一道判定。
+- 丢弃数按通路累计（`lateAudioDropsOf`），供诊断 / 遥测读取；`playbackAlignerFactory`
+  可注入，测试能用更严格上限而不用真等一秒半。
+- 会话停止、对端离线、`dispose` 三处清理点与闸门 / 调节器同步清理，重连重新锚定。
+
+**验证**：新 `packages/ds_control/test/playback_clock_aligner_test.dart` 11 条（锚定、准时、
+缺时间戳、迟到丢弃、容差内不漂移、EWMA 快慢档、偏早、跳变重锚、连续迟到重锚、准时打断
+计数、takeLateDrops、reset）；新 `packages/ds_app/test/playback_clock_test.dart` 4 条
+（准时照播、迟到丢弃且计数、缺时间戳放行、停止会话清理）→ ds_control 281、ds_app 549。
