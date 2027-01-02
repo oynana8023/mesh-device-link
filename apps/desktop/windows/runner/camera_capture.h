@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -59,6 +60,44 @@ struct CameraControlOptions {
   /// 手动焦距（屈光度 0–10）；仅 `auto_focus` 为 false 时生效。
   double focus_dip = 0;
 };
+
+/// 曝光毫秒 → DirectShow 的 log2(秒) 档位，并按设备量程夹住。
+///
+/// DirectShow（IAMCameraControl）里曝光值就是 `log2(曝光秒数)`：-6 ≈ 1/64 s。
+/// 抽成纯函数是为了能在 Linux 上直接跑断言——云端编不了 Windows 侧车，但这
+/// 段换算是唯一容易算错的地方（把毫秒当秒、漏夹量程都会让画面全黑或全白）。
+///
+/// `range_valid` 为 false 表示没拿到设备量程，此时只做 1–200 ms 的粗夹。
+inline long CameraExposureRawValue(int exposure_ms, bool range_valid,
+                                   long range_min, long range_max) {
+  int clamped_ms = exposure_ms;
+  if (clamped_ms < 1) clamped_ms = 1;
+  if (clamped_ms > 200) clamped_ms = 200;
+  const double seconds = static_cast<double>(clamped_ms) / 1000.0;
+  long value = static_cast<long>(std::lround(std::log2(seconds)));
+  if (range_valid) {
+    if (value < range_min) value = range_min;
+    if (value > range_max) value = range_max;
+  }
+  return value;
+}
+
+/// 屈光度（0–10，越大越近）→ 设备量程内的对焦值。
+///
+/// 每颗镜头的量程与标定都不同，屈光度没法反推米制焦距，只能按量程归一：
+/// dip 0 → 量程下限（多为无限远），dip 10 → 量程上限。拿不到量程时按常见的
+/// 0–250 归一，保持同样的单调方向。
+inline long CameraFocusRawValue(double focus_dip, bool range_valid,
+                                long range_min, long range_max) {
+  double ratio = focus_dip / 10.0;
+  if (ratio < 0.0) ratio = 0.0;
+  if (ratio > 1.0) ratio = 1.0;
+  if (range_valid && range_max > range_min) {
+    const double span = static_cast<double>(range_max - range_min);
+    return range_min + static_cast<long>(std::lround(ratio * span));
+  }
+  return static_cast<long>(std::lround(ratio * 250.0));
+}
 
 using CameraFrameCallback = std::function<void(CameraFrame)>;
 

@@ -1,7 +1,7 @@
 // aec_core.h 算法断言（g++ 直接编译，不依赖 Windows / Flutter）。
 //
 // 用法（仓库根）：
-//   g++ -std=c++17 -O2 -I apps/desktop/windows/runner \
+//   g++ -std=c++17 -O2 -I apps/desktop/windows/runner
 //       tools/native/aec_core_test.cpp -o /tmp/aec_core_test && /tmp/aec_core_test
 //
 // 判断标准不是「听起来怎么样」，而是可测的四件事：

@@ -64,3 +64,14 @@ jobs:
           # 算错就是「调 50% 却变全黑」或者读回值和设的值对不上，提前算准。
           g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/gamma_ramp_test             tools/native/gamma_ramp_test.cpp
           /tmp/gamma_ramp_test
+
+          # 摄像头硬件控制的换算是唯一「云端也能算错」的算术：曝光在
+          # DirectShow 里是 log2(秒)，把毫秒当秒会让画面全黑；对焦按量程归一，
+          # 方向搞反就是「越调越远」。用 g++ 把档位与夹取逐条钉住。
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/camera_control_test             tools/native/camera_control_test.cpp
+          /tmp/camera_control_test
+
+          # 软件 AEC（NLMS）的纯算术：纯回声下 ERLE 与双讲保护是听感的根，
+          # Windows 上听不出来之前先在云端算准。
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I apps/desktop/windows/runner             -o /tmp/aec_core_test             tools/native/aec_core_test.cpp
+          /tmp/aec_core_test
