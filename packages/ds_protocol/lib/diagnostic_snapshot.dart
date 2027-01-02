@@ -60,6 +60,12 @@ class DiagnosticSnapshot {
   /// 这边写的是「跑起来之后链路实际表现如何」——听感问题的第一手证据。
   final List<Map<String, dynamic>> streamRuntime;
 
+  /// 每个对端最近一次下发命令的往返表现（命令名、结果、耗时、对端回读值）。
+  ///
+  /// 用户反馈「点了没反应 / 调了没生效」时，这一条能直接区分是
+  /// 回执没回来（耗时长、失败）、还是回来了但值不对（回读对不上）。
+  final List<Map<String, dynamic>> commandTraces;
+
   /// 脱敏后的应用设置（不含中继密钥明文）。
   final Map<String, dynamic> settings;
 
@@ -83,6 +89,7 @@ class DiagnosticSnapshot {
     this.quickActions = const [],
     this.peripheralSessions = const [],
     this.streamRuntime = const [],
+    this.commandTraces = const [],
     this.settings = const {},
     this.nativeEnv,
   });
@@ -103,6 +110,7 @@ class DiagnosticSnapshot {
         'quickActions': _listOf(quickActions),
         'peripheralSessions': _listOf(peripheralSessions),
         'streamRuntime': _listOf(streamRuntime),
+        'commandTraces': _listOf(commandTraces),
         'settings': Map<String, dynamic>.of(settings),
         if (nativeEnv != null) 'nativeEnv': Map<String, dynamic>.of(nativeEnv!),
       };
@@ -125,6 +133,7 @@ class DiagnosticSnapshot {
         quickActions: _listOfJson(json['quickActions']),
         peripheralSessions: _listOfJson(json['peripheralSessions']),
         streamRuntime: _listOfJson(json['streamRuntime']),
+        commandTraces: _listOfJson(json['commandTraces']),
         settings: _mapOf(json['settings']),
         nativeEnv: json['nativeEnv'] is Map ? _mapOf(json['nativeEnv']) : null,
       );
@@ -184,6 +193,21 @@ String diagnosticSnapshotToText(DiagnosticSnapshot snapshot) {
       ' · 闸门等待 ${line['gateWaitMs'] ?? '-'}ms'
       ' · 链路时延 ${line['linkDelayMs'] ?? '-'}ms'
       ' · 迟到丢帧 ${line['lateDrops'] ?? 0}',
+    );
+  }
+
+  section('最近下发命令', snapshot.commandTraces);
+  for (final trace in snapshot.commandTraces) {
+    final report = trace['report'] is Map ? trace['report'] as Map : const {};
+    final reportText = report.isEmpty
+        ? '无回读'
+        : report.entries.map((e) => '${e.key}=${e.value}').join(', ');
+    buf.writeln(
+      '- ${trace['peerId'] ?? '?'} · ${trace['command'] ?? '?'}'
+      ' → ${trace['success'] == true ? "成功" : "失败"}'
+      '${trace['errorCode'] == null ? '' : '（${trace['errorCode']}）'}'
+      ' · 往返 ${trace['latencyMs'] ?? '-'}ms'
+      ' · 回读 $reportText',
     );
   }
 

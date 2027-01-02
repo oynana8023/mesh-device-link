@@ -433,6 +433,9 @@ class MeshRepository extends ChangeNotifier {
   /// 每个对端最近一次命令回执，供 UI 呈现失败 / 超时 / 无响应提示。
   final Map<String, CommandReceipt> _lastReceipt = {};
 
+  /// 每个对端最近一次下发命令的往返表现（诊断暗门用）。
+  final Map<String, Map<String, dynamic>> _commandTraces = {};
+
   /// 外设串流会话表：key = `peerId:role`，支持多角色并发；无会话为空。
   final Map<String, PeripheralStreamController> _peripheralControllers = {};
 
@@ -536,6 +539,10 @@ class MeshRepository extends ChangeNotifier {
 
   /// 取该对端最近一次命令回执；无记录为 null。
   CommandReceipt? lastReceiptOf(String peerId) => _lastReceipt[peerId];
+
+  /// 最近一次下发命令的往返记录：命令名、结果、错误码、往返耗时(ms)、
+  /// 对端回读值、请求号、发生时间。无记录返回 null。
+  Map<String, dynamic>? commandTraceOf(String peerId) => _commandTraces[peerId];
 
   List<TelemetryMetric> metricsOf(String peerId) =>
       _telemetry.metricsOf(peerId);
@@ -1005,6 +1012,7 @@ class MeshRepository extends ChangeNotifier {
       for (final key in inflightKeys) _inFlight.remove(key);
     }
     _lastReceipt.remove(peerId);
+    _commandTraces.remove(peerId);
     for (final entry in _peripheralControllers.entries
         .where((e) => e.key.startsWith('$peerId:'))) {
       _nativeStopPeripheral(entry.value);
@@ -4228,7 +4236,8 @@ class MeshRepository extends ChangeNotifier {
       }
     }
 
-    final future = run();
+    final stopwatch = Stopwatch()..start();
+    final future = run().whenComplete(stopwatch.stop);
     _inFlight[dedupKey] = future;
     _inFlightByPeer.putIfAbsent(peerId, () => <String>{}).add(dedupKey);
     CommandReceipt receipt;
@@ -4244,6 +4253,19 @@ class MeshRepository extends ChangeNotifier {
 
     // 回执里带真实读数的（音量 / 亮度）立刻落进指标缓存：UI 不必等 5s 遥测。
     _applyReceiptMetrics(peerId, command, receipt);
+
+    // 往返表现留痕：诊断日志能直接区分「回执没回来」与「回来了但值不对」。
+    _commandTraces[peerId] = {
+      'peerId': peerId,
+      'command': command.name,
+      'success': receipt.success,
+      if (receipt.errorCode != null) 'errorCode': receipt.errorCode,
+      'latencyMs': stopwatch.elapsedMilliseconds,
+      if (receipt.data != null)
+        'report': Map<String, dynamic>.of(receipt.data!),
+      'requestId': requestId,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    };
 
     // 记录最近回执，供 UI 呈现失败 / 超时 / 无响应；完成后刷新控制中状态。
     // 若等待期间对端已解绑，不回写孤儿回执。
@@ -5609,6 +5631,7 @@ class MeshRepository extends ChangeNotifier {
     _inFlight.clear();
     _inFlightByPeer.clear();
     _lastReceipt.clear();
+    _commandTraces.clear();
     _alertsStore.clearCooldown();
     for (final entry in _peripheralControllers.entries) {
       _nativeStopPeripheral(entry.value);

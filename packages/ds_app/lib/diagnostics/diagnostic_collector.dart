@@ -81,6 +81,12 @@ class DiagnosticCollector {
               'lateDrops': repo.lateAudioDropsOf(session.peerId!, session.role),
             },
       ],
+      // 最近一次下发命令的往返表现：一条就能看出是慢、是拒、还是值不对。
+      commandTraces: [
+        for (final peer in repo.peers)
+          if (repo.commandTraceOf(peer.device.deviceId) != null)
+            repo.commandTraceOf(peer.device.deviceId)!,
+      ],
       settings: settingsJson,
       nativeEnv: nativeEnv,
     );

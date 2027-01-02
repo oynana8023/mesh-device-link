@@ -3582,3 +3582,29 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 **验证**：`volume_brightness_receipt_sync_test.dart` +8（音量回执立即生效、亮度回执、
 无读数不改动、失败回执 data 不采信、其它命令不写、非数字忽略、`mergeMetric` 替换与追加、
 历史缓冲补点）→ ds_app 561。
+
+## §131 诊断暗门补「最近下发命令」：是慢、是被拒、还是值不对，一眼分清
+
+**问题**：用户说得最多的一句是「点了没生效 / 调了没变化」。这一句背后至少三种情况：
+回执压根没回来（链路 / 超时）、回执回来了但被拒（denied / unsupported）、
+回执成功但读数和对端真实状态不一致（对齐没生效）。之前在诊断日志里查不出来，
+只能靠复述操作过程猜。
+
+**做法**
+- `MeshRepository` 对每次 `sendCommand` 起 `Stopwatch`，在 `whenComplete` 停表，
+  成功后落 `_commandTraces[peerId]`：命令名、`success`、`errorCode`、`latencyMs`、
+  回执里的回读值 `report`、`requestId`、发生时间 `at`。每个对端只留最近一条
+  （用户关注意的是「我刚才那一下」），对端解绑 / 仓库销毁一并清空，不留孤儿。
+- 链没通时也留一条失败记录（`failed`）：用户确实点了，日志就该解释为什么没到。
+- `DiagnosticSnapshot` 新增 `commandTraces` 段，进 `toJson` / `fromJson`，
+  旧日志缺该段回落空列表（向后兼容）；文本段「最近下发命令（N）」逐行写
+  `对端 · 命令 → 成功/失败（错误码）· 往返 Xms · 回读 k=v`，没回读写「无回读」。
+- `DiagnosticCollector` 按在册对端逐个取，不再册的不带出。
+
+**边界**：只记耗时，不做统计聚合（那是趋势图的事）；`report` 只做浅拷贝，
+不追加深层结构，避免诊断日志膨胀。
+
+**验证**：`ds_protocol/test/command_trace_snapshot_test.dart` +4（结构化往返、
+旧日志兼容、成功/失败文本行、空态）、`ds_app/test/command_trace_test.dart` +6
+（耗时与回读落库、失败带错误码、后一次覆盖、解绑清空、诊断带出、链未通仍留痕）
+→ ds_protocol 197、ds_app 567。
