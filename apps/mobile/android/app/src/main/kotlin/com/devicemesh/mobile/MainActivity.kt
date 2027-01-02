@@ -3380,7 +3380,20 @@ class MainActivity : FlutterActivity() {
         if (x < 0 || y < 0) return failed("invalid-arg", "未指定落点")
         lastPointerX = x
         lastPointerY = y
-        return if (service.tap(x, y)) ok("已点击") else failed("failed", "手势注入失败")
+        val doubleTap = args["doubleTap"] as? Boolean ?: false
+        val first = service.tap(x, y)
+        if (!doubleTap) {
+          return if (first) ok("已点击") else failed("failed", "手势注入失败")
+        }
+        if (!first) return failed("failed", "手势注入失败")
+        // 双击：第二次点击在系统双击判窗内补上。dispatchGesture 本身是异步的，
+        // 这里用主线程延迟排队补第二下，不 sleep 阻塞通道线程；80ms 远小于
+        // 系统默认 ~300ms 判窗，肉眼就是一次双击。
+        Handler(Looper.getMainLooper()).postDelayed(
+          { service.tap(x, y) },
+          80L,
+        )
+        return ok("已双击（第二次点击异步补发）")
       }
       "pointerScroll" -> {
         val dy = (args["dy"] as? Number)?.toDouble() ?: 0.0

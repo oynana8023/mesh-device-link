@@ -3948,3 +3948,28 @@ DirectShow 采集，只要在 `CameraWorker::OpenReader` 激活出 source 后
 IAMCameraControl 真接入 + 设置页曝光对焦卡片放开到 Windows。
 CI 新增 `camera_control_test`（14 条换算断言）与 `aec_core_test`（22 条）两步
 g++ 严格编译断言——这两段算法以前只在本地跑过，现在每次 CI 都验。
+
+## 144. 触控板双击端到端落地
+
+以前只在代码里留了 `doubleTap` 参数，三层没接上，等于「看起来有、按下去没有」：
+
+- **UI**：`PeripheralCard` 早就透传 `onPreviewDoubleTap` → `PreviewTouchLayer`，
+  但概览页从不传，用户双指点预览区只会走单击分支。
+- **Dart**：`tapPointerOnPreview(doubleTap:)` 参数一直在，没有调用方传 true。
+- **Android**：`pointerTap` 分支直接忽略 `doubleTap`，双击退化成「两次独立单击」。
+- **Windows**：`ClickPointer(button, doubleTap)` 会连发两次 `SendInput`，但中间零间隔，
+  部分驱动/窗口会把它合成一次单击。
+
+本批收口：
+
+- 概览页给 `onPreviewDoubleTap` 接线（`canRemoteTouch` 门控，与单击同一入口），
+  双击 = 一次 `pointerMove` 落点 + 一次带 `doubleTap:true` 的 `pointerTap`。
+- Android：第一下照旧同步注入并回执，第二下用主线程 `postDelayed(80ms)` 排队补发
+  （`dispatchGesture` 本身异步，不 sleep 阻塞通道线程；80ms 远小于系统 ~300ms 判窗），
+  回执文案如实写「第二次点击异步补发」。
+- Windows：两次点击之间 `Sleep(60)`，落在系统双击判窗内，肉眼无感但不会合成单击。
+
+**测试**：`mesh_repository_test.dart` 指针段新增断言——双击必须带 `doubleTap:true`
+且顺序仍是 `pointerMove → pointerTap`；ds_app 602 / ds_ui 94 全绿。
+双击在真机上的识别效果（Android 无障碍注入两次 tap 是否被识别为双击、
+Windows 60ms 间隔是否够）进 G-10 真机项。

@@ -3235,6 +3235,14 @@ void main() {
     expect(control.sent.first['x'], 0.25);
     expect(control.sent.last['button'], 'left');
 
+    // 双击必须带 doubleTap 标记：远端靠它区分「点两下」和「两次独立单击」。
+    control.sent.clear();
+    repo.tapPointerOnPreview('p1', 0.4, 0.6, doubleTap: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(control.sent.map((e) => e['command']).toList(),
+        ['pointerMove', 'pointerTap']);
+    expect(control.sent.last['doubleTap'], isTrue);
+
     control.sent.clear();
     repo.dragPointerOnPreview('p1', 'start', 0.1, 0.1);
     repo.dragPointerOnPreview('p1', 'move', 0.2, 0.2);

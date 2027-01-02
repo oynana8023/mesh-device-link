@@ -466,6 +466,16 @@ List<Widget> _peripheralSection(
       onPreviewTap: canRemoteTouch
           ? (unit) => repository.tapPointerOnPreview(peerId, unit.dx, unit.dy)
           : null,
+      // 双击：远端要「双击打开 / 选中单词 / 双击全屏」时，两次单击不等价
+      // （会变成两次独立点击），必须把双击意图原样传下去。
+      onPreviewDoubleTap: canRemoteTouch
+          ? (unit) => repository.tapPointerOnPreview(
+                peerId,
+                unit.dx,
+                unit.dy,
+                doubleTap: true,
+              )
+          : null,
       onPreviewDrag: canRemoteTouch
           ? (phase, unit) =>
               repository.dragPointerOnPreview(peerId, phase, unit.dx, unit.dy)

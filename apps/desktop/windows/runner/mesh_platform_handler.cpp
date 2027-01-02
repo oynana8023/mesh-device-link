@@ -619,7 +619,12 @@ bool ClickPointer(const std::string& button, bool doubleTap) {
     InjectMouseEvent(up, 0);
   };
   tap();
-  if (doubleTap) tap();
+  if (doubleTap) {
+    // 两次 down/up 之间留一点间隔：同一次输入队列里连发两次，部分驱动 / 目标
+    // 窗口会合成一次单击。60ms 落在系统双击判窗（默认 500ms）内，肉眼无感。
+    Sleep(60);
+    tap();
+  }
   return true;
 }
 
