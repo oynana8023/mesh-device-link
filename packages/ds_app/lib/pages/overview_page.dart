@@ -387,6 +387,32 @@ String? _audioLatencyLabel(
       : strings.audioLatencyLabel(ms);
 }
 
+/// 「看着通但没数据」的提醒文案：链路绿着却半天没声音 / 没画面。
+///
+/// 视频「等首帧」已有独立占位文案，这里只在音频等首帧时补一句，
+/// 以及两边都适用的沉默告警（超过阈值仍无帧）。
+String? _streamSilenceLabel(
+  BuildContext context,
+  MeshRepository repository,
+  String? peerId,
+  PeripheralRole role,
+  PeripheralStreamSession? session,
+  bool isVideo,
+) {
+  if (peerId == null || session == null) return null;
+  if (session.direction != PeripheralStreamDirection.sink) return null;
+  final health = repository.streamHealthOf(peerId, role);
+  if (health == null) return null;
+  final strings = AppLocalizations.of(context).strings;
+  return switch (health.state) {
+    StreamHealthState.silent =>
+      strings.streamSilentHint((health.silentMs / 1000).ceil()),
+    StreamHealthState.waitingFirstFrame =>
+      isVideo ? null : strings.awaitingFirstAudio,
+    StreamHealthState.flowing => null,
+  };
+}
+
 List<Widget> _peripheralSection(
   BuildContext context,
   MeshRepository repository,
@@ -459,6 +485,14 @@ List<Widget> _peripheralSection(
           ? repository.videoQualityOf(peerId, role).label
           : null,
       latencyLabel: _audioLatencyLabel(
+        context,
+        repository,
+        peerId,
+        role,
+        session,
+        isVideo,
+      ),
+      silenceLabel: _streamSilenceLabel(
         context,
         repository,
         peerId,

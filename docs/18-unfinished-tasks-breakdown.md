@@ -3608,3 +3608,34 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 旧日志兼容、成功/失败文本行、空态）、`ds_app/test/command_trace_test.dart` +6
 （耗时与回读落库、失败带错误码、后一次覆盖、解绑清空、诊断带出、链未通仍留痕）
 → ds_protocol 197、ds_app 567。
+
+## §132 串流健康自检：状态是绿的，数据是断的——这种「看着通」要当场说破
+
+**问题**：用户最火的一句是「他看着是通啊」。卡片绿了、写着 connected，但没声音 / 没画面。
+真实原因通常在**对端采集侧**：没给麦克风或录屏权限、被系统静音、被别的应用占着。
+以前这一层完全没有观测，用户只能对着一片绿猜，或者来问「到底通没通」。
+
+**做法**
+- `ds_control/stream_health.dart`：纯时间判定 `evaluateStreamHealth`
+  （会话未激活返回 null；从未来帧且激活超 3s 宽限期 → 沉默；
+  距上一帧超 4s → 沉默），阈值常量可注入，按角色可调。不含定时器、不碰原生。
+- `_FrameSample` 新增 `lastFrameAtMs`：**不随 5s 统计窗被裁掉**，
+  否则「沉默多久」会被窗口长度吃掉。
+- `MeshRepository.streamHealthOf(peerId, role)`：把会话激活态、激活时长、
+  距上一帧时长合成一条判定，供 UI 与诊断共用。
+- 秒级心跳：仅当存在 active 外设会话时每秒 `_notify()` 一次，
+  会话全停自动退出（`_healthTicker`）。没有它，静默这种「状态随时间变」的事实
+  永远刷不出来——因为**没有新帧就没有 notify**。
+- UI：`PeripheralCard.silenceLabel` 用警示色写一行；
+  音频等首帧写「已连上，等待首帧音频…」（视频沿用原占位），
+  沉默写「已 N 秒没收到数据：链路是通的，问题在对端采集（权限 / 被静音 / 被占用）」。
+- 诊断暗门「流媒体运行时」段补 `silentMs` / `fps`，文本行加「静默 Xms」——
+  真机出问题时，日志能证明到底是没数据还是音画参数不对。
+
+**边界**：只做判定与提示，不自动重连、不替用户改权限（那是下一步的事）。
+
+**验证**：`ds_control/test/stream_health_test.dart` +8（未激活、宽限期、超宽限转沉默、
+在流、超阈值沉默、阈值边界、负值归零、自定义阈值）、
+`ds_app/test/stream_health_repository_test.dart` +6（无会话、等首帧、首帧后转在流、
+停会话回 null、诊断段带 silentMs/fps、dispose 后无挂起定时器）、
+`ds_ui` +1（沉默行出现与不占位）→ ds_control 289、ds_app 573、ds_ui 93。

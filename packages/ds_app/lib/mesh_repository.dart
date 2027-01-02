@@ -1013,6 +1013,11 @@ class MeshRepository extends ChangeNotifier {
     }
     _lastReceipt.remove(peerId);
     _commandTraces.remove(peerId);
+    if (_peripheralControllers.keys.every((k) => !k.startsWith('$peerId:'))) {
+      // 该对端的会话都清掉了，心跳没活干就收工。
+      _healthTicker?.cancel();
+      _healthTicker = null;
+    }
     for (final entry in _peripheralControllers.entries
         .where((e) => e.key.startsWith('$peerId:'))) {
       _nativeStopPeripheral(entry.value);
@@ -4656,6 +4661,23 @@ class MeshRepository extends ChangeNotifier {
   StreamQualityStats? qualityOf(String peerId, PeripheralRole role) =>
       qualityOfKey(_peripheralKey(peerId, role));
 
+  /// 某会话的链路健康：已连上但多久没来数据。
+  ///
+  /// 只做时间判定（见 [evaluateStreamHealth]），不猜原因；会话未激活返回 null。
+  StreamHealth? streamHealthOf(String peerId, PeripheralRole role) {
+    final key = _peripheralKey(peerId, role);
+    final session = _peripheralControllers[key]?.session;
+    if (session == null) return null;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lastAt = _streamSamples[key]?.lastFrameAtMs;
+    final startedAt = session.startedAt;
+    return evaluateStreamHealth(
+      active: session.state == PeripheralStreamState.active,
+      lastFrameAgeMs: lastAt == null ? null : now - lastAt,
+      sinceActiveMs: startedAt == null ? 0 : now - startedAt,
+    );
+  }
+
   /// 按内部会话 key 取质量采样；供桥接与采样器内部复用。
   StreamQualityStats? qualityOfKey(String key) {
     final sample = _streamSamples[key];
@@ -4666,6 +4688,27 @@ class MeshRepository extends ChangeNotifier {
       DateTime.now().millisecondsSinceEpoch,
       bufferDepthMs: bufferDepth,
     );
+  }
+
+  Timer? _healthTicker;
+
+  /// 外设会话期间的秒级心跳。
+  ///
+  /// 「多久没来数据」是随时间变化的状态，没有新帧就不会有 notify，
+  /// 界面会一直停在最后一次刷新的样子。这里在存在 active 会话时每秒轻推一次，
+  /// 会话全停就自行退出，不空转。
+  void _ensureHealthTicker() {
+    if (_healthTicker != null) return;
+    _healthTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final hasActive = _peripheralControllers.values
+          .any((c) => c.session.state == PeripheralStreamState.active);
+      if (!hasActive) {
+        _healthTicker?.cancel();
+        _healthTicker = null;
+        return;
+      }
+      _notify();
+    });
   }
 
   /// 角色 → 本机采集（source）原生启动 / 停止方法名；无原生采集角色返回 null。
@@ -5531,6 +5574,7 @@ class MeshRepository extends ChangeNotifier {
 
     if (receipt.success) {
       controller.activate();
+      _ensureHealthTicker();
       unawaited(_nativeStartSource(controller));
       unawaited(_ensureMediaChannel(controller));
     } else {
@@ -5632,6 +5676,8 @@ class MeshRepository extends ChangeNotifier {
     _inFlightByPeer.clear();
     _lastReceipt.clear();
     _commandTraces.clear();
+    _healthTicker?.cancel();
+    _healthTicker = null;
     _alertsStore.clearCooldown();
     for (final entry in _peripheralControllers.entries) {
       _nativeStopPeripheral(entry.value);
@@ -5682,12 +5728,21 @@ class _FrameSample {
   static const int _maxGap = 60;
 
   final List<int> _at = [];
+
+  /// 最后一帧的到达时刻（Unix 毫秒）；从未收到帧为 null。
+  ///
+  /// 注意：[_prune] 会裁掉窗口外的历史，但这里要看的是「多久没来帧」，
+  /// 所以单独留一份，不随时间窗消失。
+  int? _lastFrameAtMs;
+
+  int? get lastFrameAtMs => _lastFrameAtMs;
   final List<int> _frameBytes = [];
   int? _lastSeq;
   int _arrived = 0;
   int _lost = 0;
 
   void record(int bytes, int now, {int? seq}) {
+    _lastFrameAtMs = now;
     _at.add(now);
     _frameBytes.add(bytes);
     if (seq != null) {

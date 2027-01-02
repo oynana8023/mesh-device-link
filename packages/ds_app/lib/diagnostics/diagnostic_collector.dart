@@ -79,6 +79,10 @@ class DiagnosticCollector {
               'linkDelayMs':
                   repo.audioLinkLatencyMsOf(session.peerId!, session.role),
               'lateDrops': repo.lateAudioDropsOf(session.peerId!, session.role),
+              // 多久没来数据：链路绿着却没声音 / 没画面时，这一项是判据。
+              'silentMs':
+                  repo.streamHealthOf(session.peerId!, session.role)?.silentMs,
+              'fps': repo.qualityOf(session.peerId!, session.role)?.fps,
             },
       ],
       // 最近一次下发命令的往返表现：一条就能看出是慢、是拒、还是值不对。

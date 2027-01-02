@@ -38,6 +38,9 @@ abstract final class AppStrings {
 
   static const statusNegotiating = '协商中…';
   static const awaitingFirstFrame = '已连上，等待首帧画面…';
+  static const awaitingFirstAudio = '已连上，等待首帧音频…';
+  static String streamSilentHint(int seconds) =>
+      '已 $seconds 秒没收到数据：链路是通的，问题在对端采集（权限 / 被系统静音 / 被别的应用占用）';
   static const previewTouchHint = '点按 / 拖动画面可直接操作对端指针';
   static const statusOnline = '在线';
   static const statusHealthy = '链路正常';

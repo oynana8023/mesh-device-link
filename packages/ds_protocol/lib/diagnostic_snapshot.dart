@@ -192,7 +192,8 @@ String diagnosticSnapshotToText(DiagnosticSnapshot snapshot) {
       '（${line['state'] ?? '?'}）'
       ' · 闸门等待 ${line['gateWaitMs'] ?? '-'}ms'
       ' · 链路时延 ${line['linkDelayMs'] ?? '-'}ms'
-      ' · 迟到丢帧 ${line['lateDrops'] ?? 0}',
+      ' · 迟到丢帧 ${line['lateDrops'] ?? 0}'
+      ' · 静默 ${line['silentMs'] ?? '-'}ms',
     );
   }
 

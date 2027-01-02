@@ -213,6 +213,16 @@ class UiStringsDictionary {
       ? 'Connected, waiting for first frame…'
       : fallback.AppStrings.awaitingFirstFrame;
 
+  /// 音频会话已就绪但还没收到第一帧时的占位文案。
+  String get awaitingFirstAudio => _isEn
+      ? 'Connected, waiting for first audio…'
+      : fallback.AppStrings.awaitingFirstAudio;
+
+  /// 链路通但一段时间没数据时的提醒（秒数由仓库的健康判定给出）。
+  String streamSilentHint(int seconds) => _isEn
+      ? 'No data for ${seconds}s: the link is up, the problem is on the peer capture side (permission / muted / taken by another app)'
+      : fallback.AppStrings.streamSilentHint(seconds);
+
   /// 预览可触摸控制时的一行提示。
   String get previewTouchHint => _isEn
       ? 'Tap or drag the preview to drive the remote pointer'

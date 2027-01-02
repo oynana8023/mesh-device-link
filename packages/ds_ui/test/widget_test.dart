@@ -180,6 +180,22 @@ void main() {
     expect(find.textContaining('链路延迟'), findsNothing);
   });
 
+  testWidgets('PeripheralCard 沉默提醒：链路通但没数据时明确说出来', (tester) async {
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.active,
+      silenceLabel: '已 6 秒没收到数据：链路是通的，问题在对端采集',
+    )));
+    expect(find.textContaining('已 6 秒没收到数据'), findsOneWidget);
+
+    // 没有沉默提醒时不占位，卡片不会多出一行空话。
+    await tester.pumpWidget(wrap(const PeripheralCard(
+      role: PeripheralRole.speaker,
+      state: PeripheralStreamState.active,
+    )));
+    expect(find.textContaining('没收到数据'), findsNothing);
+  });
+
   testWidgets('PeripheralCard 视频会话已连接但无首帧时给等待提示', (tester) async {
     await tester.pumpWidget(wrap(const PeripheralCard(
       role: PeripheralRole.extendedScreen,

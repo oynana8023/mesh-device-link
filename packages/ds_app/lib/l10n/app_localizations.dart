@@ -69,6 +69,15 @@ class AppStringsDictionary {
   String audioLatencyLabel(int ms) =>
       _isEn ? 'Link delay ~$ms ms' : AppStrings.audioLatencyLabel(ms);
 
+  /// 音频会话已连上但还没有首帧时的占位文案。
+  String get awaitingFirstAudio =>
+      _isEn ? 'Connected, waiting for first audio…' : '已连上，等待首帧音频…';
+
+  /// 链路通但一段时间没数据时的提醒。
+  String streamSilentHint(int seconds) => _isEn
+      ? 'No data for ${seconds}s: link is up, the peer capture side is not sending (permission / muted / occupied)'
+      : '已 $seconds 秒没收到数据：链路是通的，问题在对端采集（权限 / 被系统静音 / 被别的应用占用）';
+
   String audioLatencyWithDropsLabel(int ms, int drops) => _isEn
       ? 'Link delay ~$ms ms · $drops late frames dropped'
       : AppStrings.audioLatencyWithDropsLabel(ms, drops);

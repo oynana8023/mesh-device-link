@@ -39,6 +39,9 @@ class PeripheralCard extends StatelessWidget {
   /// 不让用户凭感觉猜。
   final String? latencyLabel;
 
+  /// 沉默提醒文案：链路通但一段时间没收到数据时显示（音频 / 视频通用）。
+  final String? silenceLabel;
+
   /// 当前链路真正在用的编码（如 `H.264` / `IMA-ADPCM 4:1`）；未知或未协商为 null。
   ///
   /// 这一行是「别骗人」的关键：协商回落、编码器失灵回落，都会在这里如实变字。
@@ -99,6 +102,7 @@ class PeripheralCard extends StatelessWidget {
     this.tuningLabel,
     this.codecLabel,
     this.latencyLabel,
+    this.silenceLabel,
     this.errorMessage,
     this.fallback = false,
     this.disabledHint,
@@ -266,6 +270,18 @@ class PeripheralCard extends StatelessWidget {
                         latencyLabel!,
                         style: theme.textTheme.labelSmall
                             ?.copyWith(color: DSTheme.textSecondary),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+              // 沉默提醒：状态绿着却没声音 / 没画面，问题通常在对面采集侧。
+              silenceLabel != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        silenceLabel!,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: DSTheme.warning,
+                        ),
                       ),
                     )
                   : const SizedBox.shrink(),
