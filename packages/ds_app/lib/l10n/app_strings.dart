@@ -119,6 +119,8 @@ abstract final class AppStrings {
   static const quickTargetCommand = '命令白名单条目';
   static const quickTargetCommandHint = '只列出本机已登记的程序；对端拿不到路径也改不了参数。';
   static const quickTargetCommandEmpty = '本机命令白名单还是空的，先到设置里登记一个程序。';
+  static const quickActionCommandMissing =
+      '这条动作指向的命令条目已不在本机白名单里，去设置里登记同名条目，或删掉重建这条动作。';
   static const quickTargetShortcut = '目标';
   static const actionAdd = '添加';
 

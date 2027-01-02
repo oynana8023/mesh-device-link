@@ -253,6 +253,14 @@ class _OverviewPageState extends State<OverviewPage> {
       const SizedBox(height: 12),
       QuickActionPanel(
         actions: repository.quickActions,
+        // 命令类动作指向的白名单条目可能已经被删掉：这种按钮点了也不会有反应，
+        // 干脆置灰并说明原因。
+        isActionRunnable: (action) =>
+            action.kind != QuickActionKind.runCommand ||
+            repository.settings.commandWhitelist.any(
+              (entry) => entry.id == (action.target ?? ''),
+            ),
+        unavailableHint: strings.quickActionCommandMissing,
         onShortcut: canRun(DeviceCommand.sendShortcut)
             ? (chord) => _dispatch(context, repository, peerId,
                 DeviceCommand.sendShortcut, {'chord': chord.toJson()})

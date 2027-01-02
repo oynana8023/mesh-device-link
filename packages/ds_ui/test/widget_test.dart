@@ -621,6 +621,38 @@ void main() {
     expect(action?.id, 'a1');
   });
 
+  testWidgets('QuickActionPanel 不可运行的动作置灰，点击不触发', (tester) async {
+    QuickAction? fired;
+    final broken = QuickAction(
+      id: 'a2',
+      label: '跑备份',
+      kind: QuickActionKind.runCommand,
+      target: 'backup',
+    );
+    final ok = QuickAction(
+      id: 'a3',
+      label: '打开浏览器',
+      kind: QuickActionKind.launchApp,
+      target: 'chrome',
+    );
+
+    await tester.pumpWidget(wrap(QuickActionPanel(
+      actions: [broken, ok],
+      onQuickAction: (a) => fired = a,
+      isActionRunnable: (a) => a.id != 'a2',
+      unavailableHint: '条目已不在白名单里',
+    )));
+
+    await tester.tap(find.text('跑备份'), warnIfMissed: false);
+    expect(fired, isNull);
+
+    await tester.tap(find.text('打开浏览器'));
+    expect(fired?.id, 'a3');
+
+    // 不可运行的那个按钮必须给出原因，而不是静默失效。
+    expect(find.byTooltip('条目已不在白名单里'), findsOneWidget);
+  });
+
   testWidgets('QuickActionPanel 无回调时按钮禁用，点击不触发', (tester) async {
     await tester.pumpWidget(wrap(const QuickActionPanel()));
     await tester.tap(find.text('锁屏'), warnIfMissed: false);

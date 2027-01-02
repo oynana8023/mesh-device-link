@@ -3534,3 +3534,21 @@ Windows cpp 与 Android Kotlin 里**连分发分支都没有**——用户配好
 **验证**：`diagnostic_snapshot_test.dart` +3（结构化往返、文本段渲染、空态写「无」）；
 `diagnostic_collector_test.dart` +2（有会话时带出运行时段且无采样为 null、无会话时为空）
 → ds_protocol 193、ds_app 552。
+
+## §129 快捷动作可用性校验：命令条目被删了就别让按钮假装能点
+
+**问题**：§125 的白名单可以在设置页随时删除，但**已存在的快捷动作还指着那条 id**。
+之前这些按钮照常可点、点下发出一条必然被拒的命令——用户看到的是「点了没反应」，
+而且不给任何理由，这是最难受的一种失败。
+
+**做法**
+- `QuickActionPanel` 增加 `isActionRunnable`（判定回调）与 `unavailableHint`（原因文案）。
+  判定为不可运行的按钮**置灰 + 包 `Tooltip` 说明原因**，点击不触发回调；
+  不提供判定时行为与以前完全一致（不破坏既有用法）。
+- 概览页接上判定：`runCommand` 类动作要求本机 `settings.commandWhitelist` 里存在同 id 条目，
+  其它类型动作（组合键 / 启动应用 / 打开网址）不受影响。
+- 文案 `quickActionCommandMissing` 进 l10n，说清两条出路：去设置里登记同名条目，或删掉重建动作。
+
+**验证**：`ds_ui/test/widget_test.dart` +1（不可运行置灰、点击不触发、Tooltip 给出原因、
+同面板里可运行的动作照常触发）；`ds_app/test/overview_settings_page_test.dart` +1
+（命令动作指向已删条目时概览页出现该提示）→ ds_ui 92、ds_app 553。

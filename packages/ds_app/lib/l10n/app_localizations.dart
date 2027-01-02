@@ -233,6 +233,12 @@ class AppStringsDictionary {
       ? 'Only programs registered on this machine; the peer never sees the path.'
       : AppStrings.quickTargetCommandHint;
 
+  String get quickActionCommandMissing => _isEn
+      ? 'The allowlist entry this action points to no longer exists on this '
+          'machine. Register an entry with the same ID in settings, or delete '
+          'and recreate the action.'
+      : AppStrings.quickActionCommandMissing;
+
   String get quickTargetCommandEmpty => _isEn
       ? 'The command allowlist is empty. Register a program in settings first.'
       : AppStrings.quickTargetCommandEmpty;

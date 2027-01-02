@@ -37,11 +37,22 @@ class QuickActionPanel extends StatelessWidget {
   final void Function(ShortcutChord chord)? onShortcut;
   final void Function(QuickAction action)? onQuickAction;
 
+  /// 判断某个自定义动作当前是否真的能执行（如命令白名单条目被删掉了）。
+  ///
+  /// 返回 false 的按钮会置灰并给出 [unavailableHint]，
+  /// 而不是让用户点了才发现「什么都没发生」。
+  final bool Function(QuickAction action)? isActionRunnable;
+
+  /// 动作不可运行时的提示文案。
+  final String? unavailableHint;
+
   const QuickActionPanel({
     super.key,
     this.actions = const [],
     this.onShortcut,
     this.onQuickAction,
+    this.isActionRunnable,
+    this.unavailableHint,
   });
 
   @override
@@ -73,14 +84,18 @@ class QuickActionPanel extends StatelessWidget {
             runSpacing: 10,
             children: [
               for (final action in actions)
-                _ActionButton(
-                  label: action.label,
-                  icon: _iconFor(action),
-                  enabled: onQuickAction != null,
-                  onTap: onQuickAction == null
-                      ? null
-                      : () => onQuickAction!(action),
-                ),
+                Builder(builder: (context) {
+                  final runnable = isActionRunnable?.call(action) ?? true;
+                  final enabled = onQuickAction != null && runnable;
+                  final button = _ActionButton(
+                    label: action.label,
+                    icon: _iconFor(action),
+                    enabled: enabled,
+                    onTap: enabled ? () => onQuickAction!(action) : null,
+                  );
+                  if (runnable || unavailableHint == null) return button;
+                  return Tooltip(message: unavailableHint!, child: button);
+                }),
             ],
           ),
         ],

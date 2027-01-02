@@ -109,6 +109,47 @@ void main() {
     expect(find.text('推给对端'), findsOneWidget);
   });
 
+  testWidgets('命令类快捷动作指向已删除的白名单条目时置灰并给出原因', (tester) async {
+    final repo = MeshRepository(
+      localDeviceId: 'local',
+      platform: AppPlatformKind.desktop,
+    );
+    repo.upsertPeer(PeerSession(
+      device: PeerDevice(
+        deviceId: 'p1',
+        info: DeviceInfo(
+          deviceId: 'p1',
+          displayName: '设备 p1',
+          type: DeviceType.android,
+          systemVersion: 'Android 14',
+        ),
+        online: true,
+        permissions: PermissionSet.defaults(),
+        channel: ChannelMode.lan,
+      ),
+      status: ConnectionStatus.connected,
+    ));
+    repo.selectPeer('p1');
+    repo.addQuickAction(const QuickAction(
+      id: 'broken',
+      label: '跑备份',
+      kind: QuickActionKind.runCommand,
+      target: 'backup',
+    ));
+
+    await tester
+        .pumpWidget(_app(Scaffold(body: OverviewPage(repository: repo))));
+
+    // 白名单里没有 backup 这条：按钮要在界面上说清楚，而不是点了没反应。
+    expect(find.text('跑备份'), findsOneWidget);
+    expect(
+      find.byTooltip(
+        '这条动作指向的命令条目已不在本机白名单里，去设置里登记同名条目，或删掉重建这条动作。',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('指标区走自适应网格：卡片高度跟着内容走，不被固定宽高比拉平', (tester) async {
     final repo = MeshRepository(
       localDeviceId: 'local',
