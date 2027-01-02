@@ -96,11 +96,11 @@ class MeshPlatformHandler {
   size_t aec_ref_filled_ = 0;
   int aec_ref_rate_ = 0;
   /// 取窗延迟：扬声器到麦克风的声学延迟 + 渲染缓冲，默认 30ms。
-  int aec_delay_ms_ = 30;
-  bool aec_enabled_ = true;
+  std::atomic<int> aec_delay_ms_{30};
+  std::atomic<bool> aec_enabled_{true};
   /// 最近一次 AEC 启用判定与实测 ERLE（进诊断 / 回读，不编数）。
   std::string aec_skip_reason_;
-  float aec_last_erle_db_ = 0.0f;
+  std::atomic<float> aec_last_erle_db_{0.0f};
 
   /// 把远端 PCM16 帧（src 规格）转单声道 float 追加进参考历史。
   void AppendAecReference(const std::vector<BYTE>& pcm, int src_rate,

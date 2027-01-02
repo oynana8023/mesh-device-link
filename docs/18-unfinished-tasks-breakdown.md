@@ -3728,3 +3728,34 @@ attempt≤0 归一到首次、倍数 1 恒定、到上限放弃、计划给出�
 **边界（如实）**：只恢复「本机发起的外设会话」，入站会话（对端推给我）仍由对端决定；
 自动恢复不重置视频画质档位（下一段会话重新自适应）；
 弱网抖动会触发多次重连，退避上限 8s 封顶，避免刷屏。
+
+## 135. 修 CI 抓到的 AEC 编译错（第 15 批 build-desktop 红）
+
+**现象**：第 15 批 `5e57db5` 的 `build-desktop` 失败，`analyze` / `build-android` 绿。
+MSVC 报一类 `C2065 undeclared identifier`（`aec_mutex_` / `aec_` / `aec_enabled_` /
+`aec_skip_reason_` / `aec_last_erle_db_` / `aec_delay_ms_`）+ 一类 `C2039 SetDelayMs
+is not a member of mesh_aec::EchoCanceller`。云端 Linux 编不了 Windows 侧车，
+这类错只有 CI 能抓到——这正是「原生编译由 CI 兜底」的价值。
+
+**根因（两条，都不是笔误而是设计错位）**：
+1. 诊断探针 `BuildDiagnosticProbes(...)` 是**文件级自由函数**，不是
+   `MeshPlatformHandler` 的成员，却直接读了 handler 的成员 `aec_*`。
+   对照旁边 `audio.selfMute` 的做法（`g_self_output_muted` 全局原子）就能看出：
+   自由函数只能读全局快照。→ 新增 `AecProbeSnapshot` + `g_aec_probe_mutex` +
+   `UpdateAecProbe/ReadAecProbe`，采集路径写、诊断路径读；探针只读快照，不碰成员。
+2. `aec_core.h` 里根本没有 `SetDelayMs`，而侧车在两处调用了它。
+   → 补 `SetDelayMs(delay_ms, sample_rate)` 与 `delay_ms()` / `delay_samples()`：
+   **对齐仍由调用方按样本取窗**（第 15 批确定的设计），这里只保存配置并换算样本数，
+   供诊断与自检；并在自检里加 4 条断言（保存值 / 换算 1440@48k / 负值归零 / 未知采样率给 0）。
+
+**顺手加固**：`aec_enabled_` / `aec_delay_ms_` / `aec_last_erle_db_` 改成 `std::atomic`
+（设置页写、采集线程读，普通 int 是数据竞争）；`setEchoCancellation` 收到关时
+立刻把探针写成 `disabled` 并带原因，不留「已关还显示 ok」。
+
+**验证**：`g++ -std=c++17 -O2 -I apps/desktop/windows/runner tools/native/aec_core_test.cpp`
+→ 22 条断言全过 `ALL AEC CHECKS PASSED`（含新增 4 条）。
+Dart/Android/UI 侧零改动，故 ds 各包测试结果不变。
+
+**教训**：给侧车加只在 CI 才编的代码时，**先确认这段代码所在函数的种类**
+（成员函数 / 自由函数 / lambda），成员变量只能在成员函数里直接访问；
+新写的算法头文件接口，要回去逐行核对调用点的每个方法名都真的存在。

@@ -1419,6 +1419,34 @@ ConvertInfo g_convert_info;
 // 放全局是因为诊断探测表是自由函数、读不到成员；只用一个原子布尔。
 std::atomic<bool> g_self_output_muted{false};
 
+// 软件回声消除的运行快照：诊断探针是自由函数（拿不到 handler 成员），
+// 这里放一份受锁保护的只读副本，由采集路径写入、诊断路径读取。
+struct AecProbeSnapshot {
+  bool enabled = true;
+  bool processed = false;
+  float erle_db = 0.0f;
+  int delay_ms = 30;
+  std::string reason;
+};
+
+std::mutex g_aec_probe_mutex;
+AecProbeSnapshot g_aec_probe;
+
+void UpdateAecProbe(bool enabled, bool processed, float erle_db, int delay_ms,
+                    const std::string& reason) {
+  std::lock_guard<std::mutex> lock(g_aec_probe_mutex);
+  g_aec_probe.enabled = enabled;
+  g_aec_probe.processed = processed;
+  g_aec_probe.erle_db = erle_db;
+  g_aec_probe.delay_ms = delay_ms;
+  g_aec_probe.reason = reason;
+}
+
+AecProbeSnapshot ReadAecProbe() {
+  std::lock_guard<std::mutex> lock(g_aec_probe_mutex);
+  return g_aec_probe;
+}
+
 // 回放侧观测：渲染线程是否在跑、最近一次抽取后环形缓冲里还剩多少字节、
 // 累计「抽空到补静音」的次数。欠载次数是判断断续来源最直接的证据。
 std::atomic<bool> g_render_started{false};
@@ -1699,18 +1727,18 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
 
   // 软件回声消除：Windows 没有系统级 AEC，这里的 NLMS 抵消是否真的在跑。
   {
-    std::lock_guard<std::mutex> lock(aec_mutex_);
-    const bool running = aec_enabled_ && aec_.processed_samples() > 0;
+    const AecProbeSnapshot aec = ReadAecProbe();
+    const bool running = aec.enabled && aec.processed;
     const std::string status =
-        !aec_enabled_ ? "disabled" : (running ? "ok" : "empty");
-    std::string note = aec_skip_reason_;
+        !aec.enabled ? "disabled" : (running ? "ok" : "empty");
+    std::string note = aec.reason;
     if (note.empty() && !running) note = "尚未处理过麦克风采集（没有可用参考）";
     probes.push_back(ProbeEntry(
-        "audio.echoCancel", "mesh_aec::EchoCanceller",
-        "Process(NLMS 512 阶)", status,
+        "audio.echoCancel", "mesh_aec::EchoCanceller", "Process(NLMS 512 阶)",
+        status,
         flutter::EncodableValue(std::string(
-            "ERLE " + std::to_string(static_cast<int>(aec_last_erle_db_)) +
-            " dB · 参考延迟 " + std::to_string(aec_delay_ms_) + " ms")),
+            "ERLE " + std::to_string(static_cast<int>(aec.erle_db)) +
+            " dB · 参考延迟 " + std::to_string(aec.delay_ms) + " ms")),
         note));
   }
 
@@ -2863,23 +2891,37 @@ void MeshPlatformHandler::ApplyEchoCancellationIfDue(bool is_mic,
                                                      std::vector<BYTE>& pcm) {
   if (!is_mic) return;
   if (!aec_enabled_) {
-    std::lock_guard<std::mutex> lock(aec_mutex_);
-    aec_skip_reason_ = "回声消除已在设置中关闭";
+    {
+      std::lock_guard<std::mutex> lock(aec_mutex_);
+      aec_skip_reason_ = "回声消除已在设置中关闭";
+    }
+    UpdateAecProbe(false, false, aec_last_erle_db_.load(), aec_delay_ms_.load(),
+                   "回声消除已在设置中关闭");
     return;
   }
   const int channels = capture_convert_.dst_channels;
   const int rate = static_cast<int>(capture_convert_.dst_rate);
   if (channels != 1) {
-    std::lock_guard<std::mutex> lock(aec_mutex_);
-    aec_skip_reason_ = "本路为双声道输出，未做回声消除（仅单声道）";
+    {
+      std::lock_guard<std::mutex> lock(aec_mutex_);
+      aec_skip_reason_ = "本路为双声道输出，未做回声消除（仅单声道）";
+    }
+    UpdateAecProbe(true, false, aec_last_erle_db_.load(), aec_delay_ms_.load(),
+                   "本路为双声道输出，未做回声消除（仅单声道）");
     return;
   }
   if (pcm.size() < 2 || pcm.size() % 2 != 0) return;
   const int n = static_cast<int>(pcm.size() / 2);
   std::vector<float> ref;
   if (!ReadAecWindow(rate, n, ref)) {
-    std::lock_guard<std::mutex> lock(aec_mutex_);
-    aec_skip_reason_ = "参考音频不足（本机此刻没有外放对端声音或采样率不一致）";
+    const std::string reason =
+        "参考音频不足（本机此刻没有外放对端声音或采样率不一致）";
+    {
+      std::lock_guard<std::mutex> lock(aec_mutex_);
+      aec_skip_reason_ = reason;
+    }
+    UpdateAecProbe(true, false, aec_last_erle_db_.load(), aec_delay_ms_.load(),
+                   reason);
     return;
   }
   std::vector<float> mic(static_cast<size_t>(n));
@@ -2895,6 +2937,7 @@ void MeshPlatformHandler::ApplyEchoCancellationIfDue(bool is_mic,
     aec_last_erle_db_ = erle;
     aec_skip_reason_.clear();
   }
+  UpdateAecProbe(true, true, erle, aec_delay_ms_.load(), std::string());
   for (int i = 0; i < n; ++i) {
     float v = mic[static_cast<size_t>(i)];
     if (v > 1.0f) v = 1.0f;
@@ -3166,6 +3209,10 @@ void MeshPlatformHandler::HandleMethodCall(
       if (!enabled) aec_.Reset();
       aec_skip_reason_.clear();
     }
+    // 开关是运行期可见事实：关掉后诊断必须立刻写 disabled，不能还挂着 ok。
+    UpdateAecProbe(enabled, false, aec_last_erle_db_.load(),
+                   aec_delay_ms_.load(),
+                   enabled ? std::string() : std::string("已由设置关闭"));
     result->Success(flutter::EncodableValue(true));
     return;
   }

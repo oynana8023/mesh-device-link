@@ -52,6 +52,24 @@ class EchoCanceller {
 
   int taps() const { return taps_; }
 
+  /// 记录「扬声器 → 麦克风」的取窗延迟与采样率。
+  ///
+  /// 对齐本身由调用方按样本取窗完成（参考历史在侧车手里），这里只保存配置
+  /// 并换算成样本数，供诊断与自检查询——不参与运算，也不假装做了对齐。
+  void SetDelayMs(int delay_ms, int sample_rate) {
+    delay_ms_ = delay_ms < 0 ? 0 : delay_ms;
+    sample_rate_ = sample_rate < 0 ? 0 : sample_rate;
+  }
+
+  int delay_ms() const { return delay_ms_; }
+
+  /// 取窗延迟折算成当前采样率下的样本数；采样率未知时为 0。
+  int delay_samples() const {
+    if (sample_rate_ <= 0) return 0;
+    return static_cast<int>(
+        (static_cast<long long>(delay_ms_) * sample_rate_) / 1000);
+  }
+
   /// 参考缓冲已填入的样本数（达到两倍阶数后不再增长）。
   int pending_reference() const { return fill_; }
 
@@ -144,6 +162,8 @@ class EchoCanceller {
   std::vector<float> ring_;
   std::vector<float> window_;
   int taps_ = kDefaultTaps;
+  int delay_ms_ = 0;
+  int sample_rate_ = 0;
   float mu_ = kDefaultMu;
   int pos_ = 0;
   int fill_ = 0;

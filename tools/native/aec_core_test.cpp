@@ -194,6 +194,18 @@ int main() {
     Check(aec.Process(buf.data(), buf.data(), 0) == 0.0f, "零长度安全返回");
   }
 
+  // SetDelayMs 只记录与换算，不参与运算；换算错会让侧车按错的窗去取参考。
+  {
+    mesh_aec::EchoCanceller c;
+    c.SetDelayMs(30, 48000);
+    Check(c.delay_ms() == 30, "SetDelayMs 保存毫秒值");
+    Check(c.delay_samples() == 1440, "SetDelayMs 按采样率换算样本数");
+    c.SetDelayMs(-5, 48000);
+    Check(c.delay_ms() == 0 && c.delay_samples() == 0, "负延迟归零");
+    c.SetDelayMs(20, 0);
+    Check(c.delay_samples() == 0, "采样率未知时不给样本数");
+  }
+
   if (g_failures == 0) {
     std::printf("ALL AEC CHECKS PASSED\n");
     return 0;
