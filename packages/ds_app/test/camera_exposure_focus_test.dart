@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:ds_app/ds_app.dart';
+import 'package:ds_ui/ds_ui.dart' show AppPlatformKind;
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ds_protocol/ds_protocol.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,5 +177,26 @@ void main() {
       bridge.calls.where((e) => e.key == 'setCameraControls').length,
       before,
     );
+  });
+
+  testWidgets('Windows 平台也摆出曝光 / 对焦入口（硬件控制走 IAMCameraControl）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repo = MeshRepository(
+      localDeviceId: 'pc',
+      platform: AppPlatformKind.desktop,
+    );
+    addTearDown(repo.dispose);
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: appLocalizationDelegates,
+      supportedLocales: const [Locale('zh'), Locale('en')],
+      locale: const Locale('zh'),
+      home: Scaffold(body: SettingsPage(repository: repo)),
+    ));
+    // 设置页内容较长，先滚到这一项再断言（不靠"刚好露出来"）。
+    await tester.scrollUntilVisible(find.text('曝光自动'), 80,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('曝光自动'), findsOneWidget);
+    expect(find.text('对焦自动'), findsOneWidget);
   });
 }

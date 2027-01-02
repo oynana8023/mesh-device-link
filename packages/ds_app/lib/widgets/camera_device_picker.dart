@@ -168,8 +168,9 @@ class _CameraDeviceEntryState extends State<CameraDeviceEntry> {
 ///
 /// 为什么需要：逆光窗户、拍纸面、夜里拍屏幕时自动曝光会来回呼吸，对端看到
 /// 的画面一直在闪。这里给「自动 / 手动」两个 chip，手动时出一个值滑杆。
-/// 只在 Android 采集端显示：Windows 端手动控制要走 IAMCameraControl，本轮
-/// 未接入，点了也只会拿到 unsupported——不如不摆按钮。
+/// Android 走 Camera2，Windows 走 DirectShow 的 IAMCameraControl（Media
+/// Foundation 采集源通常也实现它）。摄像头 / 驱动不提供控制时回执里写清
+/// unsupported 并原样显示在下方，不假装生效。
 class CameraExposureFocusEntry extends StatefulWidget {
   final MeshRepository repository;
 

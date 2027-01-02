@@ -24,7 +24,130 @@ bool StartCameraCapture(const CameraCaptureOptions& options,
   return false;
 }
 
+bool CameraControlsSupported() { return false; }
+
+bool SetCameraControls(const CameraControlOptions& options, std::string* detail) {
+  (void)options;
+  if (detail != nullptr) *detail = "摄像头硬件控制仅支持 Windows";
+  return false;
+}
+
 void SetCameraCaptureQuality(int jpeg_quality, int min_interval_ms) {}
+
+bool CameraControlsSupported() {
+  std::lock_guard<std::mutex> lock(State().control_mutex);
+  return State().camera_control != nullptr;
+}
+
+bool SetCameraControls(const CameraControlOptions& options,
+                       std::string* detail) {
+  std::lock_guard<std::mutex> lock(State().control_mutex);
+  IamCameraControlMin* control = State().camera_control;
+  if (control == nullptr) {
+    if (detail != nullptr) {
+      *detail =
+          "当前摄像头 / 驱动未提供 IAMCameraControl 接口，曝光与对焦仍由驱动自动"
+          "控制";
+    }
+    return false;
+  }
+  std::string applied;
+  std::string failures;
+  auto note = [](std::string* target, const std::string& text) {
+    if (!target->empty()) target->append("；");
+    target->append(text);
+  };
+
+  // 曝光：DirectShow 的值是 log2(秒)，-6 表示 1/64 s ≈ 15.6 ms。
+  long exposure_min = -13;
+  long exposure_max = 0;
+  long exposure_step = 0;
+  long exposure_default = 0;
+  long exposure_caps = 0;
+  const HRESULT exposure_range =
+      control->GetRange(kCameraControlExposure, &exposure_min, &exposure_max,
+                        &exposure_step, &exposure_default, &exposure_caps);
+  if (options.auto_exposure) {
+    const HRESULT hr =
+        control->Set(kCameraControlExposure, 0, kCameraControlFlagAuto);
+    if (FAILED(hr)) {
+      note(&failures, DescribeHresult("恢复自动曝光失败", hr));
+    } else {
+      note(&applied, "曝光已交回驱动自动");
+    }
+  } else {
+    int exposure_ms = options.exposure_ms;
+    if (exposure_ms < 1) exposure_ms = 1;
+    if (exposure_ms > 200) exposure_ms = 200;
+    const double seconds = static_cast<double>(exposure_ms) / 1000.0;
+    long value = static_cast<long>(std::lround(std::log2(seconds)));
+    if (SUCCEEDED(exposure_range)) {
+      if (value < exposure_min) value = exposure_min;
+      if (value > exposure_max) value = exposure_max;
+    }
+    const HRESULT hr =
+        control->Set(kCameraControlExposure, value, kCameraControlFlagManual);
+    if (FAILED(hr)) {
+      note(&failures,
+           DescribeHresult("手动曝光下发失败（驱动可能只支持自动）", hr));
+    } else {
+      note(&applied, "手动曝光已下发：" + std::to_string(exposure_ms) +
+                         " ms（驱动值 " + std::to_string(value) +
+                         " = log2 秒）");
+    }
+  }
+
+  // 对焦：DirectShow 的 Focus 是设备量程内的整数，0 一般代表无限远。屈光度
+  // 无法反推成米制焦距（每颗镜头标定不同），这里按量程归一，并在回执里写明。
+  long focus_min = 0;
+  long focus_max = 0;
+  long focus_step = 0;
+  long focus_default = 0;
+  long focus_caps = 0;
+  const HRESULT focus_range =
+      control->GetRange(kCameraControlFocus, &focus_min, &focus_max,
+                        &focus_step, &focus_default, &focus_caps);
+  if (options.auto_focus) {
+    const HRESULT hr =
+        control->Set(kCameraControlFocus, 0, kCameraControlFlagAuto);
+    if (FAILED(hr)) {
+      note(&failures, DescribeHresult("恢复自动对焦失败", hr));
+    } else {
+      note(&applied, "对焦已交回驱动自动");
+    }
+  } else {
+    double ratio = options.focus_dip / 10.0;
+    if (ratio < 0) ratio = 0;
+    if (ratio > 1) ratio = 1;
+    long value = 0;
+    if (SUCCEEDED(focus_range) && focus_max > focus_min) {
+      value = focus_min + static_cast<long>(
+                               std::lround(ratio * (focus_max - focus_min)));
+    } else {
+      // 拿不到量程就按常见驱动的 0..250 归一，仍然是「越大越近」的单调映射。
+      value = static_cast<long>(std::lround(ratio * 250.0));
+    }
+    const HRESULT hr =
+        control->Set(kCameraControlFocus, value, kCameraControlFlagManual);
+    if (FAILED(hr)) {
+      note(&failures,
+           DescribeHresult("手动对焦下发失败（驱动可能只支持自动）", hr));
+    } else {
+      note(&applied, "手动对焦已下发：屈光度 " +
+                         std::to_string(options.focus_dip) + " → 驱动值 " +
+                         std::to_string(value) + "（按设备量程归一，未做米制标定）");
+    }
+  }
+
+  if (detail != nullptr) {
+    *detail = applied;
+    if (!failures.empty()) {
+      if (!detail->empty()) detail->append("；");
+      detail->append(failures);
+    }
+  }
+  return failures.empty();
+}
 
 void SetCameraCaptureBitrate(int bitrate_bps) { (void)bitrate_bps; }
 
@@ -58,6 +181,7 @@ std::string CameraCaptureDeviceName() { return std::string(); }
 #include <mfidl.h>
 #include <mfreadwrite.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -70,6 +194,29 @@ std::string CameraCaptureDeviceName() { return std::string(); }
 
 namespace mesh_camera {
 namespace {
+
+/// DirectShow 的摄像头控制接口（PROPSETID_VIDCAP_CAMERACONTROL）。
+///
+/// 这里只声明用到的三个方法，不 include <dshow.h>：把整个 DirectShow 头拖进
+/// Media Foundation 的编译单元会带进一堆重定义与宏。GUID 是微软文档里公开稳定的。
+struct __declspec(uuid("C6E13370-30AC-11d0-A18C-00A0C9118956"))
+    IamCameraControlMin : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetRange(long property, long* min_value,
+                                             long* max_value, long* step,
+                                             long* default_value,
+                                             long* caps_flags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Set(long property, long value,
+                                        long flags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Get(long property, long* value,
+                                        long* flags) = 0;
+};
+
+/// CameraControl_Exposure / CameraControl_Focus 的属性号。
+constexpr long kCameraControlExposure = 4;
+constexpr long kCameraControlFocus = 6;
+/// 自动 / 手动标志位（DirectShow CameraControl_Flags_*）。
+constexpr long kCameraControlFlagAuto = 0x0001;
+constexpr long kCameraControlFlagManual = 0x0002;
 
 struct CameraState {
   std::thread worker;
@@ -90,6 +237,9 @@ struct CameraState {
   std::atomic<bool> h264_active{false};
   std::mutex h264_mutex;
   std::string h264_error;
+  /// 摄像头硬件控制接口；QI 不到保持空，控制请求如实失败。
+  std::mutex control_mutex;
+  IamCameraControlMin* camera_control = nullptr;
 };
 
 CameraState& State() {
@@ -297,6 +447,22 @@ class CameraWorker {
       CoTaskMemFree(devices);
       Fail(DescribeHresult("激活摄像头设备失败（可能被其他程序占用）", hr));
       return false;
+    }
+
+    // 摄像头硬件控制：Media Foundation 的采集源通常同时实现 DirectShow 的
+    // IAMCameraControl。QI 不到不代表出错——很多内置 / 虚拟摄像头就是不暴露
+    // 控制，这种情况后续 setCameraControls 如实回 unsupported，不假装调过。
+    {
+      std::lock_guard<std::mutex> lock(State().control_mutex);
+      if (State().camera_control != nullptr) {
+        SafeRelease(&State().camera_control);
+      }
+      IamCameraControlMin* control = nullptr;
+      if (SUCCEEDED(source->QueryInterface(
+              __uuidof(IamCameraControlMin),
+              reinterpret_cast<void**>(&control)))) {
+        State().camera_control = control;
+      }
     }
 
     IMFAttributes* reader_attributes = nullptr;
@@ -557,6 +723,12 @@ class CameraWorker {
 
   void Cleanup() {
     SafeRelease(&reader_);
+    {
+      std::lock_guard<std::mutex> lock(State().control_mutex);
+      if (State().camera_control != nullptr) {
+        SafeRelease(&State().camera_control);
+      }
+    }
     writer_.reset();
     encoder_.reset();
     encode_width_ = 0;

@@ -45,6 +45,21 @@ struct CameraCaptureOptions {
   int h264_keyframe_interval = 30;
 };
 
+/// 摄像头硬件控制参数（曝光 / 对焦）。
+///
+/// 单位对用户友好：曝光用毫秒、对焦用屈光度（0 = 无限远，越大越近）；
+/// 各驱动自己的量程 / 对数档位换算在采集层做，界面不关心。
+struct CameraControlOptions {
+  /// 自动曝光；false 时按 `exposure_ms` 手动下发。
+  bool auto_exposure = true;
+  /// 手动曝光目标时长（毫秒）；仅 `auto_exposure` 为 false 时生效。
+  int exposure_ms = 15;
+  /// 自动对焦；false 时按 `focus_dip` 手动下发。
+  bool auto_focus = true;
+  /// 手动焦距（屈光度 0–10）；仅 `auto_focus` 为 false 时生效。
+  double focus_dip = 0;
+};
+
 using CameraFrameCallback = std::function<void(CameraFrame)>;
 
 /// 枚举当前可用的摄像头（设备名）。调用方用它在界面上让用户挑，不需要先
@@ -52,6 +67,15 @@ using CameraFrameCallback = std::function<void(CameraFrame)>;
 ///
 /// 必须在 COM 已初始化的线程调用（侧车在平台线程上调用）。
 std::vector<std::string> ListCameraDevices();
+
+/// 当前摄像头是否暴露硬件控制接口（IAMCameraControl）。未启动采集时为 false。
+bool CameraControlsSupported();
+
+/// 下发曝光 / 对焦控制；真的调到设备才返回 true。
+///
+/// 驱动不提供 IAMCameraControl（很多内置 / 虚拟摄像头就是不提供）时返回 false，
+/// 并在 `detail` 里写清原因——调用方据此如实回 unsupported，不假装生效。
+bool SetCameraControls(const CameraControlOptions& options, std::string* detail);
 
 /// 启动采集；同步完成设备枚举 / 读取器初始化，失败返回 false 并填 `error`。
 bool StartCameraCapture(const CameraCaptureOptions& options,

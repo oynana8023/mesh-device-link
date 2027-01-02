@@ -3898,3 +3898,46 @@ Windows 的真机指纹一致性未验（G-09）。
 `apps/{desktop,mobile}/pubspec.yaml` 与两端 `lib/app_version.dart` 同步到 0.4.5，
 tag `v0.4.5` 触发 `release.yml` 产出 5 个资产（3 个 ABI 的 APK + setup.exe + zip）。
 本版唯一功能增量即 §140 的控制面端到端加密；真机验收项 G-09 需要两端都升到本版再比对指纹。
+
+## 142. Windows 摄像头手动曝光 / 对焦（IAMCameraControl 真接入）
+
+**动机**：§139 里 Windows 侧是硬编码 `unsupported`——G-08 只有 Android 半边。
+这回把 Windows 也接上，填掉另外半边。
+
+**接口选择**：Media Foundation 的采集源（`IMFMediaSource`）通常同时实现 DirectShow
+的 `IAMCameraControl`（`PROPSETID_VIDCAP_CAMERACONTROL`）。所以不必另起一套
+DirectShow 采集，只要在 `CameraWorker::OpenReader` 激活出 source 后
+`QueryInterface` 拿接口、存进全局状态，之后平台线程随时可下发。
+
+**声明方式（避免 include 地狱）**：不 `#include <dshow.h>`——把整个 DirectShow 头
+拖进 MF 编译单元会带进重定义与宏。只声明用到的三个方法（`GetRange` / `Set` /
+`Get`），GUID 用 `__declspec(uuid("C6E13370-30AC-11d0-A18C-00A0C9118956"))`，
+`__uuidof` 查。属性号 `CameraControl_Exposure=4` / `Focus=6`，`Flags_Auto=0x1` /
+`Flags_Manual=0x2`。
+
+**单位换算（这是最容易错的一步）**
+- 曝光：DirectShow 的值是 **log2(秒)**，例如 -6 ≈ 1/64 s ≈ 15.6 ms。所以
+  `value = lround(log2(ms / 1000))`，再用 `GetRange` 拿到的 `[min, max]` 夹住。
+- 对焦：`Focus` 的整数是**设备量程**内的值（多数驱动 0 = 无限远）。屈光度无法
+  反推米制焦距（每颗镜头标定不同），所以按量程归一
+  `value = min + round(dip/10 * (max-min))`，拿不到量程就按常见 `0..250` 归一；
+  回执里明确写「按设备量程归一，未做米制标定」，不冒称精确。
+
+**失败路径（不许假装成功）**
+- 摄像头 / 驱动没实现 `IAMCameraControl` → `SetCameraControls` 返回 false，
+  bridge 回 `{success:false, errorCode:'unsupported', message:'当前摄像头 / 驱动未提供
+  IAMCameraControl 接口…'}`，界面把原文显示出来。
+- 只支持自动、`Set(..., Manual)` 失败 → 该项列进失败清单，仍然返回 false + HRESULT 描述。
+- 停止采集时在 `Cleanup()` 里释放接口（锁保护），不残留指针。
+
+**诊断**：`video.camera.controls` 探针改为三态如实标注——`ok`（可手动控制）/
+`empty`（采集在跑但摄像头不提供）/ `empty`（未启动采集），并写明「曝光按 log2(秒)
+下发，对焦按量程归一」。
+
+**Dart / UI**：设置页曝光 / 对焦卡片从「仅 Android」放开到 **Android + Windows**
+（其它平台没有采集端，仍不显示）；`applyCameraControls()` 本来就是通用参数
+（`autoExposure` / `exposureNs` / `autoFocus` / `focusDistance`），Windows 侧现在真的消费它。
+
+**测试**：`camera_exposure_focus_test.dart` 新增 1 条 widget 用例——Windows 平台下
+设置页确实摆出「曝光自动 / 对焦自动」，证明门控放开生效（云端没有摄像头硬件，
+真实下发效果进 G-08 真机项）。

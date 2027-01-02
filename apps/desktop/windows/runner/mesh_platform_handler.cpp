@@ -1680,13 +1680,25 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
                       : listed));
   }
 
-  // 摄像头手动控制能力：Windows 侧要 IAMCameraControl，本轮未接入。
-  // 探针存在的意义是让诊断日志明确写出「这项不是坏了、是没做」。
-  probes.push_back(ProbeEntry(
-      "video.camera.controls", "IAMCameraControl", "PROPSETID_VIDCAP_CAMERACONTROL",
-      "empty", flutter::EncodableValue(std::string("未接入")),
-      "Windows 手动曝光 / 对焦需 IAMCameraControl，当前版本不支持；"
-      "Android 采集端已支持"));
+  // 摄像头手动控制能力：Windows 侧走 IAMCameraControl（DirectShow 的
+  // PROPSETID_VIDCAP_CAMERACONTROL）。探针分开写「没启动采集」和
+  // 「启动了但这颗摄像头不提供控制」，免得日志里两种完全不同的原因混成一团。
+  {
+    const bool running = mesh_camera::CameraCaptureRunning();
+    const bool controllable = mesh_camera::CameraControlsSupported();
+    probes.push_back(ProbeEntry(
+        "video.camera.controls", "IAMCameraControl",
+        "PROPSETID_VIDCAP_CAMERACONTROL",
+        controllable ? "ok" : "empty",
+        flutter::EncodableValue(std::string(
+            controllable ? "已接（可手动曝光 / 对焦）"
+                         : (running ? "摄像头未提供 IAMCameraControl"
+                                    : "未启动摄像头采集"))),
+        controllable
+            ? std::string("曝光按 log2(秒) 下发，对焦按设备量程归一")
+            : std::string("驱动未暴露 IAMCameraControl，setCameraControls 会如实回 "
+                          "unsupported；内置 / 虚拟摄像头常见如此")));
+  }
 
   // 桌面采集（Desktop Duplication + WIC JPEG）运行状态：看投屏到底是
   // 「没启动」还是「启动了但取不到帧」。
@@ -3526,15 +3538,64 @@ void MeshPlatformHandler::HandleMethodCall(
     return;
   }
   if (method == "setCameraControls") {
-    // Windows 侧手动曝光 / 对焦要走 IAMCameraControl（DirectShow 的
-    // PROPSETID_VIDCAP_CAMERACONTROL），本轮没接——如实回 unsupported 并给
-    // 原因，不假装生效（参数已落盘，接了以后直接用）。
-    result->Success(flutter::EncodableMap{
-        {"success", false},
-        {"errorCode", "unsupported"},
-        {"message", "Windows 端手动曝光/对焦尚未接入（需 IAMCameraControl）；"
-                    "参数已记录，接入后生效"},
-    });
+    // 摄像头硬件控制：曝光按 log2(秒) 的驱动值下发，对焦按设备量程归一。
+    // 驱动不提供 IAMCameraControl 时如实回 unsupported（很多内置 / 虚拟摄像头
+    // 就是不提供），不假装生效。
+    mesh_camera::CameraControlOptions options;
+    if (const auto* args =
+            std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto bool_of = [&](const char* key, bool fallback) {
+        auto it = args->find(flutter::EncodableValue(key));
+        if (it == args->end()) return fallback;
+        if (const auto* flag = std::get_if<bool>(&it->second)) return *flag;
+        return fallback;
+      };
+      options.auto_exposure = bool_of("autoExposure", true);
+      options.auto_focus = bool_of("autoFocus", true);
+      auto exposure_it = args->find(flutter::EncodableValue("exposureNs"));
+      if (exposure_it != args->end()) {
+        double ns = 0;
+        if (const auto* i32 = std::get_if<int32_t>(&exposure_it->second)) {
+          ns = static_cast<double>(*i32);
+        } else if (const auto* i64 =
+                       std::get_if<int64_t>(&exposure_it->second)) {
+          ns = static_cast<double>(*i64);
+        } else if (const auto* f =
+                       std::get_if<double>(&exposure_it->second)) {
+          ns = *f;
+        }
+        if (ns > 0) {
+          long ms = static_cast<long>(ns / 1000000.0 + 0.5);
+          if (ms < 1) ms = 1;
+          if (ms > 200) ms = 200;
+          options.exposure_ms = static_cast<int>(ms);
+        }
+      }
+      auto focus_it = args->find(flutter::EncodableValue("focusDistance"));
+      if (focus_it != args->end()) {
+        if (const auto* f = std::get_if<double>(&focus_it->second)) {
+          options.focus_dip = *f;
+        } else if (const auto* i32 =
+                       std::get_if<int32_t>(&focus_it->second)) {
+          options.focus_dip = static_cast<double>(*i32);
+        }
+      }
+    }
+    std::string detail;
+    const bool applied = mesh_camera::SetCameraControls(options, &detail);
+    if (applied) {
+      result->Success(flutter::EncodableMap{
+          {"success", true},
+          {"message", detail.empty() ? std::string("摄像头控制已下发") : detail},
+      });
+    } else {
+      result->Success(flutter::EncodableMap{
+          {"success", false},
+          {"errorCode", "unsupported"},
+          {"message", detail.empty() ? std::string("摄像头硬件控制不可用")
+                                     : detail},
+      });
+    }
     return;
   }
   if (method == "listCameras") {

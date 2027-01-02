@@ -312,8 +312,10 @@ class SettingsPage extends StatelessWidget {
         // 摄像头选择：多摄机型 / 外接 USB 摄像头靠它挑，采集启动时按稳定标识找。
         // 放在回声消除之后、审计段之前，跟既有的采集设置挨着，不动卡片顺序。
         CameraDeviceEntry(repository: repository),
-        // 曝光 / 对焦：仅在 Android 采集端有意义（Windows 手动控制未接入）。
-        if (defaultTargetPlatform == TargetPlatform.android)
+        // 曝光 / 对焦：Android 走 Camera2、Windows 走 IAMCameraControl（驱动不
+        // 提供时回执会如实写 unsupported）。其它平台没有采集端，不摆按钮。
+        if (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.windows)
           CameraExposureFocusEntry(repository: repository),
         const SizedBox(height: 12),
         // 端到端加密：控制面握手 + 指纹比对。位置与采集设置同段，紧邻审计之前。
