@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ds_ui/ds_ui.dart' hide AppStrings;
 import 'package:ds_protocol/ds_protocol.dart';
@@ -310,6 +311,9 @@ class SettingsPage extends StatelessWidget {
         // 摄像头选择：多摄机型 / 外接 USB 摄像头靠它挑，采集启动时按稳定标识找。
         // 放在回声消除之后、审计段之前，跟既有的采集设置挨着，不动卡片顺序。
         CameraDeviceEntry(repository: repository),
+        // 曝光 / 对焦：仅在 Android 采集端有意义（Windows 手动控制未接入）。
+        if (defaultTargetPlatform == TargetPlatform.android)
+          CameraExposureFocusEntry(repository: repository),
         const SizedBox(height: 12), SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
           EmptyHint(text: strings.emptyAudit)

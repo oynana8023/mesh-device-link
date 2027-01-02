@@ -204,6 +204,14 @@ abstract final class AppStrings {
       '第 $n 次重连失败，约 $waitSec 秒后再试';
 
   static const cameraDeviceTitle = '摄像头';
+  static const cameraControlUnavailable = '当前平台不支持手动曝光 / 对焦';
+  static const cameraControlApplied = '曝光 / 对焦已下发';
+  static const cameraExposureAuto = '曝光自动';
+  static const cameraExposureManual = '曝光手动';
+  static const cameraFocusAuto = '对焦自动';
+  static const cameraFocusManual = '对焦手动';
+  static String cameraExposureMsLabel(int ms) => '曝光 $ms ms';
+  static String cameraFocusDipLabel(String dip) => '焦距 $dip dip';
   static const cameraDeviceChoose = '选择摄像头';
   static const cameraDeviceUnavailable = '当前平台不支持枚举摄像头';
   static const cameraDeviceEmpty = '未枚举到摄像头';

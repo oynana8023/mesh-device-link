@@ -79,6 +79,23 @@ class AppStringsDictionary {
 
   String get cameraDeviceTitle =>
       _isEn ? 'Camera' : AppStrings.cameraDeviceTitle;
+  String get cameraControlUnavailable => _isEn
+      ? 'This platform cannot control exposure / focus manually'
+      : AppStrings.cameraControlUnavailable;
+  String get cameraControlApplied =>
+      _isEn ? 'Exposure / focus updated' : AppStrings.cameraControlApplied;
+  String get cameraExposureAuto =>
+      _isEn ? 'Auto exposure' : AppStrings.cameraExposureAuto;
+  String get cameraExposureManual =>
+      _isEn ? 'Manual exposure' : AppStrings.cameraExposureManual;
+  String get cameraFocusAuto =>
+      _isEn ? 'Auto focus' : AppStrings.cameraFocusAuto;
+  String get cameraFocusManual =>
+      _isEn ? 'Manual focus' : AppStrings.cameraFocusManual;
+  String cameraExposureMsLabel(int ms) =>
+      _isEn ? 'Exposure $ms ms' : AppStrings.cameraExposureMsLabel(ms);
+  String cameraFocusDipLabel(String dip) =>
+      _isEn ? 'Focus $dip dip' : AppStrings.cameraFocusDipLabel(dip);
   String get cameraDeviceChoose =>
       _isEn ? 'Choose camera' : AppStrings.cameraDeviceChoose;
   String get cameraDeviceUnavailable => _isEn

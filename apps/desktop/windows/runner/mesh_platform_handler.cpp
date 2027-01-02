@@ -1680,6 +1680,14 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
                       : listed));
   }
 
+  // 摄像头手动控制能力：Windows 侧要 IAMCameraControl，本轮未接入。
+  // 探针存在的意义是让诊断日志明确写出「这项不是坏了、是没做」。
+  probes.push_back(ProbeEntry(
+      "video.camera.controls", "IAMCameraControl", "PROPSETID_VIDCAP_CAMERACONTROL",
+      "empty", flutter::EncodableValue(std::string("未接入")),
+      "Windows 手动曝光 / 对焦需 IAMCameraControl，当前版本不支持；"
+      "Android 采集端已支持"));
+
   // 桌面采集（Desktop Duplication + WIC JPEG）运行状态：看投屏到底是
   // 「没启动」还是「启动了但取不到帧」。
   {
@@ -3515,6 +3523,18 @@ void MeshPlatformHandler::HandleMethodCall(
     } else {
       result->Success(flutter::EncodableMap{{"success", true}});
     }
+    return;
+  }
+  if (method == "setCameraControls") {
+    // Windows 侧手动曝光 / 对焦要走 IAMCameraControl（DirectShow 的
+    // PROPSETID_VIDCAP_CAMERACONTROL），本轮没接——如实回 unsupported 并给
+    // 原因，不假装生效（参数已落盘，接了以后直接用）。
+    result->Success(flutter::EncodableMap{
+        {"success", false},
+        {"errorCode", "unsupported"},
+        {"message", "Windows 端手动曝光/对焦尚未接入（需 IAMCameraControl）；"
+                    "参数已记录，接入后生效"},
+    });
     return;
   }
   if (method == "listCameras") {

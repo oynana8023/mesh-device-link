@@ -51,6 +51,18 @@ class AppSettings {
   /// 选了也白选。这里存原生给的稳定标识，采集启动时按它去找。
   final String cameraDevice;
 
+  /// 摄像头自动曝光；关闭时用手动曝光时间（逆光 / 拍纸张 / 夜间拍屏幕时用）。
+  final bool cameraAutoExposure;
+
+  /// 手动曝光时间（毫秒）；`cameraAutoExposure` 为真时忽略。
+  final int cameraExposureMs;
+
+  /// 摄像头自动对焦；关闭时固定焦距（近距离拍纸面用）。
+  final bool cameraAutoFocus;
+
+  /// 手动焦距（屈光度，0 = 无限远）；`cameraAutoFocus` 为真时忽略。
+  final double cameraFocusDip;
+
   /// 回声消除（默认开）：麦克风采集时减掉本机扬声器漏回去的远端声音。
   ///
   /// Windows 走侧车里的软件 AEC（没有系统级接口），Android 走系统
@@ -75,6 +87,10 @@ class AppSettings {
     this.transferInboxPath = '',
     this.closeToTray = true,
     this.cameraDevice = '',
+    this.cameraAutoExposure = true,
+    this.cameraExposureMs = 15,
+    this.cameraAutoFocus = true,
+    this.cameraFocusDip = 0,
     this.echoCancellation = true,
     this.commandWhitelist = const [],
   });
@@ -93,6 +109,10 @@ class AppSettings {
     String? transferInboxPath,
     bool? closeToTray,
     String? cameraDevice,
+    bool? cameraAutoExposure,
+    int? cameraExposureMs,
+    bool? cameraAutoFocus,
+    double? cameraFocusDip,
     bool? echoCancellation,
     List<CommandWhitelistEntry>? commandWhitelist,
   }) =>
@@ -110,6 +130,10 @@ class AppSettings {
         transferInboxPath: transferInboxPath ?? this.transferInboxPath,
         closeToTray: closeToTray ?? this.closeToTray,
         cameraDevice: cameraDevice ?? this.cameraDevice,
+        cameraAutoExposure: cameraAutoExposure ?? this.cameraAutoExposure,
+        cameraExposureMs: cameraExposureMs ?? this.cameraExposureMs,
+        cameraAutoFocus: cameraAutoFocus ?? this.cameraAutoFocus,
+        cameraFocusDip: cameraFocusDip ?? this.cameraFocusDip,
         echoCancellation: echoCancellation ?? this.echoCancellation,
         commandWhitelist: commandWhitelist ?? this.commandWhitelist,
       );
@@ -128,6 +152,10 @@ class AppSettings {
         'transferInboxPath': transferInboxPath,
         'closeToTray': closeToTray,
         'cameraDevice': cameraDevice,
+        'cameraAutoExposure': cameraAutoExposure,
+        'cameraExposureMs': cameraExposureMs,
+        'cameraAutoFocus': cameraAutoFocus,
+        'cameraFocusDip': cameraFocusDip,
         'echoCancellation': echoCancellation,
         'commandWhitelist':
             commandWhitelist.map((entry) => entry.toJson()).toList(),
@@ -150,6 +178,10 @@ class AppSettings {
         transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
         closeToTray: asBoolOr(json['closeToTray'], true),
         cameraDevice: asStringOrNull(json['cameraDevice']) ?? '',
+        cameraAutoExposure: asBoolOr(json['cameraAutoExposure'], true),
+        cameraExposureMs: asNumOr(json['cameraExposureMs'], 15).toInt(),
+        cameraAutoFocus: asBoolOr(json['cameraAutoFocus'], true),
+        cameraFocusDip: asNumOr(json['cameraFocusDip'], 0).toDouble(),
         echoCancellation: asBoolOr(json['echoCancellation'], true),
         commandWhitelist: (json['commandWhitelist'] is List
                 ? json['commandWhitelist'] as List

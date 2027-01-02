@@ -163,3 +163,102 @@ class _CameraDeviceEntryState extends State<CameraDeviceEntry> {
     );
   }
 }
+
+/// 摄像头曝光 / 对焦控制（本机采集端用）。
+///
+/// 为什么需要：逆光窗户、拍纸面、夜里拍屏幕时自动曝光会来回呼吸，对端看到
+/// 的画面一直在闪。这里给「自动 / 手动」两个 chip，手动时出一个值滑杆。
+/// 只在 Android 采集端显示：Windows 端手动控制要走 IAMCameraControl，本轮
+/// 未接入，点了也只会拿到 unsupported——不如不摆按钮。
+class CameraExposureFocusEntry extends StatefulWidget {
+  final MeshRepository repository;
+
+  const CameraExposureFocusEntry({super.key, required this.repository});
+
+  @override
+  State<CameraExposureFocusEntry> createState() =>
+      _CameraExposureFocusEntryState();
+}
+
+class _CameraExposureFocusEntryState extends State<CameraExposureFocusEntry> {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final strings = l10n.strings;
+    final theme = Theme.of(context);
+    final settings = widget.repository.settings;
+    final hint = widget.repository.cameraControlHint;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(strings.cameraDeviceTitle, style: theme.textTheme.bodySmall),
+            ChoiceChip(
+              label: Text(strings.cameraExposureAuto),
+              selected: settings.cameraAutoExposure,
+              onSelected: (_) => widget.repository.setCameraAutoExposure(true),
+            ),
+            ChoiceChip(
+              label: Text(strings.cameraExposureManual),
+              selected: !settings.cameraAutoExposure,
+              onSelected: (_) => widget.repository.setCameraAutoExposure(false),
+            ),
+            if (!settings.cameraAutoExposure)
+              Text(
+                strings.cameraExposureMsLabel(settings.cameraExposureMs),
+                style: theme.textTheme.bodySmall,
+              ),
+            const SizedBox(width: 4),
+            ChoiceChip(
+              label: Text(strings.cameraFocusAuto),
+              selected: settings.cameraAutoFocus,
+              onSelected: (_) => widget.repository.setCameraAutoFocus(true),
+            ),
+            ChoiceChip(
+              label: Text(strings.cameraFocusManual),
+              selected: !settings.cameraAutoFocus,
+              onSelected: (_) => widget.repository.setCameraAutoFocus(false),
+            ),
+          ],
+        ),
+        if (!settings.cameraAutoExposure)
+          Slider(
+            key: const ValueKey('camera-exposure-slider'),
+            value: settings.cameraExposureMs.toDouble(),
+            min: 1,
+            max: 200,
+            divisions: 199,
+            label: strings.cameraExposureMsLabel(settings.cameraExposureMs),
+            onChanged: (v) => widget.repository.setCameraExposureMs(v.round()),
+          ),
+        if (!settings.cameraAutoFocus)
+          Slider(
+            key: const ValueKey('camera-focus-slider'),
+            value: settings.cameraFocusDip,
+            min: 0,
+            max: 10,
+            divisions: 100,
+            label: strings.cameraFocusDipLabel(
+              settings.cameraFocusDip.toStringAsFixed(2),
+            ),
+            onChanged: (v) => widget.repository.setCameraFocusDip(v),
+          ),
+        if (hint.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 2, right: 2),
+            child: Text(
+              hint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

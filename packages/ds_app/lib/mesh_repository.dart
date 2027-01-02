@@ -4285,6 +4285,77 @@ class MeshRepository extends ChangeNotifier {
     _notify();
   }
 
+  /// 曝光 / 对焦控制回执（最近一次）；界面用它显示「已生效 / 下次生效 / 不支持」。
+  String cameraControlHint = '';
+
+  /// 把曝光 / 对焦设置下发给本机原生。
+  ///
+  /// 没在采集时原生会只记参数（回执带 `applied=false`），下次启动生效；
+  /// 不支持手动控制的平台（Windows 本轮未接 IAMCameraControl）如实回
+  /// unsupported，这里把原因原样透给界面，不显示成成功。
+  Future<void> applyCameraControls() async {
+    final settings = _settings;
+    Object? reply;
+    try {
+      reply = await _platformBridge?.invokeMethod<Object?>(
+        'setCameraControls',
+        <String, dynamic>{
+          'autoExposure': settings.cameraAutoExposure,
+          'exposureNs': settings.cameraExposureMs * 1000000,
+          'autoFocus': settings.cameraAutoFocus,
+          'focusDistance': settings.cameraFocusDip,
+        },
+      );
+    } catch (_) {
+      cameraControlHint = _dict.cameraControlUnavailable;
+      _notify();
+      return;
+    }
+    if (reply is Map) {
+      final message = reply['message']?.toString() ?? '';
+      if (reply['success'] == false) {
+        cameraControlHint =
+            message.isEmpty ? _dict.cameraControlUnavailable : message;
+      } else {
+        cameraControlHint =
+            message.isEmpty ? _dict.cameraControlApplied : message;
+      }
+    } else {
+      cameraControlHint = _dict.cameraControlUnavailable;
+    }
+    _notify();
+  }
+
+  /// 改曝光模式（自动 / 手动）并立即下发。
+  void setCameraAutoExposure(bool auto) {
+    if (_settings.cameraAutoExposure == auto) return;
+    updateSettings(_settings.copyWith(cameraAutoExposure: auto));
+    unawaited(applyCameraControls());
+  }
+
+  /// 改手动曝光时间（毫秒，1–200）并立即下发。
+  void setCameraExposureMs(int ms) {
+    final clamped = ms.clamp(1, 200);
+    if (_settings.cameraExposureMs == clamped) return;
+    updateSettings(_settings.copyWith(cameraExposureMs: clamped));
+    unawaited(applyCameraControls());
+  }
+
+  /// 改对焦模式（自动 / 手动）并立即下发。
+  void setCameraAutoFocus(bool auto) {
+    if (_settings.cameraAutoFocus == auto) return;
+    updateSettings(_settings.copyWith(cameraAutoFocus: auto));
+    unawaited(applyCameraControls());
+  }
+
+  /// 改手动焦距（屈光度 0–10，越大越近）并立即下发。
+  void setCameraFocusDip(double dip) {
+    final clamped = dip.clamp(0.0, 10.0);
+    if (_settings.cameraFocusDip == clamped) return;
+    updateSettings(_settings.copyWith(cameraFocusDip: clamped));
+    unawaited(applyCameraControls());
+  }
+
   /// 选定摄像头（空串 = 跟随默认）；持久化到设置，下一次采集启动生效。
   void setCameraDevice(String id) {
     final label = _cameraDevices

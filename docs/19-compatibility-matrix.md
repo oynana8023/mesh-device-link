@@ -127,6 +127,7 @@
 | G-05 | Windows 工具链真机读数 | Linux 不能编译 Windows exe | Windows 真机运行读数 |
 | G-06 | NAT / AP 隔离下入站可达性 | 模拟器/隔离网络常拦入站 | 真机网络实测 |
 | G-07 | 双向同时出声时的回声消除听感（Windows 软件 AEC / Android 系统 AEC） | 云端 Linux 跑不了 Windows 音频栈，ERLE 只能本地纯算术验证（19.9dB） | 「电脑外放 + 手机当麦」实录或主观听感描述 |
+| G-08 | 摄像头手动曝光 / 对焦实际效果（Android 采集端） | 云端无摄像头硬件，只能编译与单测；API 28 以下焦距只能锁焦不能设定 | 真机逆光 / 拍纸面 / 夜间拍屏幕三场景各录一段 |
 
 > 真机复测勾选表：控制链路 [20](20-m-a-real-device-checklist.md)、音频双向 [21](21-m-b-audio-real-device-checklist.md)、视频/副屏 [23](23-m-c-video-real-device-checklist.md)、编解码/安全 [24](24-m-d-codec-security-real-device-checklist.md)、工程化收尾 [25](25-m-e-engineering-real-device-checklist.md)。
 

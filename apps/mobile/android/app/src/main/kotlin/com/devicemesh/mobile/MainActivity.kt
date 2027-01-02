@@ -417,6 +417,15 @@ class MainActivity : FlutterActivity() {
         // 摄像头采集：启动 / 停止预览帧采集，帧经 onVideoFrame 上行；
         // 渲染：对端视频帧写入渲染管线（当前管线待落地，回 unsupported）
         "listCameras" -> result.success(listCameraDevices())
+        "setCameraControls" -> {
+          setCameraControls(
+            result,
+            call.argument<Boolean>("autoExposure"),
+            (call.argument<Number>("exposureNs"))?.toLong(),
+            call.argument<Boolean>("autoFocus"),
+            call.argument<Number>("focusDistance")?.toDouble(),
+          )
+        }
         "startCameraCapture" -> startCameraCapture(
           result,
           call.argument<Map<String, Any?>>("spec"),
@@ -2252,6 +2261,109 @@ class MainActivity : FlutterActivity() {
   /// 把 YUV_420_888 图像三平面紧凑复制为裸帧字节。
   /// 注意：平面 rowStride / pixelStride 与具体机型相关，真机验收时核对 YUV 布局；
   /// 当前上行 rawYuv 裸帧，尚未接 H.264 / H.265 编码器（归属 M-D）。
+  /// 按当前曝光 / 对焦设置构造一次预览请求。
+  ///
+  /// 每次改参数都重新构造并 `setRepeatingRequest`，不需要重建 session
+  /// （Camera2 允许替换重复请求，重建会闪黑一下）。
+  private fun buildCameraPreviewRequest(
+    device: CameraDevice,
+    surface: android.view.Surface,
+  ): CaptureRequest {
+    val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+    builder.addTarget(surface)
+    if (!cameraUseYuv) {
+      builder.set(CaptureRequest.JPEG_QUALITY, videoFrameQuality.toByte())
+    }
+    // 曝光：手动时必须同时关掉 AE（只设曝光时间不改 AE 模式不生效）。
+    if (!cameraAutoExposure && cameraExposureNs > 0L) {
+      builder.set(
+        CaptureRequest.CONTROL_AE_MODE,
+        CameraMetadata.CONTROL_AE_MODE_OFF,
+      )
+      builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, cameraExposureNs)
+    } else {
+      builder.set(
+        CaptureRequest.CONTROL_AE_MODE,
+        CameraMetadata.CONTROL_AE_MODE_ON,
+      )
+    }
+    // 对焦：手动固定焦距。LENS_FOCUS_DISTANCE 可写在 API 28 起，
+    // 低版本只能关掉 AF（镜头停在当前位置），如实回执说明。
+    if (!cameraAutoFocus) {
+      builder.set(
+        CaptureRequest.CONTROL_AF_MODE,
+        CameraMetadata.CONTROL_AF_MODE_OFF,
+      )
+      if (android.os.Build.VERSION.SDK_INT >= 28) {
+        builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, cameraFocusDistance)
+      }
+    } else {
+      builder.set(
+        CaptureRequest.CONTROL_AF_MODE,
+        CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+      )
+    }
+    return builder.build()
+  }
+
+  /// 改曝光 / 对焦：立即对当前会话生效；没在采集时只记下，下次启动生效。
+  private fun setCameraControls(
+    result: MethodChannel.Result,
+    autoExposure: Boolean?,
+    exposureNs: Long?,
+    autoFocus: Boolean?,
+    focusDistance: Double?,
+  ): Boolean {
+    if (autoExposure != null) cameraAutoExposure = autoExposure
+    if (exposureNs != null) cameraExposureNs = exposureNs.coerceIn(0L, 5_000_000_000L)
+    if (autoFocus != null) cameraAutoFocus = autoFocus
+    if (focusDistance != null) {
+      cameraFocusDistance = focusDistance.coerceIn(0.0, 20.0).toFloat()
+    }
+    val session = cameraSession
+    val device = cameraDevice
+    val surface = cameraReader?.surface
+    if (session == null || device == null || surface == null) {
+      result.success(okWithData("控制参数已记录，下次开始采集生效", mapOf(
+        "autoExposure" to cameraAutoExposure,
+        "exposureNs" to cameraExposureNs,
+        "autoFocus" to cameraAutoFocus,
+        "focusDistance" to cameraFocusDistance.toDouble(),
+        "applied" to false,
+      )))
+      return true
+    }
+    return try {
+      session.setRepeatingRequest(
+        buildCameraPreviewRequest(device, surface),
+        null,
+        cameraHandler,
+      )
+      val note = buildString {
+        append(if (cameraAutoExposure) "曝光自动" else "曝光手动 ${cameraExposureNs / 1_000_000}ms")
+        append(" / ")
+        if (cameraAutoFocus) {
+          append("对焦自动")
+        } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+          append("对焦手动 ${"%.2f".format(cameraFocusDistance)} dip")
+        } else {
+          append("对焦锁定（本机系统版本低于 9.0，不能设置焦距，已锁在当前位置）")
+        }
+      }
+      result.success(okWithData(note, mapOf(
+        "autoExposure" to cameraAutoExposure,
+        "exposureNs" to cameraExposureNs,
+        "autoFocus" to cameraAutoFocus,
+        "focusDistance" to cameraFocusDistance.toDouble(),
+        "applied" to true,
+      )))
+      true
+    } catch (e: Exception) {
+      result.success(unsupported("调整曝光/对焦失败：${e.message}"))
+      true
+    }
+  }
+
   /// 相机的 JPEG 输出尺寸：取长边不超过 960 的最大档，避免上行压垮无线带宽；
   /// 无匹配档位时退到最小可用档，再不行退 640x480。
   private fun pickJpegSize(manager: CameraManager, cameraId: String): Pair<Int, Int> {
@@ -2276,6 +2388,17 @@ class MainActivity : FlutterActivity() {
 
   /// 用户显式选定的 cameraId（空串表示按朝向自动挑）。
   private var cameraSelectedId = ""
+
+  /// 曝光：自动（AE）还是手动固定曝光时间（纳秒）。
+  ///
+  /// 为什么需要手动：逆光窗户、拍纸张、夜间拍屏幕时自动曝光会来回呼吸，
+  /// 对端看到持续闪的画面。手动定住曝光时间就没这个问题。
+  private var cameraAutoExposure = true
+  private var cameraExposureNs = 0L
+
+  /// 对焦：自动（连续 AF）还是手动固定焦距（屈光度，0=无限远）。
+  private var cameraAutoFocus = true
+  private var cameraFocusDistance = 0f
 
   /// 回落重开时用的空回执：这条重开是自救动作，没有调用方在等回执。
   private val noopResult = object : MethodChannel.Result {
@@ -2510,17 +2633,12 @@ class MainActivity : FlutterActivity() {
             object : CameraCaptureSession.StateCallback() {
               override fun onConfigured(session: CameraCaptureSession) {
                 cameraSession = session
-                val builder =
-                  device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                builder.addTarget(reader.surface)
-                if (!cameraUseYuv) {
-                  builder.set(
-                    CaptureRequest.JPEG_QUALITY,
-                    videoFrameQuality.toByte(),
-                  )
-                }
                 try {
-                  session.setRepeatingRequest(builder.build(), null, handler)
+                  session.setRepeatingRequest(
+                    buildCameraPreviewRequest(device, reader.surface),
+                    null,
+                    handler,
+                  )
                   val codecNote = if (cameraVideoCodec == "h264") {
                     "H.264"
                   } else if (cameraEncodeFailure.isEmpty()) {

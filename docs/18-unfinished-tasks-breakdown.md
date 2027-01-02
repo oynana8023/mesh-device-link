@@ -3807,3 +3807,34 @@ JPEG 回落重开沿用 `cameraSelectedId` 不换镜头。
 `LNK2019: unresolved external symbol ... ListCameraDevices`（编译无错、只有链接错，
 最容易误判成"声明缺失"）。此后改这类文件先看 `#if`/`#else` 分界，实现必须落在
 `#else`（Windows）分支内，桩分支只留空实现。
+
+## 139. 摄像头手动曝光 / 对焦（Android 落地，Windows 如实标注未接入）
+
+**动机**：逆光窗户、拍纸面、夜里拍屏幕时，自动曝光会持续「呼吸」——对端看到的
+画面一直在明暗跳。自动对焦同样会在近距离拍纸面时来回拉风箱。
+
+**Android（真落地）**
+- 新增成员 `cameraAutoExposure` / `cameraExposureNs` / `cameraAutoFocus` /
+  `cameraFocusDistance`，与 `cameraSelectedId` 并列。
+- 抽出 `buildCameraPreviewRequest(device, surface)`：手动曝光时**必须同时**把
+  `CONTROL_AE_MODE` 置 `OFF`（只写 `SENSOR_EXPOSURE_TIME` 而不改 AE 模式是不生效的，
+  这是 Camera2 最容易踩的坑）；手动对焦置 `CONTROL_AF_MODE_OFF` +
+  `LENS_FOCUS_DISTANCE`，**且焦距写入仅 API 28+**，低版本只能锁焦，回执里如实说明。
+- 新桥 `setCameraControls`：改参数后对现役 session 直接 `setRepeatingRequest`
+  换请求（不重建 session，避免黑一下）；没在采集时只记参数，回执带 `applied=false`。
+- 原 `onConfigured` 里的 builder 内联代码改为调用该函数，避免两处参数不一致。
+
+**Windows（如实标注，不假装）**：`setCameraControls` 回
+`{success:false, errorCode:unsupported, message:"Windows 端手动曝光/对焦尚未接入
+（需 IAMCameraControl）；参数已记录，接入后生效"}`；诊断新增
+`video.camera.controls` 探针写「未接入」，让日志能区分「坏了」和「没做」。
+
+**Dart / UI**：`AppSettings` 新增 `cameraAutoExposure`(默认 true) /
+`cameraExposureMs`(默认 15，夹 1–200) / `cameraAutoFocus`(默认 true) /
+`cameraFocusDip`(默认 0，夹 0–10)；仓库 `applyCameraControls()` 把毫秒换算成纳秒下发，
+回执原文透出到 `cameraControlHint`（unsupported 不会被显示成成功）；
+`widgets/camera_device_picker.dart` 新增 `CameraExposureFocusEntry`——两个
+「自动/手动」chip + 手动时才出现的滑杆（Wrap 自适应，不占空高），仅在 Android 显示。
+
+**测试**：`packages/ds_app/test/camera_exposure_focus_test.dart`(5)。ds_app 595 全绿，
+四包 analyze 无 issue。G-08 已进真机待验收矩阵。
