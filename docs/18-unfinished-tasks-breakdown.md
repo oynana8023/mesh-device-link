@@ -3941,3 +3941,10 @@ DirectShow 采集，只要在 `CameraWorker::OpenReader` 激活出 source 后
 **测试**：`camera_exposure_focus_test.dart` 新增 1 条 widget 用例——Windows 平台下
 设置页确实摆出「曝光自动 / 对焦自动」，证明门控放开生效（云端没有摄像头硬件，
 真实下发效果进 G-08 真机项）。
+
+## 143. 版本 0.4.6（Windows 摄像头手动曝光 / 对焦）
+
+四端版本号同步 0.4.6，tag `v0.4.6` 出 5 个资产。功能增量：§142 的
+IAMCameraControl 真接入 + 设置页曝光对焦卡片放开到 Windows。
+CI 新增 `camera_control_test`（14 条换算断言）与 `aec_core_test`（22 条）两步
+g++ 严格编译断言——这两段算法以前只在本地跑过，现在每次 CI 都验。
