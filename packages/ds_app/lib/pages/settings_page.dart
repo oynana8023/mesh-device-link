@@ -11,6 +11,7 @@ import '../files/local_folder_picker.dart';
 import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import '../widgets/battery_exemption_tile.dart';
+import '../widgets/camera_device_picker.dart';
 import 'shared_widgets.dart';
 import 'relay_url_field.dart';
 
@@ -305,6 +306,10 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        // 摄像头选择：多摄机型 / 外接 USB 摄像头靠它挑，采集启动时按稳定标识找。
+        // 放在回声消除之后、审计段之前，跟既有的采集设置挨着，不动卡片顺序。
+        CameraDeviceEntry(repository: repository),
         const SizedBox(height: 12), SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
           EmptyHint(text: strings.emptyAudit)

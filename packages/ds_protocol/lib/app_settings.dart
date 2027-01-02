@@ -45,6 +45,12 @@ class AppSettings {
   /// 退出统一走托盘右键菜单。后台常驻的用户预期就是这个，但必须让用户能改。
   final bool closeToTray;
 
+  /// 选定的摄像头标识（Windows 设备名 / Android cameraId）；空串表示跟随默认。
+  ///
+  /// 多摄设备（笔记本自带 + 外接 USB）以前只能按序号盲选，插拔一次序号就变，
+  /// 选了也白选。这里存原生给的稳定标识，采集启动时按它去找。
+  final String cameraDevice;
+
   /// 回声消除（默认开）：麦克风采集时减掉本机扬声器漏回去的远端声音。
   ///
   /// Windows 走侧车里的软件 AEC（没有系统级接口），Android 走系统
@@ -68,6 +74,7 @@ class AppSettings {
     this.backgroundKeepAlive = true,
     this.transferInboxPath = '',
     this.closeToTray = true,
+    this.cameraDevice = '',
     this.echoCancellation = true,
     this.commandWhitelist = const [],
   });
@@ -85,6 +92,7 @@ class AppSettings {
     bool? backgroundKeepAlive,
     String? transferInboxPath,
     bool? closeToTray,
+    String? cameraDevice,
     bool? echoCancellation,
     List<CommandWhitelistEntry>? commandWhitelist,
   }) =>
@@ -101,6 +109,7 @@ class AppSettings {
         backgroundKeepAlive: backgroundKeepAlive ?? this.backgroundKeepAlive,
         transferInboxPath: transferInboxPath ?? this.transferInboxPath,
         closeToTray: closeToTray ?? this.closeToTray,
+        cameraDevice: cameraDevice ?? this.cameraDevice,
         echoCancellation: echoCancellation ?? this.echoCancellation,
         commandWhitelist: commandWhitelist ?? this.commandWhitelist,
       );
@@ -118,6 +127,7 @@ class AppSettings {
         'backgroundKeepAlive': backgroundKeepAlive,
         'transferInboxPath': transferInboxPath,
         'closeToTray': closeToTray,
+        'cameraDevice': cameraDevice,
         'echoCancellation': echoCancellation,
         'commandWhitelist':
             commandWhitelist.map((entry) => entry.toJson()).toList(),
@@ -139,6 +149,7 @@ class AppSettings {
         backgroundKeepAlive: asBoolOr(json['backgroundKeepAlive'], true),
         transferInboxPath: asStringOrNull(json['transferInboxPath']) ?? '',
         closeToTray: asBoolOr(json['closeToTray'], true),
+        cameraDevice: asStringOrNull(json['cameraDevice']) ?? '',
         echoCancellation: asBoolOr(json['echoCancellation'], true),
         commandWhitelist: (json['commandWhitelist'] is List
                 ? json['commandWhitelist'] as List

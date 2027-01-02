@@ -416,12 +416,14 @@ class MainActivity : FlutterActivity() {
 
         // 摄像头采集：启动 / 停止预览帧采集，帧经 onVideoFrame 上行；
         // 渲染：对端视频帧写入渲染管线（当前管线待落地，回 unsupported）
+        "listCameras" -> result.success(listCameraDevices())
         "startCameraCapture" -> startCameraCapture(
           result,
           call.argument<Map<String, Any?>>("spec"),
           call.argument<String>("codec"),
           (call.argument<Number>("bitrate"))?.toInt() ?: 0,
           call.argument<String>("facing"),
+          call.argument<String>("cameraId"),
         )
         "stopCameraCapture" -> {
           stopCameraCapture()
@@ -2153,6 +2155,63 @@ class MainActivity : FlutterActivity() {
     speakerTrack = null
   }
 
+  /// 列出可用摄像头（id + 朝向 + 展示名），供界面上的「选择摄像头」。
+  ///
+  /// 不打开相机设备，只读 CameraCharacteristics，不占摄像头、不需要额外授权
+  /// （调用方已确认 CAMERA 权限）。多摄机型（广角 / 长焦 / 外接 USB）都会列出来。
+  private fun listCameraDevices(): Map<String, Any> {
+    if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
+        PackageManager.PERMISSION_GRANTED) {
+      return mapOf(
+        "devices" to emptyList<Map<String, Any>>(),
+        "ok" to false,
+        "detail" to "缺少相机权限，无法列出摄像头",
+      )
+    }
+    val devices = mutableListOf<Map<String, Any>>()
+    return try {
+      val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+      for (id in manager.cameraIdList) {
+        var facing = ""
+        try {
+          when (manager.getCameraCharacteristics(id)
+              .get(CameraCharacteristics.LENS_FACING)) {
+            CameraMetadata.LENS_FACING_FRONT -> facing = "front"
+            CameraMetadata.LENS_FACING_BACK -> facing = "back"
+            CameraMetadata.LENS_FACING_EXTERNAL -> facing = "external"
+          }
+        } catch (_: Exception) {
+          // 个别机型某些 id 取不到特性：仍列出，只是不带朝向标记。
+        }
+        val label = when (facing) {
+          "front" -> "前置摄像头（$id）"
+          "back" -> "后置摄像头（$id）"
+          "external" -> "外接摄像头（$id）"
+          else -> "摄像头 $id"
+        }
+        devices.add(
+          mapOf(
+            "id" to id,
+            "label" to label,
+            "facing" to facing,
+            "active" to (id == cameraSelectedId),
+          ),
+        )
+      }
+      mapOf(
+        "devices" to devices,
+        "ok" to true,
+        "detail" to if (devices.isEmpty()) "未检测到摄像头" else "",
+      )
+    } catch (e: Exception) {
+      mapOf(
+        "devices" to emptyList<Map<String, Any>>(),
+        "ok" to false,
+        "detail" to "相机状态查询失败：${e.message ?: e.javaClass.simpleName}",
+      )
+    }
+  }
+
   /// 枚举本机后置 / 前置摄像头数量，供真机诊断；不打开相机设备、不占用摄像头。
   private fun describeCameras(): String {
     return try {
@@ -2215,6 +2274,9 @@ class MainActivity : FlutterActivity() {
   /// 当前摄像头采集用的朝向（`front` / `back`）；JPEG 回落重开时沿用。
   private var cameraFacingArg = "back"
 
+  /// 用户显式选定的 cameraId（空串表示按朝向自动挑）。
+  private var cameraSelectedId = ""
+
   /// 回落重开时用的空回执：这条重开是自救动作，没有调用方在等回执。
   private val noopResult = object : MethodChannel.Result {
     override fun success(result: Any?) {}
@@ -2237,7 +2299,7 @@ class MainActivity : FlutterActivity() {
       cameraFallbackRestart = false
       if (!stillSameThread) return@post
       releaseCamera()
-      startCameraCapture(noopResult, spec, "mjpeg", 0, cameraFacingArg)
+      startCameraCapture(noopResult, spec, "mjpeg", 0, cameraFacingArg, cameraSelectedId)
     }
   }
 
@@ -2291,6 +2353,7 @@ class MainActivity : FlutterActivity() {
     codec: String?,
     bitrate: Int,
     facingArg: String? = null,
+    cameraIdArg: String? = null,
   ) {
     if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
@@ -2312,11 +2375,25 @@ class MainActivity : FlutterActivity() {
     } else {
       CameraMetadata.LENS_FACING_BACK
     }
-    val cameraId = findCameraId(manager, facing)
-    if (cameraId == null) {
-      result.success(unsupported("未检测到可用摄像头；${describeCameras()}"))
+    // 摄像头选择：显式指定的 id 优先（多摄机型 / 外接 USB 摄像头），
+    // id 不在列表里说明设备已经不在了——直接如实失败，不悄悄换成另一颗。
+    val requestedId = cameraIdArg ?: specArgs?.get("cameraId") as? String ?: ""
+    val resolvedId: String? = if (requestedId.isNotEmpty()) {
+      if (manager.cameraIdList.contains(requestedId)) requestedId else null
+    } else {
+      findCameraId(manager, facing)
+    }
+    if (resolvedId == null) {
+      val reason = if (requestedId.isNotEmpty()) {
+        "选定的摄像头不在线（$requestedId）；${describeCameras()}"
+      } else {
+        "未检测到可用摄像头；${describeCameras()}"
+      }
+      result.success(unsupported(reason))
       return
     }
+    val cameraId: String = resolvedId
+    cameraSelectedId = cameraId
 
     val thread = HandlerThread("dm-camera").also { it.start() }
     val handler = Handler(thread.looper)

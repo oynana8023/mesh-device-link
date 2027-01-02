@@ -33,6 +33,9 @@ struct CameraCaptureOptions {
   int min_interval_ms = 100;
   /// 摄像头序号（多摄设备时选第几路，从 0 起）。
   int device_index = 0;
+  /// 摄像头设备名（friendly name）；非空时优先按名字匹配，匹配不到才回落到
+  /// `device_index`。名字比序号稳：插拔一次序号就变，名字不变。
+  std::string device_name;
   /// 优先用 H.264 上行（摄像头 720p 下 JPEG 每帧两百多 KB，无线扛不住）。
   /// 编码器不可用或运行中失败时逐帧回落 JPEG，不掉整条链路。
   bool prefer_h264 = true;
@@ -43,6 +46,12 @@ struct CameraCaptureOptions {
 };
 
 using CameraFrameCallback = std::function<void(CameraFrame)>;
+
+/// 枚举当前可用的摄像头（设备名）。调用方用它在界面上让用户挑，不需要先
+/// 启动采集；Media Foundation 不可用或没有设备时返回空列表。
+///
+/// 必须在 COM 已初始化的线程调用（侧车在平台线程上调用）。
+std::vector<std::string> ListCameraDevices();
 
 /// 启动采集；同步完成设备枚举 / 读取器初始化，失败返回 false 并填 `error`。
 bool StartCameraCapture(const CameraCaptureOptions& options,

@@ -1654,6 +1654,32 @@ flutter::EncodableList BuildDiagnosticProbes(mesh_gpu::GpuTelemetry* gpu,
                 : mesh_camera::CameraCaptureLastError()));
   }
 
+  // 摄像头枚举：日志里能看出这台机器一共几颗摄像头、分别叫什么。
+  // 用户报「选了外接摄像头没画面」时，靠它判断是没枚举到还是名字对不上。
+  {
+    std::vector<std::string> names;
+    HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(co) || co == RPC_E_CHANGED_MODE) {
+      names = mesh_camera::ListCameraDevices();
+      if (co == S_OK || co == S_FALSE) {
+        CoUninitialize();
+      }
+    }
+    std::string listed;
+    for (const auto& item : names) {
+      if (!listed.empty()) listed += " / ";
+      listed += item;
+    }
+    probes.push_back(ProbeEntry(
+        "video.camera.devices", "MediaFoundation", "MFEnumDeviceSources",
+        names.empty() ? "empty" : "ok",
+        flutter::EncodableValue(names.empty()
+                                    ? std::string("未枚举到摄像头")
+                                    : std::to_string(names.size()) + " 颗"),
+        names.empty() ? std::string("Media Foundation 未就绪或本机没有摄像头")
+                      : listed));
+  }
+
   // 桌面采集（Desktop Duplication + WIC JPEG）运行状态：看投屏到底是
   // 「没启动」还是「启动了但取不到帧」。
   {
@@ -3491,6 +3517,37 @@ void MeshPlatformHandler::HandleMethodCall(
     }
     return;
   }
+  if (method == "listCameras") {
+    // 界面上的「选择摄像头」下拉：只枚举设备名，不启动采集。
+    // Media Foundation 未就绪时返回空列表 + 原因，界面显示空态而不是报错。
+    std::vector<std::string> names;
+    bool ok = true;
+    std::string detail;
+    HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(co) || co == RPC_E_CHANGED_MODE) {
+      names = mesh_camera::ListCameraDevices();
+      if (co == S_OK || co == S_FALSE) {
+        CoUninitialize();
+      }
+    } else {
+      ok = false;
+      detail = "COM 初始化失败，无法枚举摄像头";
+    }
+    flutter::EncodableList devices;
+    for (const auto& name : names) {
+      devices.push_back(flutter::EncodableValue(flutter::EncodableMap{
+          {"id", flutter::EncodableValue(name)},
+          {"label", flutter::EncodableValue(name)},
+          {"facing", flutter::EncodableValue(std::string())},
+      }));
+    }
+    result->Success(flutter::EncodableMap{
+        {"devices", flutter::EncodableValue(devices)},
+        {"detail", flutter::EncodableValue(detail)},
+        {"ok", flutter::EncodableValue(ok)},
+    });
+    return;
+  }
   if (method == "startCameraCapture" || method == "stopCameraCapture") {
     // 摄像头 → Media Foundation SourceReader → WIC JPEG → `onVideoFrame`。
     if (method == "startCameraCapture") {
@@ -3539,6 +3596,13 @@ void MeshPlatformHandler::HandleMethodCall(
         if (codec_it != top->end()) {
           const auto* codec = std::get_if<std::string>(&codec_it->second);
           options.prefer_h264 = (codec != nullptr && *codec == "h264");
+        }
+        // 选定的摄像头：Windows 按设备名匹配（名字比序号稳）。
+        auto device_it = top->find(flutter::EncodableValue("deviceName"));
+        if (device_it != top->end()) {
+          if (const auto* name = std::get_if<std::string>(&device_it->second)) {
+            options.device_name = *name;
+          }
         }
         auto bitrate_it = top->find(flutter::EncodableValue("bitrate"));
         if (bitrate_it != top->end()) {

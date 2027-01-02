@@ -28,6 +28,7 @@ export 'pairing_code.dart';
 export 'pairing_guard.dart';
 export 'pairing_payload.dart';
 export 'packet.dart';
+export 'camera_device.dart';
 export 'peripheral.dart';
 export 'peripheral_stream.dart';
 export 'permission.dart';

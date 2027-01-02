@@ -203,6 +203,14 @@ abstract final class AppStrings {
   static String peripheralRecoveryRetrying(int n, int waitSec) =>
       '第 $n 次重连失败，约 $waitSec 秒后再试';
 
+  static const cameraDeviceTitle = '摄像头';
+  static const cameraDeviceChoose = '选择摄像头';
+  static const cameraDeviceUnavailable = '当前平台不支持枚举摄像头';
+  static const cameraDeviceEmpty = '未枚举到摄像头';
+  static const cameraDeviceFollowDefault = '跟随默认（按朝向后置/前置）';
+  static const cameraDeviceFollowDefaultHint = '不指定具体摄像头，按朝向自动挑一颗';
+  static String cameraDeviceSelected(String name) => '已选定摄像头：$name';
+
   // ---- 设置分组 ----
 
   static const sectionGeneral = '通用';

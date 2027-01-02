@@ -12,6 +12,40 @@
 
 namespace mesh_camera {
 
+std::vector<std::string> ListCameraDevices() {
+  std::vector<std::string> names;
+  IMFAttributes* enum_attributes = nullptr;
+  HRESULT hr = MFCreateAttributes(&enum_attributes, 1);
+  if (FAILED(hr) || enum_attributes == nullptr) {
+    return names;
+  }
+  enum_attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                          MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+  IMFActivate** devices = nullptr;
+  UINT32 device_count = 0;
+  hr = MFEnumDeviceSources(enum_attributes, &devices, &device_count);
+  SafeRelease(&enum_attributes);
+  if (FAILED(hr) || devices == nullptr) {
+    return names;
+  }
+  for (UINT32 i = 0; i < device_count; ++i) {
+    WCHAR* friendly_name = nullptr;
+    UINT32 name_length = 0;
+    if (SUCCEEDED(devices[i]->GetAllocatedString(
+            MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &friendly_name,
+            &name_length))) {
+      const std::string name = ToUtf8(friendly_name);
+      if (!name.empty()) {
+        names.push_back(name);
+      }
+      CoTaskMemFree(friendly_name);
+    }
+    SafeRelease(&devices[i]);
+  }
+  CoTaskMemFree(devices);
+  return names;
+}
+
 bool StartCameraCapture(const CameraCaptureOptions& options,
                         CameraFrameCallback on_frame, std::string* error) {
   (void)options;
@@ -244,6 +278,36 @@ class CameraWorker {
     int index = options_.device_index;
     if (index < 0 || static_cast<UINT32>(index) >= device_count) {
       index = 0;
+    }
+    // 指定了设备名就按名字找：序号会随插拔漂移，名字才是稳定标识。
+    if (!options_.device_name.empty()) {
+      int matched = -1;
+      for (UINT32 i = 0; i < device_count; ++i) {
+        WCHAR* candidate = nullptr;
+        UINT32 candidate_length = 0;
+        if (SUCCEEDED(devices[i]->GetAllocatedString(
+                MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &candidate,
+                &candidate_length))) {
+          if (ToUtf8(candidate) == options_.device_name) {
+            matched = static_cast<int>(i);
+          }
+          CoTaskMemFree(candidate);
+          if (matched >= 0) break;
+        }
+      }
+      // 找不到就直接失败，不悄悄换成另一颗：用户明确选了那颗，换成默认设备
+      // 上行的画面和他看到的选择不是一回事，属于假成功。
+      if (matched >= 0) {
+        index = matched;
+      } else {
+        for (UINT32 i = 0; i < device_count; ++i) {
+          SafeRelease(&devices[i]);
+        }
+        CoTaskMemFree(devices);
+        Fail("选定的摄像头不在线（" + options_.device_name +
+             "），请在设置里重新选择");
+        return false;
+      }
     }
 
     WCHAR* friendly_name = nullptr;

@@ -3766,3 +3766,35 @@ Dart/Android/UI 侧零改动，故 ds 各包测试结果不变。
 （版本号三处必须同步，否则「装了新版还提示更新」）。0.4.2 内容即 §133–§135：
 双端回声消除开关 + Windows 软件 AEC、断链恢复真重连、掉线后心跳恢复的状态机修复。
 打 tag `v0.4.2` 由 `release.yml` 产出 3 个 ABI APK + Windows zip + setup.exe。
+
+## 137. 摄像头按设备选择（双端）+ 诊断清单
+
+**问题**：多摄机器（笔记本自带 + 外接 USB + 手机多镜头）以前只能按序号 / 前后置
+盲选；Windows 序号随插拔漂移，Android 干脆只看 `LENS_FACING`，外接 USB 摄像头
+点不到。用户在设置里根本无法"指定那颗摄像头"。
+
+**做法（Dart）**
+- `packages/ds_protocol/lib/camera_device.dart`：`CameraDeviceInfo{id,label,facing,active}`
+  + `parseList`（接受 `{devices:[...]}` 与裸列表，无 id 的脏条目丢弃）+ `displayName`。
+- `AppSettings.cameraDevice`（空串 = 跟随默认）：三处版本同口径，进 copyWith/toJson/fromJson。
+- `MeshRepository`：`cameraDevices` / `cameraDeviceHint` / `refreshCameraDevices()` /
+  `setCameraDevice(id)`（写设置 + `capture.cameraDevice` 审计，重复设置不重复记）；
+  启动摄像头时把选定的 id 同时以 `cameraId`（Android 认）和 `deviceName`（Windows 认）
+  下发，另一端不认识就忽略，不影响回落。
+- UI：`widgets/camera_device_picker.dart` 的 `CameraDeviceEntry`（Wrap 自适应一行：
+  标题 + 当前选择 + 「选择摄像头」按钮），弹窗 `maxWidth 420 / maxHeight 320`
+  条目多则滚动，空态显示原生给的原因；挂在设置页回声消除之后、审计段之前。
+
+**做法（Windows）**：`camera_capture.h` 新增 `ListCameraDevices()`；`CameraCaptureOptions.device_name`
+按 friendly name 匹配，**匹配不到直接 Fail**（不悄悄换默认设备——用户选了 A 却上行 B
+属于假成功）；桥新增 `listCameras`，`startCameraCapture` 读 `deviceName`。诊断新增
+`video.camera.devices` 探针（几颗 + 各自名字）。
+
+**做法（Android）**：`listCameraDevices()` 只读 `CameraCharacteristics` 不占摄像头，
+返回 id / label / facing（含 `LENS_FACING_EXTERNAL`）/ active；`startCameraCapture`
+新增 `cameraIdArg`，id 不在 `cameraIdList` 里就如实回 `unsupported`（同一原则），
+JPEG 回落重开沿用 `cameraSelectedId` 不换镜头。
+
+**测试**：`packages/ds_protocol/test/camera_device_test.dart`(4)、
+`packages/ds_app/test/camera_device_selection_test.dart`(7：解析 / 标记 active /
+桥缺失置空留原因 / 选定记审计 / 设置往返)。ds_protocol 201、ds_app 590 全绿。

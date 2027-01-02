@@ -4251,6 +4251,60 @@ class MeshRepository extends ChangeNotifier {
   /// Windows 侧忽略该参数（桌面摄像头按设备枚举，没有前后之分）。
   String cameraFacing = 'back';
 
+  /// 本机枚举到的摄像头（Windows 设备名 / Android cameraId）。
+  List<CameraDeviceInfo> _cameraDevices = const [];
+  List<CameraDeviceInfo> get cameraDevices => List.unmodifiable(_cameraDevices);
+
+  /// 上次枚举摄像头的结果说明（空列表时给界面看原因）。
+  String cameraDeviceHint = '';
+
+  /// 刷新摄像头清单：调原生 `listCameras`，失败时清空并留原因。
+  ///
+  /// 只枚举不启动采集，所以可以随时调（进设置页、下拉刷新）。
+  Future<void> refreshCameraDevices() async {
+    Object? reply;
+    try {
+      reply = await _platformBridge?.invokeMethod<Object?>('listCameras');
+    } catch (_) {
+      // 平台侧没实现（旧版安装包 / 其他平台）：如实置空，不伪造清单。
+      _cameraDevices = const [];
+      cameraDeviceHint = _dict.cameraDeviceUnavailable;
+      _notify();
+      return;
+    }
+    final devices = CameraDeviceInfo.parseList(reply);
+    final detail = reply is Map ? (reply['detail']?.toString() ?? '') : '';
+    final selected = _settings.cameraDevice;
+    _cameraDevices = devices
+        .map((item) => item.copyWith(
+            active: selected.isNotEmpty ? item.id == selected : item.active))
+        .toList();
+    cameraDeviceHint = devices.isEmpty
+        ? (detail.isEmpty ? _dict.cameraDeviceEmpty : detail)
+        : detail;
+    _notify();
+  }
+
+  /// 选定摄像头（空串 = 跟随默认）；持久化到设置，下一次采集启动生效。
+  void setCameraDevice(String id) {
+    final label = _cameraDevices
+        .where((item) => item.id == id)
+        .map((item) => item.label)
+        .firstOrNull;
+    if (_settings.cameraDevice == id) return;
+    updateSettings(_settings.copyWith(cameraDevice: id));
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: localDeviceId,
+      action: 'capture.cameraDevice',
+      permission: null,
+      result: AuditResult.success,
+      channel: 'local',
+      summary: id.isEmpty ? '摄像头跟随默认设备' : '选定摄像头：${label ?? id}',
+    ));
+  }
+
   /// 改摄像头朝向（只认 `front` / `back`，其余按后置）；下一次采集启动生效。
   void setCameraFacing(String facing) {
     final normalized = facing == 'front' ? 'front' : 'back';
@@ -5081,6 +5135,13 @@ class MeshRepository extends ChangeNotifier {
       // 摄像头朝向：只有 Android 采集端认这个参数，桌面侧忽略。
       if (session.role == PeripheralRole.camera) {
         args['facing'] = cameraFacing;
+        // 选定的摄像头：Android 认 `cameraId`，Windows 认 `deviceName`，
+        // 另一端缺这个键就忽略（存在键但为空也不影响回落逻辑）。
+        final selected = _settings.cameraDevice;
+        if (selected.isNotEmpty) {
+          args['cameraId'] = selected;
+          args['deviceName'] = selected;
+        }
       }
       if (videoSpec != null) {
         // 目标码率：按分辨率和帧率估算，1080p 长边压到设定值后大约 2 Mbps。

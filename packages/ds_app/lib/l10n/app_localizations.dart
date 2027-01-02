@@ -77,6 +77,24 @@ class AppStringsDictionary {
       ? 'Retry #$n failed, next attempt in about $waitSec s'
       : AppStrings.peripheralRecoveryRetrying(n, waitSec);
 
+  String get cameraDeviceTitle =>
+      _isEn ? 'Camera' : AppStrings.cameraDeviceTitle;
+  String get cameraDeviceChoose =>
+      _isEn ? 'Choose camera' : AppStrings.cameraDeviceChoose;
+  String get cameraDeviceUnavailable => _isEn
+      ? 'This platform cannot list cameras'
+      : AppStrings.cameraDeviceUnavailable;
+  String get cameraDeviceEmpty =>
+      _isEn ? 'No camera found' : AppStrings.cameraDeviceEmpty;
+  String get cameraDeviceFollowDefault => _isEn
+      ? 'Default (front/back by preference)'
+      : AppStrings.cameraDeviceFollowDefault;
+  String get cameraDeviceFollowDefaultHint => _isEn
+      ? 'Do not pin a specific camera; pick one by facing'
+      : AppStrings.cameraDeviceFollowDefaultHint;
+  String cameraDeviceSelected(String name) =>
+      _isEn ? 'Camera selected: $name' : AppStrings.cameraDeviceSelected(name);
+
   String get settingEchoCancellation => _isEn ? 'Echo cancellation' : '回声消除';
   String get settingEchoCancellationHint => _isEn
       ? 'Removes the peer audio that leaks back into the mic. Turn it off only if you want to hear your own echo when both sides speak at once.'
