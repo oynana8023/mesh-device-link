@@ -19,7 +19,7 @@
 | D-01 | 真实音视频编解码器接入（Opus/AAC、H.264/H.265） | 仅 PCM16/rawYuv 裸帧；协商骨架在 | 侧车 + 双端 | 阶段5 M-D | 阻塞 | P2 |
 | D-02 | 自适应码率/分辨率/帧率 + 抖动缓冲 | 丢包/乱序统计在；Dart 抖动缓冲排序器（乱序重排/缺口超时/溢出丢旧）+ 自适应单步建议模型已落地（单测覆盖）；原生缓冲与真机码率生效待侧车 | 侧车 + 双端 | 阶段5 M-D | 部分阻塞 | P2 |
 | D-03 | 串流断线重连与通道重建续流 | 状态机守卫在；重建后续流待联调 | 双端联调 | 阶段5 M-D | 阻塞 | P2 |
-| D-04 | 真实端到端加密（密钥交换 + 对称加密） | AES-256-GCM 会话后端（`AesGcmSessionCipher`，单测往返/篡改拒绝）+ ECDH 握手 offer/reply 信令骨架已落地；ECDH P-256 纯 Dart 兜底未实现，需平台密码学后端（Keystore/DPAPI/Crypto），真机握手待验；`PlainCipher` 仍为默认透传 | 双端 | 阶段4 | 部分阻塞 | P1 |
+| D-04 | 真实端到端加密（密钥交换 + 对称加密） | 控制面握手真实落地：ECDH P-256（pointycastle 纯 Dart）+ HKDF-SHA256 + AES-256-GCM，握手 offer/reply/confirm 走通道，双端指纹交叉校验，设置页可开关与重新协商；媒体面仍走各自裸流通道（未套会话密钥），真机跨端指纹一致性待验（G-09） | 双端 | 阶段4 | 控制面已落地，媒体面待接 | P1 |
 | E-01 | Windows 蓝牙枚举 | 返回空列表；WinRT/WMI 未接入 | Windows 编译环境 | 阶段5/近期 | 阻塞 | P2 |
 | E-02 | Windows 受控命令真实 Win32 执行 | 已落地 13 项：媒体五键 / 主音量 / 亮度（WMI+DDC）/ 指针四件 / 组合快捷键 / 文本输入 keyText（SendInput UNICODE，待真机验收前台窗口输入）；进程/会话/启动应用/脚本等其余命令仍回 unsupported | Windows 编译环境 | 阶段5/近期 | 部分阻塞 | P2 |
 | E-03 | Android 通知/剪贴板/媒体真机读数核对 | Dart 出口在；授权后真机条目待核对 | Android 真机 | 阶段3 | 待验证 | P2 |
@@ -3838,3 +3838,57 @@ JPEG 回落重开沿用 `cameraSelectedId` 不换镜头。
 
 **测试**：`packages/ds_app/test/camera_exposure_focus_test.dart`(5)。ds_app 595 全绿，
 四包 analyze 无 issue。G-08 已进真机待验收矩阵。
+
+## 140. E2EE 密钥协商真实落地（pointycastle 纯 Dart，控制面接线）
+
+**动机**：`docs/18` D-04 与 `docs/16` SEC-02 长期挂着「端到端加密是透传占位」。
+本轮把它从「信令骨架 + 不能用」推到「两端真的能算出同一把钥匙」。
+
+**上一轮的死路（必须先记下来，避免再踩）**：`cryptography` 2.9 的
+`Ecdh.p256()` 返回 `DartEcdh`，而 `newKeyPair` / `sharedSecretKey` 全部
+`throw UnimplementedError()`——它把曲线运算甩给平台插件，VM 与单测环境根本跑不了。
+所以「纯 Dart 兜底用 cryptography」这条路是不通的。
+
+**本轮做法（`packages/ds_control/lib/e2ee_session.dart`）**
+- 曲线运算改用 `pointycastle`（4.0.0）：`ECCurve_prime256v1()` +
+  `ECKeyGenerator`（`FortunaRandom` 播种自 `Random.secure()`）生成临时密钥对；
+  `ECDHBasicAgreement.calculateAgreement` 取共享 x 坐标（BigInt → 32 字节大端）。
+- 密钥派生 `HKDFKeyDerivator(SHA256Digest())`：salt = offer 的 16 字节随机
+  commit，info = `device-mesh/e2ee/1|b64(排序前公钥)|b64(排序后公钥)`。
+  info 里绑死两端公钥，谁换公钥两边 info 就不一致、密钥直接对不上。
+- AEAD 沿用既有 `AesGcmSessionCipher`（AES-256-GCM，`nonce||ct||mac`）。
+- 公钥编码固定 64 字节（未压缩点去首字节），解码时**手算 P-256 方程**
+  `y² = x³ - 3x + b (mod p)` 校验点在曲线上，杜绝「随便 64 字节也能算出一把钥匙」。
+
+**校验闭环（三条，缺一条都不算通）**
+1. 应答方在 reply 里带自己算出的指纹；发起方比对，不一致即判「可能有中间人」并失败。
+2. 发起方建好会话后，用会话密钥 `sealJson` 一条确认帧发给应答方；
+   应答方解开（含指纹比对）才算双向验证通过。
+3. 应答回的 salt 必须与 offer 承诺逐字节一致，否则判「握手被篡改」。
+
+**通道接线（`packages/ds_app/lib/mesh_repository.dart`）**
+- 新增 `MeshMessageKind.e2eeOffer` / `e2eeReply` / `e2eeConfirm` 三种帧，走既有
+  `sendTo`，入站分派进 `_handleInboxMessage`。
+- 自动发起规则：**只在两端 id 较小的一侧**、且只尝试一次（失败留给用户手动重试），
+  避免双方同时发 offer 抢同一会话；收到 offer 时若本机也在 pending 则让路。
+- 对外 getter：`e2eeState` / `e2eeFingerprint` / `e2eeError` / `e2eePeerId` /
+  `e2eePeerConfirmed` / `e2eeSession`；方法：`startE2eeHandshake(peerId, manual:)`、
+  `sealE2eeJson` / `openE2eeJson`、`setE2eeEnabled`。
+- 每一步都落审计（`e2ee.offer` / `e2ee.accept` / `e2ee.reply` / `e2ee.confirm`），
+  拒绝分支写 denied，失败分支写原文原因。
+
+**设置项**：`AppSettings.e2eeEnabled`（默认 true）。关闭时清空会话、回明文控制面并记审计。
+
+**UI**：`packages/ds_app/lib/widgets/e2ee_entry.dart` 的 `E2eeEntry`——开关 +
+状态胶囊（未协商 / 协商中 / 已建立待确认 / 已建立双向校验通过 / 协商失败）+
+等宽指纹 + 失败原文 + 「开始协商 / 重新协商」按钮；无在线对端时按钮置灰并说明。
+放在设置页采集设置之后、审计段之前；高度随内容走，没有固定尺寸容器。
+
+**测试**：`packages/ds_control/test/e2ee_session_test.dart`(10)、
+`packages/ds_app/test/e2ee_handshake_test.dart`(6，两个真实仓库经通道桩互投，
+覆盖自动发起 / 跨端加解密 / 对端关闭加密 / 关开重协商换新密钥 / salt 篡改 / 指纹伪造)。
+ds_control 310、ds_app 601、ds_protocol 201、ds_ui 94 全绿，四包 analyze 无 issue。
+
+**如实标注的边界**：本轮只加密**控制面**（命令、回执、剪贴板、名单等信令），
+媒体面（音频 / 视频 / 文件分片）仍走各自裸流通道，未套会话密钥；跨 Android 与
+Windows 的真机指纹一致性未验（G-09）。

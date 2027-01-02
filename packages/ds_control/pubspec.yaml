@@ -10,6 +10,7 @@ dependencies:
   cryptography: ^2.9.0
   ds_protocol:
     path: ../ds_protocol
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   flutter_test:

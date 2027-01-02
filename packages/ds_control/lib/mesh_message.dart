@@ -41,6 +41,15 @@ class MeshMessageKind {
   /// 接收端叫停：载荷带 `taskId`，发送端在下一个分片边界停手（已发字节保留）。
   static const fileCancel = 'fileCancel';
 
+  /// E2EE 握手 offer：发起方公钥 + 16 字节 salt 承诺。
+  static const e2eeOffer = 'e2eeOffer';
+
+  /// E2EE 握手 reply：应答方公钥 + 会话指纹（供发起方交叉校验）。
+  static const e2eeReply = 'e2eeReply';
+
+  /// E2EE 握手确认：发起方用派生出的会话密钥封一条确认串，应答方解开即双向一致。
+  static const e2eeConfirm = 'e2eeConfirm';
+
   const MeshMessageKind._();
 }
 

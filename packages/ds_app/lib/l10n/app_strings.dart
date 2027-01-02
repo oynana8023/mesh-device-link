@@ -219,6 +219,22 @@ abstract final class AppStrings {
   static const cameraDeviceFollowDefaultHint = '不指定具体摄像头，按朝向自动挑一颗';
   static String cameraDeviceSelected(String name) => '已选定摄像头：$name';
 
+  // ---- 端到端加密 ----
+
+  static const e2eeTitle = '端到端加密';
+  static const e2eeSub = '控制信令经 P-256 密钥协商派生会话密钥；两端指纹一致才说明中间没人换密钥。';
+  static const e2eeStateIdle = '未协商';
+  static const e2eeStatePending = '协商中';
+  static const e2eeStateEstablished = '已建立，待对端确认';
+  static const e2eeStateEstablishedConfirmed = '已建立，双向校验通过';
+  static const e2eeStateFailed = '协商失败';
+  static String e2eeFingerprintValue(String fingerprint) => '指纹 $fingerprint';
+  static const e2eeFingerprintHint = '两端显示的指纹必须完全相同；不一致说明链路被中间人插手，别在此时发敏感命令。';
+  static const e2eeStart = '开始协商';
+  static const e2eeRestart = '重新协商';
+  static const e2eeNoPeer = '暂无在线对端，先配对并让对端上线。';
+  static String e2eePeerHint(String peer) => '协商对端：$peer';
+
   // ---- 设置分组 ----
 
   static const sectionGeneral = '通用';

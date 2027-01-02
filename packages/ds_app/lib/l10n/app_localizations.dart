@@ -98,6 +98,37 @@ class AppStringsDictionary {
       _isEn ? 'Focus $dip dip' : AppStrings.cameraFocusDipLabel(dip);
   String get cameraDeviceChoose =>
       _isEn ? 'Choose camera' : AppStrings.cameraDeviceChoose;
+
+  String get e2eeTitle =>
+      _isEn ? 'End-to-end encryption' : AppStrings.e2eeTitle;
+  String get e2eeSub => _isEn
+      ? 'Control signalling derives a session key via P-256; identical fingerprints on both sides prove no one swapped keys.'
+      : AppStrings.e2eeSub;
+  String get e2eeStateIdle =>
+      _isEn ? 'Not negotiated' : AppStrings.e2eeStateIdle;
+  String get e2eeStatePending =>
+      _isEn ? 'Negotiating' : AppStrings.e2eeStatePending;
+  String get e2eeStateEstablished => _isEn
+      ? 'Established, awaiting peer confirm'
+      : AppStrings.e2eeStateEstablished;
+  String get e2eeStateEstablishedConfirmed => _isEn
+      ? 'Established, verified both ways'
+      : AppStrings.e2eeStateEstablishedConfirmed;
+  String get e2eeStateFailed =>
+      _isEn ? 'Negotiation failed' : AppStrings.e2eeStateFailed;
+  String e2eeFingerprintValue(String fingerprint) => _isEn
+      ? 'Fingerprint $fingerprint'
+      : AppStrings.e2eeFingerprintValue(fingerprint);
+  String get e2eeFingerprintHint => _isEn
+      ? 'Both sides must show the exact same fingerprint. If they differ, someone is in the middle; do not send sensitive commands.'
+      : AppStrings.e2eeFingerprintHint;
+  String get e2eeStart => _isEn ? 'Negotiate' : AppStrings.e2eeStart;
+  String get e2eeRestart => _isEn ? 'Renegotiate' : AppStrings.e2eeRestart;
+  String get e2eeNoPeer => _isEn
+      ? 'No online peer yet. Pair first and bring the peer online.'
+      : AppStrings.e2eeNoPeer;
+  String e2eePeerHint(String peer) =>
+      _isEn ? 'Peer: $peer' : AppStrings.e2eePeerHint(peer);
   String get cameraDeviceUnavailable => _isEn
       ? 'This platform cannot list cameras'
       : AppStrings.cameraDeviceUnavailable;

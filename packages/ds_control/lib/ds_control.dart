@@ -11,6 +11,8 @@ export 'p2p_frame.dart';
 export 'p2p_direct_channel.dart';
 export 'p2p_tcp_link.dart';
 export 'peripheral_stream.dart';
+export 'e2ee_session.dart';
+export 'e2ee_key_exchange.dart';
 export 'secure_cipher.dart';
 export 'audio_stream_codec.dart';
 export 'video_stream_codec.dart';
@@ -28,7 +30,6 @@ export 'file_tcp_link.dart';
 export 'file_transfer_engine.dart';
 export 'adaptive_quality.dart';
 export 'aes_gcm_cipher.dart';
-export 'e2ee_key_exchange.dart';
 
 /// 通道连接状态。
 enum ConnectionStatus {

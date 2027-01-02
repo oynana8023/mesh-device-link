@@ -88,6 +88,7 @@
 - **诊断回传**：`getDiagnosticEnv` 机型 / 厂商 / 系统版本 / 架构、版本名与 CPU 厂商派生标签、原生探测表真机核对；`exportDiagnosticLog` 真机落盘路径与文件可读性，导出样本回传后回填读数维度。
 
 - **摄像头按设备选择（双端）**：设置页「摄像头 → 选择摄像头」会调原生 `listCameras` 列出真实设备（Windows 设备名 / Android `cameraId`，含外接 USB 与多镜头），按稳定标识保存；采集启动时按 id 精确找那颗，**找不到就如实失败并提示重选**，不悄悄换成默认摄像头。诊断日志新增 `video.camera.devices` 探针（枚举到几颗、分别叫什么）。
+- **端到端加密（控制面）**：配对上线后两端各生成临时 P-256 密钥，ECDH + HKDF-SHA256 派生 AES-256-GCM 会话密钥（曲线与 HKDF 全用 pointycastle 纯 Dart，Android / Windows / 测试环境同一套代码）；握手 offer / reply / confirm 三帧走既有控制通道，reply 带对端指纹、confirm 用会话密钥加封，两条交叉校验任一不过即判「可能中间人」并失败；设置页可开关与「重新协商」，显示 16 位等宽指纹与失败原文；媒体面（音视频 / 文件分片）仍是裸流，未套会话密钥。
 - **摄像头曝光 / 对焦（Android 采集端）**：设置页可切「曝光自动 / 手动」「对焦自动 / 手动」，手动时出滑杆（曝光 1–200ms、焦距 0–10 dip），改完立刻对现役预览会话生效（换重复请求、不重建会话）；手动曝光会同时关掉 AE 模式，API 28 以下焦距只能锁焦并在回执里写清。Windows 端手动控制需 IAMCameraControl，当前如实回 `unsupported`，诊断里有 `video.camera.controls` 标明「未接入」。
 - **摄像头前后置**：手机当电脑摄像头时可切前置 / 后置（`facing` 顶层参数交给 Android 侧车，H.264 失灵回落 JPEG 重开时仍用同一颗镜头），概览页外设分区给「摄像头：前置 / 后置」两个 chip。Windows 按设备枚举摄像头、没有前后之分，不显示该开关。
 - **外设串流**：摄像头 / 收音机 / 副屏扩展的真实采集、编码与渲染（音频两个方向已从「骨架」推进到「代码闭合、待听感验收」）。副屏预览的触摸回传已落地：在投屏画面上点按 / 拖动 / 滚轮会换算成归一化坐标下发 `pointerMove(x,y)` / `pointerTap` / `pointerDrag` / `pointerScroll`，电脑按虚拟屏尺寸换算成像素注入（Win 30ms 节流，start/end 不节流避免松手丢失）；本机推屏给别人时自动不挂手势。外设会话起停 `peripheralStart` / `peripheralStop` 已双端落地（喇叭 sink 预热渲染端点、喇叭 / 麦克风 source 校验采集端点，摄像头 / 收音机 / 副屏仍如实回 unsupported）。

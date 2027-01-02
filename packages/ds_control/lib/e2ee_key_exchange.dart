@@ -24,9 +24,8 @@ String _asStringOr(dynamic value, String fallback) =>
 /// 发起方生成 P-256 密钥对，公开公钥字节与握手承诺；对端回公钥后双方经
 /// ECDH + HKDF 派生同一 AES-256 会话密钥。公钥 / 承诺字节以 base64 承载于 JSON。
 ///
-/// 注意：ECDH P-256 在纯 Dart 兜底后端尚未实现，需平台密码学后端
-/// （Android Keystore / Windows DPAPI / 系统 Crypto）承接；真机握手链路待验，
-/// 本类仅固化信令结构与序列化，不承诺可离线完成密钥协商。
+/// 曲线运算与 HKDF 由 `e2ee_session.dart` 用 pointycastle 纯 Dart 实现，
+/// 双端（Android / Windows）与测试环境跑的是同一套代码，不需要各写一份原生实现。
 class KeyExchangeOffer {
   const KeyExchangeOffer({
     required this.sessionId,
@@ -72,6 +71,7 @@ class KeyExchangeReply {
     required this.algorithm,
     required this.publicKey,
     required this.salt,
+    this.fingerprint = '',
   });
 
   /// 与 offer 对应的握手会话标识。
@@ -86,11 +86,16 @@ class KeyExchangeReply {
   /// HKDF 派生 salt；可为空字节（盐由发起方承诺派生）。
   final Uint8List salt;
 
+  /// 应答方派生出的会话密钥指纹（16 个十六进制字符）；发起方据此交叉校验，
+  /// 两边指纹一致才说明没有中间人。空串表示对端未提供（旧版本），不做校验。
+  final String fingerprint;
+
   Map<String, dynamic> toJson() => {
         'sessionId': sessionId,
         'algorithm': algorithm,
         'publicKey': base64Encode(publicKey),
         'salt': base64Encode(salt),
+        'fingerprint': fingerprint,
       };
 
   factory KeyExchangeReply.fromJson(Map<String, dynamic> json) =>
@@ -99,5 +104,6 @@ class KeyExchangeReply {
         algorithm: _asStringOr(json['algorithm'], kE2eeAlgorithm),
         publicKey: _decodeB64(json['publicKey']),
         salt: _decodeB64(json['salt']),
+        fingerprint: _asStringOr(json['fingerprint'], ''),
       );
 }

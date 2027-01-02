@@ -49,9 +49,13 @@ void main() {
     expect(find.text('语言'), findsOneWidget);
 
     // 维护 / 操作记录分区位于 ListView 视口下方，滚动到位后再断言。
-    await tester.scrollUntilVisible(find.text('暂无跨设备操作记录'), 60,
+    // 两段分别滚到：设置页内容会随功能增加变高，一次滚动可能让前一个标题
+    // 又滑出视口，所以各自定位、各自断言。
+    await tester.scrollUntilVisible(find.text('维护'), 60,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('维护'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('暂无跨设备操作记录'), 60,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('操作记录'), findsOneWidget);
     expect(find.text('暂无跨设备操作记录'), findsOneWidget);
   });

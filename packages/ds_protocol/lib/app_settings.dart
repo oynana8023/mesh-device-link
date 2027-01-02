@@ -69,6 +69,11 @@ class AppSettings {
   /// AcousticEchoCanceler。双向同时出声（电脑外放 + 手机当麦）时关掉会明显听到回声。
   final bool echoCancellation;
 
+  /// 端到端加密（默认开）：控制信令握手后派生会话密钥，双方指纹一致才算接通。
+  ///
+  /// 只影响控制面（命令 / 回执 / 指纹校验）；媒体面走各自的裸流通道。
+  final bool e2eeEnabled;
+
   /// 后台连接常驻（默认开）：锁屏 / 熄屏 / 切后台时用前台服务托住通道。
   /// 关闭后交给系统回收，适合「只在用的时候连」的场景，但会明显更易掉线。
   final bool backgroundKeepAlive;
@@ -92,6 +97,7 @@ class AppSettings {
     this.cameraAutoFocus = true,
     this.cameraFocusDip = 0,
     this.echoCancellation = true,
+    this.e2eeEnabled = true,
     this.commandWhitelist = const [],
   });
 
@@ -114,6 +120,7 @@ class AppSettings {
     bool? cameraAutoFocus,
     double? cameraFocusDip,
     bool? echoCancellation,
+    bool? e2eeEnabled,
     List<CommandWhitelistEntry>? commandWhitelist,
   }) =>
       AppSettings(
@@ -135,6 +142,7 @@ class AppSettings {
         cameraAutoFocus: cameraAutoFocus ?? this.cameraAutoFocus,
         cameraFocusDip: cameraFocusDip ?? this.cameraFocusDip,
         echoCancellation: echoCancellation ?? this.echoCancellation,
+        e2eeEnabled: e2eeEnabled ?? this.e2eeEnabled,
         commandWhitelist: commandWhitelist ?? this.commandWhitelist,
       );
 
@@ -157,6 +165,7 @@ class AppSettings {
         'cameraAutoFocus': cameraAutoFocus,
         'cameraFocusDip': cameraFocusDip,
         'echoCancellation': echoCancellation,
+        'e2eeEnabled': e2eeEnabled,
         'commandWhitelist':
             commandWhitelist.map((entry) => entry.toJson()).toList(),
       };
@@ -183,6 +192,7 @@ class AppSettings {
         cameraAutoFocus: asBoolOr(json['cameraAutoFocus'], true),
         cameraFocusDip: asNumOr(json['cameraFocusDip'], 0).toDouble(),
         echoCancellation: asBoolOr(json['echoCancellation'], true),
+        e2eeEnabled: asBoolOr(json['e2eeEnabled'], true),
         commandWhitelist: (json['commandWhitelist'] is List
                 ? json['commandWhitelist'] as List
                 : const [])

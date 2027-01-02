@@ -293,6 +293,24 @@ class MeshRepository extends ChangeNotifier {
   String? _localNetworkPermissionNote;
   String? get localNetworkPermissionNote => _localNetworkPermissionNote;
 
+  /// E2EE 握手器：一次只服务一个对端（当前网格一次只有一个活跃对端）。
+  final E2eeHandshake _e2eeHandshake = E2eeHandshake();
+
+  /// 本次握手针对的对端；换对端时重置握手。
+  String? _e2eePeerId;
+
+  /// 握手失败原因（握手器内部已记，这里留一份方便 UI 直接读）。
+  String? _e2eeError;
+
+  /// 已建立的会话指纹（16 个十六进制字符）。
+  String? _e2eeFingerprint;
+
+  /// 对端是否已用会话密钥解开了我们的确认帧（双向一致才算真通）。
+  bool _e2eePeerConfirmed = false;
+
+  /// 自动发起只尝试一次：失败后交给用户手动重试，避免每次心跳都重发。
+  bool _e2eeAutoAttempted = false;
+
   final List<PeerSession> _peers = [];
   List<PeerSession> get peers => List.unmodifiable(_peers);
 
@@ -1386,6 +1404,267 @@ class MeshRepository extends ChangeNotifier {
       ));
       _notify();
     }
+  }
+
+  /// 端到端加密：当前握手状态。
+  E2eeHandshakeState get e2eeState => _e2eeHandshake.state;
+
+  /// 会话密钥指纹；未建立时为 null。
+  String? get e2eeFingerprint =>
+      _e2eeFingerprint ?? _e2eeHandshake.session?.fingerprint;
+
+  /// 握手失败原因；成功或未开始时为 null。
+  String? get e2eeError => _e2eeError ?? _e2eeHandshake.error;
+
+  /// 本次握手针对的对端。
+  String? get e2eePeerId => _e2eePeerId;
+
+  /// 会话是否已建立。
+  bool get e2eeEstablished => _e2eeHandshake.established;
+
+  /// 对端是否已回确认（用会话密钥解开了我们的确认帧）。
+  bool get e2eePeerConfirmed => _e2eePeerConfirmed;
+
+  /// 本机会话密钥（供上层加密自定义载荷）；未建立时 null。
+  E2eeSession? get e2eeSession => _e2eeHandshake.session;
+
+  /// 主动发起 E2EE 握手（也用作「重新协商」）。
+  ///
+  /// 只有设置了端到端加密、且是本机与对端里 id 较小的一方自动发起，避免双方
+  /// 同时发 offer 抢同一会话；手动触发不受这条限制。
+  Future<void> startE2eeHandshake(String peerId, {bool manual = false}) async {
+    if (!_settings.e2eeEnabled && !manual) return;
+    if (_channel == null) return;
+    if (_e2eePeerId != null && _e2eePeerId != peerId) {
+      _resetE2ee();
+    }
+    _e2eePeerId = peerId;
+    _e2eePeerConfirmed = false;
+    if (_e2eeHandshake.state == E2eeHandshakeState.pending) return;
+    _e2eeHandshake.reset();
+    _e2eeError = null;
+    _e2eeFingerprint = null;
+    final offer = await _e2eeHandshake.createOffer();
+    if (offer == null) {
+      final reason = _e2eeHandshake.error ?? '发起握手失败';
+      _e2eeError = reason;
+      _recordE2eeAudit(peerId, 'e2ee.offer', AuditResult.failed, reason);
+      _notify();
+      return;
+    }
+    await _sendOutbound(
+      peerId,
+      MeshMessageKind.e2eeOffer,
+      offer.toJson(),
+      'e2ee.offer',
+      requireSession: false,
+    );
+    _recordE2eeAudit(peerId, 'e2ee.offer', AuditResult.success, '已发出握手公钥');
+    _notify();
+  }
+
+  /// 处理对端 offer：生成自己的密钥对、派生会话密钥并回 reply。
+  Future<void> _handleE2eeOffer(
+      String from, Map<String, dynamic> payload) async {
+    if (!_settings.e2eeEnabled) {
+      _recordE2eeAudit(
+          from, 'e2ee.offer', AuditResult.denied, '本机已关闭端到端加密，忽略握手');
+      _notify();
+      return;
+    }
+    final offer = KeyExchangeOffer.fromJson(payload);
+    // 双方同时发起时以 id 较小的一方为准，本机让路。
+    if (_e2eeHandshake.state == E2eeHandshakeState.pending) {
+      _e2eeHandshake.reset();
+    }
+    _e2eePeerId = from;
+    _e2eePeerConfirmed = false;
+    _e2eeFingerprint = null;
+    final reply = await _e2eeHandshake.acceptOffer(offer);
+    if (reply == null) {
+      final reason = _e2eeHandshake.error ?? '应答握手失败';
+      _e2eeError = reason;
+      _recordE2eeAudit(from, 'e2ee.accept', AuditResult.failed, reason);
+      _notify();
+      return;
+    }
+    _e2eeError = null;
+    _e2eeFingerprint = _e2eeHandshake.session?.fingerprint;
+    await _sendOutbound(
+      from,
+      MeshMessageKind.e2eeReply,
+      reply.toJson(),
+      'e2ee.reply',
+      requireSession: false,
+    );
+    _recordE2eeAudit(
+      from,
+      'e2ee.accept',
+      AuditResult.success,
+      '已派生会话密钥，指纹 ${_e2eeFingerprint ?? '未知'}',
+    );
+    _notify();
+  }
+
+  /// 发起方收到应答：校验后派生会话密钥，并用会话密钥回一条确认帧。
+  Future<void> _handleE2eeReply(
+      String from, Map<String, dynamic> payload) async {
+    if (_e2eePeerId != null && _e2eePeerId != from) {
+      _recordE2eeAudit(
+          from, 'e2ee.reply', AuditResult.denied, '应答来自非当前握手对端，丢弃');
+      _notify();
+      return;
+    }
+    _e2eePeerId = from;
+    final reply = KeyExchangeReply.fromJson(payload);
+    final ok = await _e2eeHandshake.completeWithReply(reply);
+    if (!ok) {
+      final reason = _e2eeHandshake.error ?? '应答校验失败';
+      _e2eeError = reason;
+      _recordE2eeAudit(from, 'e2ee.reply', AuditResult.failed, reason);
+      _notify();
+      return;
+    }
+    _e2eeError = null;
+    _e2eeFingerprint = _e2eeHandshake.session?.fingerprint;
+    // 应答方在 reply 里带了自己算出的指纹：一致即证明它持有同一把密钥
+    // （不同密钥不可能算出同一指纹），发起方这一侧的双向校验由此完成。
+    _e2eePeerConfirmed = reply.fingerprint.isNotEmpty;
+    final session = _e2eeHandshake.session;
+    if (session != null) {
+      final sealed = await session.sealJson({
+        'fingerprint': _e2eeFingerprint,
+        'sessionId': reply.sessionId,
+      });
+      await _sendOutbound(
+        from,
+        MeshMessageKind.e2eeConfirm,
+        {'sealed': sealed},
+        'e2ee.confirm',
+        requireSession: false,
+      );
+    }
+    _recordE2eeAudit(
+      from,
+      'e2ee.reply',
+      AuditResult.success,
+      '会话密钥已建立，指纹 ${_e2eeFingerprint ?? '未知'}',
+    );
+    _notify();
+  }
+
+  /// 应答方收到确认帧：解开即证明双方密钥一致（双向校验闭环）。
+  Future<void> _handleE2eeConfirm(
+      String from, Map<String, dynamic> payload) async {
+    final session = _e2eeHandshake.session;
+    if (session == null) {
+      _recordE2eeAudit(
+          from, 'e2ee.confirm', AuditResult.failed, '尚未建立会话密钥，无法校验确认帧');
+      _notify();
+      return;
+    }
+    final sealed = asStringOrNull(payload['sealed']) ?? '';
+    final opened = await session.openJson(sealed);
+    if (opened is! Map) {
+      _e2eePeerConfirmed = false;
+      _recordE2eeAudit(
+          from, 'e2ee.confirm', AuditResult.failed, '确认帧解不开（密钥不一致或被篡改）');
+      _notify();
+      return;
+    }
+    final peerFingerprint = asStringOrNull(opened['fingerprint']) ?? '';
+    final mine = session.fingerprint;
+    if (peerFingerprint.isNotEmpty &&
+        peerFingerprint.toUpperCase() != mine.toUpperCase()) {
+      _e2eePeerConfirmed = false;
+      _recordE2eeAudit(from, 'e2ee.confirm', AuditResult.failed,
+          '对端指纹 $peerFingerprint 与本机 $mine 不一致');
+      _notify();
+      return;
+    }
+    _e2eePeerConfirmed = true;
+    _e2eePeerId = from;
+    _recordE2eeAudit(
+        from, 'e2ee.confirm', AuditResult.success, '双向校验通过，指纹 $mine');
+    _notify();
+  }
+
+  /// 用会话密钥加密一段 JSON，返回 base64；未建立会话时返回 null。
+  Future<String?> sealE2eeJson(Object? payload) async {
+    final session = _e2eeHandshake.session;
+    if (session == null) return null;
+    return session.sealJson(payload);
+  }
+
+  /// 用会话密钥解开一段 base64 JSON；解不开返回 null。
+  Future<Object?> openE2eeJson(String sealed) async {
+    final session = _e2eeHandshake.session;
+    if (session == null) return null;
+    return session.openJson(sealed);
+  }
+
+  /// 清空握手与会话（切换对端 / 断开链路时调用）。
+  void _resetE2ee() {
+    _e2eeHandshake.reset();
+    _e2eePeerId = null;
+    _e2eeError = null;
+    _e2eeFingerprint = null;
+    _e2eePeerConfirmed = false;
+    _e2eeAutoAttempted = false;
+  }
+
+  /// 开关端到端加密；关掉时清空已建立的会话，回到明文控制面。
+  Future<void> setE2eeEnabled(bool enabled) async {
+    if (_settings.e2eeEnabled == enabled) return;
+    updateSettings(_settings.copyWith(e2eeEnabled: enabled));
+    if (!enabled) {
+      _resetE2ee();
+      addAudit(AuditEntry(
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        actorDeviceId: localDeviceId,
+        targetDeviceId: '',
+        action: 'e2ee.disable',
+        permission: null,
+        result: AuditResult.success,
+        errorCode: null,
+        channel: 'settings',
+        summary: '已关闭端到端加密，会话密钥清空',
+        requestId: null,
+      ));
+    }
+    _notify();
+  }
+
+  /// 自动发起：只在从未尝试过、且本机 id 较小时触发，避免双方对撞。
+  void _maybeAutoStartE2ee(String peerId, String kind) {
+    if (!_settings.e2eeEnabled) return;
+    if (_e2eeAutoAttempted) return;
+    if (_e2eeHandshake.established) return;
+    if (_e2eeHandshake.state == E2eeHandshakeState.pending) return;
+    if (kind.startsWith('e2ee')) return;
+    if (localDeviceId.compareTo(peerId) >= 0) return;
+    _e2eeAutoAttempted = true;
+    unawaited(startE2eeHandshake(peerId));
+  }
+
+  void _recordE2eeAudit(
+    String peerId,
+    String action,
+    AuditResult result,
+    String summary,
+  ) {
+    addAudit(AuditEntry(
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      actorDeviceId: localDeviceId,
+      targetDeviceId: peerId,
+      action: action,
+      permission: null,
+      result: result,
+      errorCode: result == AuditResult.success ? null : 'e2ee-failed',
+      channel: _channelLabelOf(peerId),
+      summary: summary,
+      requestId: null,
+    ));
   }
 
   /// 把本机剪贴板条目推送给指定对端。
@@ -3283,6 +3562,7 @@ class MeshRepository extends ChangeNotifier {
     // 配对邀请 / 回执走专属身份鉴权，不在此按陌生身份预建会话，避免伪造回执
     // 把不可信设备纳入网格；其余帧到达时惰性补建 / 唤醒会话。
     if (kind != MeshMessageKind.pairing) _ensurePeerOnline(from);
+    _maybeAutoStartE2ee(from, kind);
     final rawPayload = message['payload'];
     final payload =
         rawPayload is Map<String, dynamic> ? rawPayload : <String, dynamic>{};
@@ -3326,6 +3606,12 @@ class MeshRepository extends ChangeNotifier {
         handleFileProgress(from, payload);
       case MeshMessageKind.fileCancel:
         _handleFileCancel(from, payload);
+      case MeshMessageKind.e2eeOffer:
+        unawaited(_handleE2eeOffer(from, payload));
+      case MeshMessageKind.e2eeReply:
+        unawaited(_handleE2eeReply(from, payload));
+      case MeshMessageKind.e2eeConfirm:
+        unawaited(_handleE2eeConfirm(from, payload));
       default:
         final unknownLabel = _channelLabelOf(from);
         addAudit(AuditEntry(

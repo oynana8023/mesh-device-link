@@ -13,6 +13,7 @@ import '../l10n/app_localizations.dart';
 import '../mesh_repository.dart';
 import '../widgets/battery_exemption_tile.dart';
 import '../widgets/camera_device_picker.dart';
+import '../widgets/e2ee_entry.dart';
 import 'shared_widgets.dart';
 import 'relay_url_field.dart';
 
@@ -314,6 +315,9 @@ class SettingsPage extends StatelessWidget {
         // 曝光 / 对焦：仅在 Android 采集端有意义（Windows 手动控制未接入）。
         if (defaultTargetPlatform == TargetPlatform.android)
           CameraExposureFocusEntry(repository: repository),
+        const SizedBox(height: 12),
+        // 端到端加密：控制面握手 + 指纹比对。位置与采集设置同段，紧邻审计之前。
+        E2eeEntry(repository: repository),
         const SizedBox(height: 12), SectionHeader(title: strings.sectionAudit),
         if (audits.isEmpty)
           EmptyHint(text: strings.emptyAudit)
